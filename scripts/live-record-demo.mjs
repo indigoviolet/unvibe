@@ -241,7 +241,8 @@ async function phaseAuto(token) {
   const get = async () => (await api("GET", "/api/settings", undefined, token)).json;
   await selectLiveModel(put, { provider: live.provider, model: live.model }, ["main", "small"], get);
   const eff = (await api("GET", "/api/settings", undefined, token)).json;
-  console.log(`effective settings: main=${eff.main.provider}/${eff.main.model} small=${eff.small.provider}/${eff.small.model}`);
+  const guidePersona = (eff.personas ?? []).find((p) => p.id === "guide");
+  console.log(`effective settings: guide=${guidePersona?.provider}/${guidePersona?.model} small=${eff.small.provider}/${eff.small.model}`);
 
   const created = await api("POST", "/api/reviews", { repoId: REPO }, token);
   if (created.code !== 201) throw new Error(`demo create -> ${created.code}: ${created.raw.slice(0, 300)}`);
@@ -329,7 +330,7 @@ async function phaseOndemand(token, reviewId, questionsPath) {
     }
     if (r.json.reused || r.json.deduplicated) {
       fired.push({ entry, status: r.json.reused ? "reused" : "deduplicated", note: "no new turn, no spend" });
-      return null;
+      return r.json; // replyId still rides along (ask re-fires feed the expansion presses)
     }
     return r.json;
   };
@@ -355,8 +356,9 @@ async function phaseOndemand(token, reviewId, questionsPath) {
     return null;
   };
   const settle = async (entry, res) => {
-    if (!res || !res.jobId) {
-      if (res) fired.push({ entry: entry, status: "ok-sync", note: "applied without a job" });
+    if (!res || res.reused || res.deduplicated) return; // status already recorded by fire; no spend
+    if (!res.jobId) {
+      fired.push({ entry, status: "ok-sync", note: "applied without a job" });
       return;
     }
     const job = await waitJob(reviewId, res.jobId, token, 10 * 60_000, entry);
@@ -374,19 +376,57 @@ async function phaseOndemand(token, reviewId, questionsPath) {
     console.log(`  ${entry}: done ${formatUsd(usd)} total=${formatUsd(costOf(tracker.totals, tracker.rates))}`);
   };
 
-  for (const slug of q.concept ?? []) {
+  // Issue #432: card ids come from the live review, never the questions
+  // file. Resolve every card ref (plain ids by exact match with a root
+  // positional fallback; {godeeper: n} to the nth live pending card),
+  // plus the glossary slugs, pending ids and finding-card ids.
+  const plan = await resolvePlan(token, reviewId, q);
+  console.log(`  plan: examples=${plan.examples.join(",")} diagram=${plan.diagram.join(",")} pending=${plan.pendingIds.join(",")} findings=${plan.findingIds.join(",")}`);
+  console.log(`  plan: slugs=${plan.slugs.join(",")}`);
+
+  // 1. Concept pages for every live glossary slug.
+  for (const slug of plan.slugs) {
     const res = await fire(`concept:${slug}`, { kind: "concept", slug });
     await settle(`concept:${slug}`, res);
   }
-  for (const d of q.depth ?? []) {
-    const res = await fire(`depth:${d.cardId}:${d.direction}`, { kind: "depth", cardId: d.cardId, direction: d.direction });
-    await settle(`depth:${d.cardId}:${d.direction}`, res);
+  // 2. Fill every live pending go-deeper card.
+  for (const cardId of plan.pendingIds) {
+    const res = await fire(`generate:${cardId}`, { kind: "generate", cardId });
+    await settle(`generate:${cardId}`, res);
   }
-  for (const cardId of q.examples ?? []) {
+  // 3. Explain-terms presses first (pristine cards, ordinal 0 → :terms:1),
+  // then undo each back to the reader text.
+  for (const t of plan.termsPresses) {
+    const res = await fire(`slower-terms:${t.card}`, { kind: "slower", cardId: t.card, terms: t.terms });
+    await settle(`slower-terms:${t.card}`, res);
+  }
+  for (const card of [...plan.termsPresses.map((t) => t.card)].reverse()) {
+    // One press per card here, so one undo each restores the reader text.
+    const res = await fire(`undo:${card}`, { kind: "undo", cardId: card });
+    await settle(`undo:${card}`, res);
+  }
+  // 4. Ordinary Help-me-understand presses (post-undo ordinals → :1..n),
+  // then undo each back to the reader text.
+  const ordCount = {};
+  for (const s of plan.slowerOrdinary) {
+    ordCount[s.card] = (ordCount[s.card] ?? 0) + 1;
+    const entry = `slower:${s.card}:${ordCount[s.card]}`;
+    const res = await fire(entry, { kind: "slower", cardId: s.card });
+    await settle(entry, res);
+  }
+  // One undo per press (central is pressed 3×): restores the exact reader
+  // text the later explain/ask anchors address.
+  for (const s of [...plan.slowerOrdinary].reverse()) {
+    const res = await fire(`undo:${s.card}`, { kind: "undo", cardId: s.card });
+    await settle(`undo:${s.card}`, res);
+  }
+  // 5. Examples + diagram append blocks (no ordinal keys; undo stacks now
+  // stay untouched until the terms/ordinary undos above are done).
+  for (const cardId of plan.examples) {
     const res = await fire(`examples:${cardId}`, { kind: "examples", cardId });
     await settle(`examples:${cardId}`, res);
   }
-  for (const cardId of q.diagram ?? []) {
+  for (const cardId of plan.diagram) {
     const res = await fire(`diagram:${cardId}`, { kind: "diagram", cardId });
     await settle(`diagram:${cardId}`, res);
   }
@@ -404,34 +444,129 @@ async function phaseOndemand(token, reviewId, questionsPath) {
     }
     return res;
   };
-  for (const e of q.explain ?? []) {
+  for (const e of plan.explain ?? []) {
     const payload = { kind: "explain", quote: e.quote, anchor: e.anchor };
     const res = await fireHeal(`explain:${e.key}`, payload);
     await settle(`explain:${e.key}`, res);
   }
-  for (const a of q.ask ?? []) {
+  for (const a of plan.explainAsk ?? []) {
     const payload = { kind: "ask", quote: a.quote, message: a.message, anchor: a.anchor };
     const res = await fireHeal(`ask:${a.key}`, payload);
     await settle(`ask:${a.key}`, res);
   }
-  // Thread depths: ask on a fresh review to open a conversation card, then
-  // step its level. Conversation cards share one `expansion:<level>`
-  // recording (stable ids would collide across threads).
-  for (const t of q.threadDepths ?? []) {
-    const askPayload = { kind: "ask", quote: t.ask.quote, message: t.ask.message, anchor: t.ask.anchor };
-    const askRes = await fireHeal(`ask:${t.ask.key}`, askPayload);
-    const threadId = askRes?.replyId ?? askRes?.turnId ?? null;
-    await settle(`ask:${t.ask.key}`, askRes);
-    if (!threadId) {
-      fired.push({ entry: `depth:expansion:${t.direction}`, status: "rejected", note: "ask produced no thread id" });
-      continue;
-    }
-    const res = await fire(`depth:expansion:${t.direction}`, { kind: "depth", cardId: threadId, direction: t.direction });
-    await settle(`depth:expansion:${t.direction}`, res);
+  // 6. Expansion-thread presses: re-fire one recorded ask (same
+  // quote+message+anchor reopens the stored thread for free, no new turn)
+  // and press Help-me-understand twice on its reply.
+  const opener = plan.explainAsk[plan.expansionFromAskIndex];
+  if (!opener) throw new Error("expansionFromAskIndex names no ask entry");
+  const askRes = await fireHeal(`ask:${opener.key}`, { kind: "ask", quote: opener.quote, message: opener.message, anchor: opener.anchor });
+  const threadId = askRes?.replyId ?? askRes?.turnId ?? null;
+  await settle(`ask:${opener.key}`, askRes);
+  if (!threadId) {
+    throw new Error(`expansion: ask ${opener.key} produced no thread id; stopping before further spend`);
   }
-  // Issue #349 removed the second_opinion action (now a built-in persona):
-  // no second-opinion firing; the demo records no second opinions.
-  return fired;
+  for (let n = 1; n <= 2; n++) {
+    const entry = `slower-expansion:${n}`;
+    const res = await fire(entry, { kind: "slower", cardId: threadId });
+    await settle(entry, res);
+  }
+  // 7. Second-opinion persona on its card, then one Help-me-understand
+  // press on the persona tab (its own undo stack → persona:<card>:1).
+  for (const p of plan.persona) {
+    const res = await fire(`persona:${p.card}:${p.personaId}`, { kind: "persona", cardId: p.card, personaId: p.personaId });
+    await settle(`persona:${p.card}:${p.personaId}`, res);
+  }
+  if (plan.personaSlower) {
+    const p = plan.personaSlower;
+    const res = await fire(`slower-persona:${p.card}`, { kind: "slower", cardId: p.card, personaId: p.personaId });
+    await settle(`slower-persona:${p.card}`, res);
+  }
+  return { fired, plan };
+}
+
+/**
+ * Resolve the questions file against the live review (issue #432).
+ * Card/go-deeper ids come from the model's output: plain ids match
+ * exactly with a root positional fallback (problem→0, central→1,
+ * decisions→2), {godeeper: n} picks the nth live pending card. Pure
+ * reads: snapshot GETs only, no agent calls, no spend. Throws before
+ * any firing when the review is not pristine (non-empty undo stacks or
+ * a pre-existing persona variant would shift the press ordinals the
+ * replay keys depend on).
+ */
+async function resolvePlan(token, reviewId, q) {
+  const snap = (await api("GET", `/api/reviews/${reviewId}`, undefined, token)).json;
+  if (!snap || !snap.pages) throw new Error(`no snapshot for review ${reviewId}`);
+  const root = (snap.pages ?? []).find((p) => p.id === "root");
+  const rootCards = root?.cards ?? [];
+  const byId = new Map();
+  for (const p of snap.pages ?? []) for (const c of p.cards ?? []) byId.set(c.id, { page: p, card: c });
+  const pendingIds = rootCards.filter((c) => c.pending).map((c) => c.id);
+  const findingIds = (snap.pages ?? []).filter((p) => p.id !== "root").flatMap((p) => (p.cards ?? []).map((c) => c.id));
+  const slugs = (snap.glossary ?? []).map((g) => g.name).filter(Boolean);
+  const pos = { problem: 0, central: 1, decisions: 2 };
+  const resolveRef = (ref) => {
+    if (typeof ref === "string") {
+      if (byId.has(ref)) return ref;
+      const i = pos[ref];
+      if (i !== undefined && rootCards[i]) {
+        console.log(`  resolve: card "${ref}" missing, role-fallback → ${rootCards[i].id}`);
+        return rootCards[i].id;
+      }
+      throw new Error(`resolve: unknown card "${ref}" (no exact match, no role fallback)`);
+    }
+    if (ref && typeof ref.godeeper === "number") {
+      if (!pendingIds[ref.godeeper]) throw new Error(`resolve: godeeper index ${ref.godeeper} out of range (pending: ${pendingIds.join(",")})`);
+      return pendingIds[ref.godeeper];
+    }
+    throw new Error(`resolve: bad card ref ${JSON.stringify(ref)}`);
+  };
+  const remapAnchor = (anchor) => {
+    if (!anchor || anchor.where !== "block" || typeof anchor.blockId !== "string") return anchor;
+    const hash = anchor.blockId.indexOf("#");
+    if (hash < 0) return anchor;
+    const card = resolveRef(anchor.blockId.slice(0, hash));
+    return { ...anchor, blockId: `${card}${anchor.blockId.slice(hash)}` };
+  };
+  // Pristine check: any prior press/append shifts the ordinals.
+  const undoDepth = (id) => byId.get(id)?.card?.undoStack?.length ?? 0;
+  for (const id of [...byId.keys()]) {
+    if (undoDepth(id) !== 0) throw new Error(`resolve: card ${id} already has undo depth ${undoDepth(id)} (review is not pristine)`);
+  }
+  const explainAsk = [...(q.ask ?? [])].map((a) => ({ ...a, anchor: remapAnchor(a.anchor) }));
+  const explain = [...(q.explain ?? [])].map((e) => ({ ...e, anchor: remapAnchor(e.anchor) }));
+  const examples = [...(q.examples ?? [])].map(resolveRef);
+  const diagram = [...(q.diagram ?? [])].map(resolveRef);
+  const persona = [...(q.persona ?? [])].map((p) => ({ card: resolveRef(p.card), personaId: p.personaId }));
+  const slowerOrdinary = [...(q.slowerOrdinary ?? [])].map((s) => ({ card: resolveRef(s.card) }));
+  const personaSlower = q.personaSlower ? { card: resolveRef(q.personaSlower.card), personaId: q.personaSlower.personaId } : null;
+  if (personaSlower) {
+    const target = byId.get(personaSlower.card)?.card;
+    if (target?.variants?.[personaSlower.personaId]) {
+      throw new Error(`resolve: persona variant ${personaSlower.personaId} already ran on ${personaSlower.card} (review is not pristine)`);
+    }
+  }
+  const termsFor = (role) => (q.terms?.[role] ?? []);
+  const termsPresses = [
+    ...["problem", "central", "decisions"].map((role) => ({ card: resolveRef(role), terms: termsFor(role) })),
+    ...pendingIds.map((id) => ({ card: id, terms: termsFor("godeeper") })),
+    ...findingIds.map((id) => ({ card: id, terms: termsFor("finding") })),
+  ];
+  for (const t of termsPresses) {
+    if (t.terms.length === 0) throw new Error(`resolve: no terms vocab for card ${t.card} (add q.terms)`);
+  }
+  // Expected slower replay keys, in fire order: terms first (ordinal 0
+  // on pristine cards), ordinary after the undos (per-card 1..n),
+  // expansion on the fresh thread reply, persona-tab on its variant.
+  const ordinaryCount = {};
+  const slowerExpected = [
+    ...termsPresses.map((t) => `${t.card}:terms:1`),
+    ...slowerOrdinary.map((s) => `${s.card}:${(ordinaryCount[s.card] = (ordinaryCount[s.card] ?? 0) + 1)}`),
+    "expansion:1",
+    "expansion:2",
+    ...(personaSlower ? [`persona:${personaSlower.card}:1`] : []),
+  ];
+  return { examples, diagram, persona, personaSlower, slowerOrdinary, termsPresses, explain, explainAsk, expansionFromAskIndex: q.expansionFromAskIndex ?? 0, slugs, pendingIds, findingIds, slowerExpected };
 }
 
 /**
@@ -442,7 +577,11 @@ async function phaseOndemand(token, reviewId, questionsPath) {
  * the pilot fall back to the overall measured mean.
  */
 async function phasePilot(token, reviewId, questionsPath, fullPath) {
-  const fired = await phaseOndemand(token, reviewId, questionsPath);
+  // Resolve the full plan first: phaseOndemand mutates undo stacks
+  // (examples/diagram append), which would trip the pristine check.
+  const full = JSON.parse(fs.readFileSync(fullPath, "utf8"));
+  const fullPlan = await resolvePlan(token, reviewId, full);
+  const { fired } = await phaseOndemand(token, reviewId, questionsPath);
   const byKind = {};
   for (const s of steps) {
     const kind = String(s.id).split(":")[0];
@@ -456,29 +595,35 @@ async function phasePilot(token, reviewId, questionsPath, fullPath) {
     const all = Object.values(byKind).flat();
     return all.length > 0 ? all.reduce((a, b) => a + b, 0) / all.length : 0;
   };
-  const full = JSON.parse(fs.readFileSync(fullPath, "utf8"));
-  // Depth entries run simpler/deeper/deeper/deeper per card: the second
-  // deeper is an instant switchback to standard (free, no agent call), so
-  // roughly one in four depth entries is unpriced.
-  const depthEntries = (full.depth ?? []).length;
+  // Project the full questions file over the live review (counts the
+  // dynamic slots — pending cards, glossary, findings).
   const counts = {
-    concept: (full.concept ?? []).length,
-    depth: depthEntries - Math.floor(depthEntries / 4),
-    examples: (full.examples ?? []).length,
-    diagram: (full.diagram ?? []).length,
-    explain: (full.explain ?? []).length,
-    ask: (full.ask ?? []).length,
-    threadDepths: (full.threadDepths ?? []).length,
+    concept: fullPlan.slugs.length,
+    generate: fullPlan.pendingIds.length,
+    examples: fullPlan.examples.length,
+    diagram: fullPlan.diagram.length,
+    explain: fullPlan.explain.length,
+    ask: fullPlan.explainAsk.length,
+    persona: fullPlan.persona.length,
+    slower: fullPlan.slowerOrdinary.length,
+    "slower-terms": fullPlan.termsPresses.length,
+    "slower-expansion": 2,
+    "slower-persona": fullPlan.personaSlower ? 1 : 0,
   };
   const spent = costOf(tracker.totals, tracker.rates);
   const projected =
     spent +
     counts.concept * mean("concept") +
-    (counts.depth + counts.threadDepths) * mean("depth") +
+    counts.generate * mean("generate") +
     counts.examples * mean("examples") +
     counts.diagram * mean("diagram") +
     counts.explain * mean("explain") +
-    (counts.ask + counts.threadDepths) * mean("ask");
+    counts.ask * mean("ask") +
+    counts.persona * mean("persona") +
+    counts.slower * mean("slower") +
+    counts["slower-terms"] * mean("slower-terms") +
+    counts["slower-expansion"] * mean("slower-expansion") +
+    counts["slower-persona"] * mean("slower-persona");
   console.log(
     `pilot per-kind means: ${Object.entries(byKind).map(([k, xs]) => `${k}=${formatUsd(xs.reduce((a, b) => a + b, 0) / xs.length)}x${xs.length}`).join(" ")}`,
   );
@@ -552,8 +697,9 @@ const main = async () => {
       report.reviewId = reviewId;
       report.dataDir = DATA;
       report.captureDir = CAPTURE;
-      const fired = await phaseOndemand(token, reviewId, QUESTIONS);
-      report.fired = fired;
+      const od = await phaseOndemand(token, reviewId, QUESTIONS);
+      report.fired = od.fired;
+      report.plan = od.plan;
     } else if (PHASE === "pilot") {
       const out = await phasePilot(token, reviewId, QUESTIONS, FULL_QUESTIONS);
       report.reviewId = reviewId;
@@ -585,11 +731,12 @@ const main = async () => {
       report.captureDir = CAPTURE;
       report.note = "blocks dump only; no agent calls, no spend";
     } else {
-      const fired = await phaseOndemand(token, reviewId, QUESTIONS);
+      const od = await phaseOndemand(token, reviewId, QUESTIONS);
       report.reviewId = reviewId;
       report.dataDir = DATA;
       report.captureDir = CAPTURE;
-      report.fired = fired;
+      report.fired = od.fired;
+      report.plan = od.plan;
     }
     report.spendUsd = Math.round(costOf(tracker.totals, tracker.rates) * 10000) / 10000;
     report.totals = tracker.totals;
