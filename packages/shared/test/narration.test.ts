@@ -1,0 +1,58 @@
+/**
+ * Leading process-narration guard (issue #434): pure check over a reply
+ * body, in both directions.
+ */
+import { describe, expect, it } from "vitest";
+import { hasLeadingNarration, stripLeadingNarration } from "../src/narration.js";
+
+describe("hasLeadingNarration", () => {
+  it("flags the #434 go-deeper openers", () => {
+    expect(
+      hasLeadingNarration(
+        "Writing your message-rewrite safety card — pulling the code to judge…\n\nThe helper normalizes folds. [[diff:conn:80-88]]",
+      ),
+    ).toBe(true);
+    expect(
+      hasLeadingNarration(
+        "Digging into the fold pattern — checking spec coverage…\n\nFolds that end in a bare LF survive. [[diff:conn:102-108]]",
+      ),
+    ).toBe(true);
+    expect(hasLeadingNarration("Going deeper on cookie survival —…\n\nThe jar keeps host-only flags.")).toBe(true);
+    expect(hasLeadingNarration("Building your scope boundary card —…\n\nThe boundary is the package root.")).toBe(true);
+  });
+
+  it("flags first-person openers with a status signal", () => {
+    expect(hasLeadingNarration("Let me pull the code — checking who writes this header…\n\nBody.")).toBe(true);
+    expect(hasLeadingNarration("I'll dig into the retry helper…\n\nBody.")).toBe(true);
+    expect(hasLeadingNarration("I'm going to trace the header flow —…\n\nBody.")).toBe(true);
+  });
+
+  it("leaves clean card openings alone", () => {
+    expect(hasLeadingNarration("The retry helper normalizes folds before parsing. [[diff:conn:80-88]]")).toBe(false);
+    expect(hasLeadingNarration("")).toBe(false);
+    // A work verb with no status signal is just a sentence.
+    expect(hasLeadingNarration("Building on this idea, the parser also unfolds trailers.\n\nMore.")).toBe(false);
+    expect(hasLeadingNarration("Checking the caller's contract requires the full file.\n\nMore.")).toBe(false);
+    // A dash mid-card is fine — only the first paragraph is checked.
+    expect(hasLeadingNarration("The helper normalizes folds.\n\nWriting it took — care, and tests cover it…")).toBe(false);
+    // A narration verb later in the paragraph does not count.
+    expect(hasLeadingNarration("The parser is fast. Writing the card took care — really…\n\nMore.")).toBe(false);
+  });
+});
+
+describe("stripLeadingNarration", () => {
+  it("drops the first paragraph and keeps the rest", () => {
+    const body =
+      "Writing your safety card — pulling the code to judge…\n\nThe helper normalizes folds. [[diff:conn:80-88]]\n\nSecond paragraph.";
+    const stripped = stripLeadingNarration(body);
+    expect(hasLeadingNarration(stripped)).toBe(false);
+    expect(stripped).toBe(
+      "The helper normalizes folds. [[diff:conn:80-88]]\n\nSecond paragraph.",
+    );
+  });
+
+  it("leaves a clean body untouched", () => {
+    const body = "The helper normalizes folds.\n\nSecond paragraph.";
+    expect(stripLeadingNarration(body)).toBe(body);
+  });
+});

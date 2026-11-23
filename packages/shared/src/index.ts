@@ -24,4 +24,5 @@ export * from "./webdoc.js";
 export * from "./traces.js";
 export * from "./replay-match.js";
 export * from "./reader-shape.js";
+export * from "./narration.js";
 export * from "./time.js";

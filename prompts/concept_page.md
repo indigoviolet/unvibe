@@ -35,7 +35,7 @@ Write the full concept page the reader opens from a concept link.
    instructions (deepen understanding or test the change, with a
    pre-baked question; never a restatement).
 
-Keep it to what this review needs. Use the glossary's exact terms for the things they name, never a synonym, abbreviation or paraphrase. If a diagram helps, use a fenced `d2`
+Keep it to what this review needs. Use the glossary's exact terms for the things they name, never a synonym, abbreviation or paraphrase. The body is the finished page — no narration about the work being done. If a diagram helps, use a fenced `d2`
 block per the D2 convention (prompts/includes/d2-convention.md):
 short labels (at most two lines), `direction:` to suit the flow,
 link: "diff:…" cites inline on each code-mapped shape/connection (at

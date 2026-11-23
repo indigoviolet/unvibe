@@ -316,7 +316,19 @@ needed (that deviation is closed, not added).
    reading (#175): no "if you only need…", "in short…" or "TL;DR"
    framings (prompt rule in `instructions.md`; the problem card's first
    paragraph states the problem only, and the central idea has its own
-   card after it). Agent process
+   card after it). Card replies never open with process narration (#434):
+   the go-deeper, examples, concept-page, slower and persona templates say
+   the body is the finished card (plus the shared Reply-hygiene line), and
+   a conservative pure-logic check (`hasLeadingNarration` in
+   `packages/shared`, unit-tested) flags a first paragraph that opens with
+   a first-person or progressive work verb plus a status-line dash or
+   ellipsis — a narrow, owner-ordered exception to the #180 no-wording rule
+   above. A flagged reply gets one repair turn on the same session (the
+   existing turn inside `runInFork`, combined with the citation half when
+   both fire; go-deeper and concept fills had no repair turn, so theirs is
+   new); a repair that still narrates is stored with the leading paragraph
+   stripped, never a second turn, and a clean reply costs no extra call
+   (`narration.test.ts`, `narration-434.test.ts`). Agent process
    chatter never reaches the reader (#51): the body never mentions
    tools, connections, refusals or what could not be looked up (prompt
    rule; failures go in the trailing `degraded` field). The service
