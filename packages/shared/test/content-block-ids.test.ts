@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { Block } from "../src/entities.js";
-import { dedupeBlockIds, freshBlockId } from "../src/content/blocks.js";
+import { dedupeBlockIds, flattenCardBlocks, freshBlockId } from "../src/content/blocks.js";
 import { parseCards } from "../src/content/parse.js";
 
 const TWO_CARDS = `## First part
@@ -75,6 +75,25 @@ describe("dedupeBlockIds", () => {
     expect(out.map((b) => (b.type === "paragraph" ? b.text : ""))).toEqual(
       flat.map((b) => (b.type === "paragraph" ? (b as { text: string }).text : "")),
     );
+  });
+});
+
+describe("flattenCardBlocks (issue #435)", () => {
+  const THREE_SECTIONS = [
+    "## One\n\nFirst one.\n\nSecond one.\n",
+    "## Two\n\nFirst two.\n\nSecond two.\n",
+    "## Three\n\nOnly three.\n",
+  ].join("\n");
+
+  it("renumbers repeats deterministically, first occurrence stable", () => {
+    const cards = parseCards(THREE_SECTIONS);
+    expect(cards.flatMap((c) => c.blocks).map((b) => b.id)).toEqual(["b1", "b2", "b1", "b2", "b1"]);
+    expect(flattenCardBlocks(cards).map((b) => b.id)).toEqual(["b1", "b2", "b1-c2", "b2-c2", "b1-c3"]);
+  });
+
+  it("leaves a single-card reply untouched", () => {
+    const cards = parseCards("## Solo\n\nOnly.\n");
+    expect(flattenCardBlocks(cards).map((b) => b.id)).toEqual(["b1"]);
   });
 });
 

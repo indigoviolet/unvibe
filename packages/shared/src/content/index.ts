@@ -36,6 +36,7 @@ export type { CollectedTargets, ParsedReply, RenderedInline } from "./parse.js";
 export {
   blockPlainText,
   CARD_TITLE_FALLBACK_MAX,
+  cleanCardTitle,
   displayCardTitle,
   fallbackCardTitle,
   normalizeEchoLine,
@@ -56,6 +57,7 @@ export {
   allDiagramBlocks,
   dedupeBlockIds,
   findDiagramByHash,
+  flattenCardBlocks,
   findDiagramBySource,
   freshBlockId,
   liveBlockLists,
