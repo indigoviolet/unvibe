@@ -31,6 +31,7 @@ import type {
 } from "@unvibe/shared";
 import { canonicalizeTarget, checkReaderShape, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, formatGlossaryForPrompt, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply } from "@unvibe/shared";
 import { postureFor } from "@unvibe/shared";
+import { hasLeadingNarration, stripLeadingNarration } from "@unvibe/shared";
 import { GUIDE_PERSONA_ID } from "@unvibe/shared";
 import { validateTarget } from "../validate/index.js";
 import type { HunkReplyResult, HunkSummaryCandidate } from "@unvibe/shared";
@@ -244,6 +245,20 @@ function reportToolFrom(ctx?: {
 }): ToolCallback | undefined {
   const fn = ctx?.reportTool;
   return fn ? (name, detail, extra) => fn(name, detail, extra) : undefined;
+}
+
+/**
+ * Issue #434: the narration half of a repair request — the reply opened
+ * with process narration instead of the finished card. Combined with the
+ * citation half when both fired; a narration-only repair carries this
+ * alone.
+ */
+export function narrationRepairRequest(): string {
+  return (
+    `Your reply opened with narration about the work being done. ` +
+    `Reply again with the finished card only — no narration about the work. ` +
+    `End with the same trailing JSON block.`
+  );
 }
 
 /**
@@ -765,23 +780,36 @@ export class Pipeline {
             let finalData = first.data;
             let finalValidation = first.validation;
             let repaired = false;
-            if (first.validation.needsRepairTurn && degradedReason === undefined) {
+            // Issue #434: a leading process-narration paragraph shares
+            // this single repair turn with the citation repair — a run
+            // never sends two. A narration-only failure carries just the
+            // narration request; when both fire they combine.
+            const narrated = hasLeadingNarration(first.body);
+            if ((first.validation.needsRepairTurn || narrated) && degradedReason === undefined) {
               repaired = true;
               const anchorProblem =
                 first.validation.anchor && !first.validation.anchor.ok
                   ? `\nAnchor problem: ${first.validation.anchor.reason}. Reply with the same content and a corrected anchor host (the host block's ID).\n`
                   : "";
-              // Issue #417: the repair turn carries the same replay
-              // marker as the first turn, so the replay runner resolves
-              // it to a recording instead of the unknown placeholder.
-              const repairPrompt = withReplayMark(
+              const citationRequest =
                 `Some citations in your previous reply could not be verified:\n` +
                 first.validation.tokens
                   .filter((t) => t.status === "unverified")
                   .map((t) => `- ${t.target}: ${t.reason ?? "unknown"}`)
                   .join("\n") +
-                anchorProblem +
-                `\nReply with the same content and corrected citation tokens. End with the same trailing JSON block.`,
+                anchorProblem;
+              const narrationRequest = narrated ? narrationRepairRequest() : "";
+              const closing =
+                narrationRequest !== ""
+                  ? `\nReply with the same content and corrected citation tokens, without the opening narration. End with the same trailing JSON block.`
+                  : `\nReply with the same content and corrected citation tokens. End with the same trailing JSON block.`;
+              // Issue #417: the repair turn carries the same replay
+              // marker as the first turn, so the replay runner resolves
+              // it to a recording instead of the unknown placeholder.
+              const repairPrompt = withReplayMark(
+                first.validation.needsRepairTurn
+                  ? `${citationRequest}${narrationRequest !== "" ? `\n\n${narrationRequest}` : ""}${closing}`
+                  : narrationRequest,
                 o.replay && isReplayRunner(this.opts.runner) ? o.replay : undefined,
               );
               snapshotText = appendPromptSnapshot(ctx, snapshotText, "repair turn", repairPrompt);
@@ -796,7 +824,21 @@ export class Pipeline {
               usage.cachedWriteTokens += repair.usage.cachedWriteTokens;
               usage.outputTokens += repair.usage.outputTokens;
               finalText = repair.text;
-              const second = await this.parseAndValidateWithCode(o.reviewId, repair.text, o.echoCandidates);
+              let second = await this.parseAndValidateWithCode(o.reviewId, repair.text, o.echoCandidates);
+              // Issue #434: the repair still narrated — strip the leading
+              // narration paragraph and keep the rest. No second repair
+              // turn; a still-unparseable strip keeps the repair as written.
+              if (hasLeadingNarration(second.body)) {
+                const stripped = stripLeadingNarration(repair.text);
+                if (stripped !== repair.text) {
+                  try {
+                    second = await this.parseAndValidateWithCode(o.reviewId, stripped, o.echoCandidates);
+                    finalText = stripped;
+                  } catch {
+                    // keep the repair as written
+                  }
+                }
+              }
               finalCards = second.cards;
               finalData = second.data;
               finalValidation = second.validation;
@@ -1188,15 +1230,62 @@ export class Pipeline {
         ctx.reportUsage(usage);
         await this.recordUsage(reviewId, usage);
         // Issue #50: match the page title (an echo of the concept name).
-        const { cards, data, validation } = this.parseAndValidate(reviewId, text, [
+        const first = this.parseAndValidate(reviewId, text, [
           ...(existing?.title ? [existing.title] : []),
           slug,
         ]);
-        const title = (data?.["title"] as string | undefined) ?? existing?.title ?? slug;
+        let finalCards = first.cards;
+        let finalData = first.data;
+        let finalValidation = first.validation;
+        // Issue #434: a leading process-narration paragraph gets one
+        // repair turn on the fill's own session. The repair still
+        // narrating strips the paragraph and keeps the rest — never a
+        // second turn.
+        if (hasLeadingNarration(first.body)) {
+          const repairPrompt = withReplayMark(
+            `${narrationRepairRequest()} Write the finished concept page.`,
+            isReplayRunner(this.opts.runner) ? { kind: "concept-page", key: slug } : undefined,
+          );
+          ctx.setPromptSnapshot(`${prompt}\n\n--- repair turn ---\n${repairPrompt}`);
+          const repair = await collectTracked(this.opts.sessions, this.opts.runner, forked.session, repairPrompt, ctx.signal, (d) =>
+            ctx.reportText(d),
+            (name, detail, extra) => ctx.reportTool(name, detail, extra),
+          turnHooks(ctx));
+          usage.inputTokens += repair.usage.inputTokens;
+          usage.cachedReadTokens += repair.usage.cachedReadTokens;
+          usage.cachedWriteTokens += repair.usage.cachedWriteTokens;
+          usage.outputTokens += repair.usage.outputTokens;
+          ctx.reportUsage(repair.usage);
+          await this.recordUsage(reviewId, repair.usage);
+          const second = this.parseAndValidate(reviewId, repair.text, [
+            ...(existing?.title ? [existing.title] : []),
+            slug,
+          ]);
+          finalCards = second.cards;
+          finalData = second.data;
+          finalValidation = second.validation;
+          if (hasLeadingNarration(second.body)) {
+            const stripped = stripLeadingNarration(repair.text);
+            if (stripped !== repair.text) {
+              try {
+                const third = this.parseAndValidate(reviewId, stripped, [
+                  ...(existing?.title ? [existing.title] : []),
+                  slug,
+                ]);
+                finalCards = third.cards;
+                finalData = third.data;
+                finalValidation = third.validation;
+              } catch {
+                // keep the repair as written
+              }
+            }
+          }
+        }
+        const title = (finalData?.["title"] as string | undefined) ?? existing?.title ?? slug;
         const blocks = this.withValidation(
           reviewId,
-          cards.flatMap((c) => c.blocks),
-          validation,
+          finalCards.flatMap((c) => c.blocks),
+          finalValidation,
         );
         // Inline diagrams go through finalize + one repair turn on the
         // fill's own session (#130), so stored blocks carry a real status.
@@ -3308,11 +3397,50 @@ export class Pipeline {
     ctx?.reportUsage(usage);
     await this.recordUsage(reviewId, usage);
     // Issue #50: match the placeholder label (the card's future title).
-    const { cards, data, validation } = this.parseAndValidate(reviewId, text, [card.pending.label]);
+    const first = this.parseAndValidate(reviewId, text, [card.pending.label]);
+    let finalCards = first.cards;
+    let finalData = first.data;
+    let finalValidation = first.validation;
+    // Issue #434: a leading process-narration paragraph gets one repair
+    // turn on the fill's own session. The repair still narrating strips
+    // the paragraph and keeps the rest — never a second turn.
+    if (hasLeadingNarration(first.body)) {
+      const repairPrompt = withReplayMark(
+        `${narrationRepairRequest()} Write the finished "${card.pending.label}" card.`,
+        isReplayRunner(this.opts.runner) ? { kind: "go-deeper", key: cardId.replace(/^g-/, "") } : undefined,
+      );
+      ctx?.setPromptSnapshot(`${prompt}\n\n--- repair turn ---\n${repairPrompt}`);
+      const repair = await collectTracked(this.opts.sessions, this.opts.runner, forked.session, repairPrompt, signal, onText, (name, detail, extra) =>
+        ctx?.reportTool?.(name, detail, extra),
+      turnHooks(ctx));
+      usage.inputTokens += repair.usage.inputTokens;
+      usage.cachedReadTokens += repair.usage.cachedReadTokens;
+      usage.cachedWriteTokens += repair.usage.cachedWriteTokens;
+      usage.outputTokens += repair.usage.outputTokens;
+      ctx?.reportUsage(repair.usage);
+      await this.recordUsage(reviewId, repair.usage);
+      const second = this.parseAndValidate(reviewId, repair.text, [card.pending.label]);
+      finalCards = second.cards;
+      finalData = second.data;
+      finalValidation = second.validation;
+      if (hasLeadingNarration(second.body)) {
+        const stripped = stripLeadingNarration(repair.text);
+        if (stripped !== repair.text) {
+          try {
+            const third = this.parseAndValidate(reviewId, stripped, [card.pending.label]);
+            finalCards = third.cards;
+            finalData = third.data;
+            finalValidation = third.validation;
+          } catch {
+            // keep the repair as written
+          }
+        }
+      }
+    }
     const blocks = this.withValidation(
       reviewId,
-      cards.flatMap((c) => c.blocks),
-      validation,
+      finalCards.flatMap((c) => c.blocks),
+      finalValidation,
     );
     // Inline diagrams go through finalize + one repair turn on the fill's
     // own session (#130), so stored blocks carry a real status.
@@ -3326,7 +3454,7 @@ export class Pipeline {
       reportToolFrom(ctx),
       turnHooks(ctx),
     );
-    const title = (data?.["title"] as string | undefined) ?? card.pending.label;
+    const title = (finalData?.["title"] as string | undefined) ?? card.pending.label;
     await this.opts.reviews.mutate(reviewId, (draft) => {
       const r = draft.pages.find((p) => p.id === "root");
       const c = r?.cards.find((x) => x.id === cardId);
@@ -3347,7 +3475,7 @@ export class Pipeline {
       draft.logTail.push({
         seq,
         kind: "new-card",
-        payload: { summary: `go-deeper ${cardId}`, unverified: validation.unverified },
+        payload: { summary: `go-deeper ${cardId}`, unverified: finalValidation.unverified },
         scope: { scope: "global" },
       });
       // On-demand stage bookkeeping: once the last placeholder is filled,
@@ -3363,7 +3491,7 @@ export class Pipeline {
       }
     });
     // #122: the fill is applied above; bookkeeping joins the chain.
-    await this.finishBookkeeping(reviewId, () => this.ingestTurn(reviewId, { sessionId: forked.session.id, cardId, data }));
+    await this.finishBookkeeping(reviewId, () => this.ingestTurn(reviewId, { sessionId: forked.session.id, cardId, data: finalData }));
     // #122: the fill changed the guide — rebuild the base ahead.
     this.warmBase(reviewId);
   }
