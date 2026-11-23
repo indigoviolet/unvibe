@@ -56,7 +56,7 @@ import { parseId, type ParsedId } from "../ids.js";
 import { tokenizeLinks, type LinkToken } from "../links.js";
 import type { ParsedCard, ParseOptions, ReplyData, SplitError } from "./types.js";
 import { splitReply } from "./split.js";
-import { stripEchoFromCards } from "./titles.js";
+import { cleanCardTitle, stripEchoFromCards } from "./titles.js";
 import { extractD2Links, canonicalizeD2Source, diagramHash, D2_MIN_VERSION } from "./d2.js";
 import MarkdownIt from "markdown-it";
 
@@ -877,7 +877,10 @@ export function splitCardSections(body: string): CardSection[] {
     const m = line.match(CARD_HEADING);
     if (m && line.startsWith("## ")) {
       push();
-      current = { title: m[1].trim() || null, markdown: "" };
+      // Issue #435: titles never show link syntax; strip tokens here so
+      // every `## Title` path (reader, critic, go-deeper, concept,
+      // examples) stores the readable text.
+      current = { title: cleanCardTitle(m[1]), markdown: "" };
       chunks.length = 0;
     } else {
       chunks.push(line);

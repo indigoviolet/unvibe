@@ -10,7 +10,7 @@
  * persona's variant (rewritten as that persona, in its session).
  */
 import type { Block, Job } from "@unvibe/shared";
-import { isCardVariant, JOB_PRIORITY } from "@unvibe/shared";
+import { flattenCardBlocks, isCardVariant, JOB_PRIORITY } from "@unvibe/shared";
 import {
   cardPromptText,
   findCardTarget,
@@ -161,7 +161,9 @@ async function slowerViaAgent(
   const handled: Promise<string | null> = done.then(
     async (res): Promise<string | null> => {
       capture.settled();
-      const replyBlocks = res.cards.flatMap((c) => c.blocks) as Block[];
+      // Issue #435: a multi-`##` rewrite flattens into one body —
+      // renumber duplicate block IDs deterministically.
+      const replyBlocks = flattenCardBlocks(res.cards) as Block[];
       if (personaId) {
         const jobId = (await capture.wait())?.id;
         const sessionId = jobId ? ctx.jobs.get(jobId)?.sessionId : undefined;
