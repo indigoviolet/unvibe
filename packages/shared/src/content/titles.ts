@@ -23,6 +23,7 @@
  * the strip to delete the body's first sentence.
  */
 import type { Block } from "../entities.js";
+import { tokenizeLinks } from "../links.js";
 import type { ParsedCard } from "./types.js";
 
 /** Fallback titles cut here (word boundary + ellipsis beyond it). */
@@ -153,6 +154,26 @@ export function fallbackCardTitle(blocks: Block[]): string {
     if (text) return cutTitle(text);
   }
   return "";
+}
+
+/**
+ * Strip `[[…]]` link tokens from a parsed title (issue #435). Card and
+ * page titles are plain text (the prompts never ask for links there,
+ * and the UI renders no links in headers): a token with a label keeps
+ * the label as plain text, one without is dropped, and whitespace is
+ * collapsed. Returns null when nothing readable remains (callers then
+ * show the #49 fallback). Never throws: tokenizeLinks is total.
+ */
+export function cleanCardTitle(title: string | null | undefined): string | null {
+  if (title === null || title === undefined) return null;
+  let out = title;
+  const toks = tokenizeLinks(out);
+  for (let i = toks.length - 1; i >= 0; i--) {
+    const t = toks[i];
+    out = out.slice(0, t.start) + (t.label ?? "") + out.slice(t.end);
+  }
+  const collapsed = out.replace(/\s+/g, " ").trim();
+  return collapsed === "" ? null : collapsed;
 }
 
 /**

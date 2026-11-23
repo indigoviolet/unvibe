@@ -471,6 +471,42 @@ describe("trailing shape repair (#433)", () => {
     }
   });
 
+  it("go-deeper with BOTH a wrong-shaped trailer and leading narration takes exactly one combined repair turn (#433 + #434)", { timeout: 180000 }, async () => {
+    const agents = baseFake();
+    const { app, ctx, id } = await openShapeReview(agents);
+    try {
+      // One reply, two problems: leading work narration plus an array
+      // where the trailing object belongs.
+      const narratedArrayTail =
+        `Digging into the fold pattern — checking spec coverage…\n\n` +
+        `The flow in full: first this, then that.\n\n` +
+        `\`\`\`json\n["not", "an", "object"]\n\`\`\`\n`;
+      agents.addFirstTurn("# Go deeper", narratedArrayTail);
+      agents.repairQueue.push(
+        textEvents(`The repaired flow in full.\n\n\`\`\`json\n{"title": "Flow fixed"}\n\`\`\`\n`),
+      );
+      const res = await postAction(app, id, { kind: "generate", cardId: "g-flow" });
+      expect(res.status).toBe(200);
+      expect(await waitForJob(ctx, res.json.jobId as string)).toBe("done");
+      await waitFor(() => rootCard(ctx, id, "g-flow").title === "Flow fixed");
+      // Exactly one repair turn, naming both problems.
+      const repairs = shapeRepairs(agents);
+      expect(repairs).toHaveLength(1);
+      expect(repairs[0]).toContain("End with one trailing json OBJECT shaped");
+      expect(repairs[0]).toContain("Your reply opened with narration");
+      expect(
+        agents.prompts.filter((x) => x.text.includes("Your reply opened with narration")),
+      ).toHaveLength(1);
+      // The stored result is clean: narration gone, body kept.
+      const stored = JSON.stringify(rootCard(ctx, id, "g-flow").blocks);
+      expect(stored).toContain("The repaired flow in full");
+      expect(stored).not.toContain("Digging into");
+      expect(ctx.jobs.get(res.json.jobId as string)?.degradedReason ?? null).toBeNull();
+    } finally {
+      await app.close();
+    }
+  });
+
   it("persona: array tail → one repair turn → stored variant; bad repair → degraded; clean → no repair", { timeout: 180000 }, async () => {
     const agents = baseFake();
     const { app, ctx, id } = await openShapeReview(agents);

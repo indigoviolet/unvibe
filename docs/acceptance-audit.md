@@ -316,7 +316,19 @@ needed (that deviation is closed, not added).
    reading (#175): no "if you only need…", "in short…" or "TL;DR"
    framings (prompt rule in `instructions.md`; the problem card's first
    paragraph states the problem only, and the central idea has its own
-   card after it). Agent process
+   card after it). Card replies never open with process narration (#434):
+   the go-deeper, examples, concept-page, slower and persona templates say
+   the body is the finished card (plus the shared Reply-hygiene line), and
+   a conservative pure-logic check (`hasLeadingNarration` in
+   `packages/shared`, unit-tested) flags a first paragraph that opens with
+   a first-person or progressive work verb plus a status-line dash or
+   ellipsis — a narrow, owner-ordered exception to the #180 no-wording rule
+   above. A flagged reply gets one repair turn on the same session (the
+   existing turn inside `runInFork`, combined with the citation half when
+   both fire; go-deeper and concept fills had no repair turn, so theirs is
+   new); a repair that still narrates is stored with the leading paragraph
+   stripped, never a second turn, and a clean reply costs no extra call
+   (`narration.test.ts`, `narration-434.test.ts`). Agent process
    chatter never reaches the reader (#51): the body never mentions
    tools, connections, refusals or what could not be looked up (prompt
    rule; failures go in the trailing `degraded` field). The service
@@ -4874,3 +4886,40 @@ The built-ins are Guide and Second opinion.
   with one review → confirm names it → repo and review gone from
   Settings, the API and the start page; folder intact).
 
+
+## Addendum: #435 — Card titles strip link syntax; concept fills renumber duplicate block ids (branch `fix/435-title-links-block-ids`)
+
+Two defects from the #432 spark re-record, both fixed at parse time in
+`packages/shared` pure logic:
+
+- **Titles never show link syntax.** New shared `cleanCardTitle`
+  (`content/titles.ts`): strips every `[[…]]` token from a title — a
+  token with a label keeps the label as plain text, one without is
+  dropped — then collapses whitespace (null when nothing readable
+  remains, so the #49 fallback applies). Applied to every title path:
+  the `## Title` line in `splitCardSections` (reader, critic/findings,
+  go-deeper, concept and examples `##` cards), the agent-written JSON
+  titles (concept and go-deeper fills, finding page titles and reader
+  `pendingCards` labels that become go-deeper card titles). E.g.
+  `Assessment [[card:f1-assessment]]` stores as `Assessment`.
+- **Block ids are unique within one card.** Root cause: `parseCards`
+  numbers blocks `b1, b2, …` *per card*, and the concept fill (like the
+  go-deeper fill and slower rewrites) flattens a multi-`##` reply into
+  one card body — `cards.flatMap((c) => c.blocks)` — so ids repeat
+  (`b1,b2,b1,b2,b1`). New shared `flattenCardBlocks` (`content/blocks.ts`):
+  flatten + `dedupeBlockIds` in one step; the first occurrence keeps its
+  id, later ones take `-c2`, `-c3`, … deterministically. Wired into the
+  concept fill, the go-deeper fill and the slower rewrite. Examples and
+  diagram inserts were already safe (they re-stamp ids via
+  `freshBlockId`); conversation answers and persona variants already
+  dedupe (#116).
+- **Stored shape:** unchanged (titles were never meant to hold tokens;
+  ids only gain `-cN` suffixes on replies that previously stored
+  duplicates), so no `DATA_FORMAT` change.
+- **Tests:** shared `content-titles.test.ts` (`cleanCardTitle` +
+  `parseCards` integration) and `content-block-ids.test.ts`
+  (`flattenCardBlocks`); service `test/fix-435.test.ts` (fake runner
+  through the pipeline: a findings reply with token titles stores clean
+  card titles; a 3-section concept reply stores `b1,b2,b1-c2,b2-c2,b1-c3`
+  plus a stripped JSON page title). Each new test was verified to fail
+  on the pre-fix tree. Full gates not yet run.
