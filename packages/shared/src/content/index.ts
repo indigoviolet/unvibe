@@ -13,6 +13,12 @@ export type {
   SplitResult,
 } from "./types.js";
 export { splitReply } from "./split.js";
+export {
+  trailingDegradedReason,
+  trailingRepairPrompt,
+  trailingShapeHint,
+} from "./trailing-shapes.js";
+export type { TrailingTemplate } from "./trailing-shapes.js";
 export { splitStreamText } from "./stream.js";
 export type { StreamSplit } from "./stream.js";
 export {

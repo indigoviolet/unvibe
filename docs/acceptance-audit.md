@@ -385,7 +385,31 @@ needed (that deviation is closed, not added).
    constant, so the partial guide is never presented as done; the
    Debug-page degraded line carries the same reason
    (`reader-shape-430.test.ts`, the `j430` journey, the `stopped-early`
-   tour frame).
+   tour frame). A wrong-shaped trailing block on an on-demand reply (an
+   array where an object is required, an unparseable block — #433: the
+   live Examples failure) routes through the existing repair turn in
+   the same session instead of aborting the job: the repair message
+   names the expected object shape per template ("End with one
+   trailing json OBJECT shaped {…}, not an array"; shapes in
+   `packages/shared/src/content/trailing-shapes.ts`, unit-tested). No
+   extra call when the reply is well-formed, and the shape repair
+   spends the run's single turn (no citation turn after it). A repair
+   that is still wrong-shaped — or parses but carries nothing while
+   the first body was usable — keeps the first reply's text and marks
+   the job degraded with a plain message (per action: the result is
+   stored without its trailing data; go-deeper keeps its placeholder
+   title; concept keeps its working title), never an abort; only two
+   empty bodies fail the turn as before. Fixed in `runInFork`
+   (examples, slower incl. terms, diagram, persona, all explain/ask
+   conversation turns incl. reply/retry/follow-ups) plus
+   `fillGoDeeper` and `ensureConceptPage`, which render outside
+   `runInFork` (`trailing-433.test.ts`: array tail → one repair turn
+   → stored result; bad repair → degraded, never aborted; clean reply
+   → no repair turn, per action). Critic, hunk-pass and the
+   versions explain pass are unchanged: a background critic/hunk
+   failure already stays retryable without aborting the review
+   (stage error / Summarize action), and the hunk reply keeps its
+   bare-JSON tolerance.
    The instructions example now shows more than one card (problem plus
    central idea) before the trailing block. The instructions and reader prompts
    now state the exact `diff:<fileKey>:<start>[-<end>]` grammar with
@@ -1505,8 +1529,8 @@ needed (that deviation is closed, not added).
   `content-parse.test.ts`). Streaming returns finished cards only; the
   unused in-card partial parser is gone (#67).
 - Trailing fenced JSON for structured fields, removed before display —
-  met (M0 20/20 parse; `splitReply`, `reply-format.md` §10; malformed =
-  job error).
+  met (M0 20/20 parse; `splitReply`, `reply-format.md` §10; a wrong-shaped
+  block takes the repair turn and degrades, #433).
 - Four MCP tools + reader-only `pin_context` — met (`mcp/tools.ts`,
   `registry.ts:190` refusal; `mcp.test.ts`: surface per role, pin
   attribution, traversal refusal — ran).

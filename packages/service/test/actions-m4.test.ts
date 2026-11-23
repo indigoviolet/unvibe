@@ -738,7 +738,7 @@ describe("M4 failure paths (scripted fakes)", () => {
     process.env.UNVIBE_REPO_ROOTS = "";
   });
 
-  it("malformed reply leaves a visible error with a retry path", { timeout: 60000 }, async () => {
+  it("malformed trailing block takes the repair turn and degrades with the usable text (#433)", { timeout: 60000 }, async () => {
     const agents = fakeWith([{ match: "## The question\n\nExplain this.", events: textEvents("Some text\n\n```json\n{not valid\n```\n") }]);
     const { app, ctx } = await createApp("tok", { agents });
     try {
@@ -751,18 +751,27 @@ describe("M4 failure paths (scripted fakes)", () => {
         anchor: { where: "block", blockId: "b1" },
       });
       expect(res.status).toBe(200);
-      await waitForJob(ctx, res.json.jobId as string);
-      const failed = ctx.reviews.getSnapshot(id)!.annotations.find((a) => a.id === (res.json.annotationId as string))!;
-      expect(failed.working).toBeNull();
-      expect(failed.error).toMatch(/trailing JSON/);
+      expect(await waitForJob(ctx, res.json.jobId as string)).toBe("done");
+      // One trailing-shape repair turn (the fake answers it empty), the
+      // usable first-body text kept, the job degraded — never an abort.
+      expect(
+        agents.prompts.filter((p) =>
+          p.text.includes("trailing JSON block in your previous reply did not parse"),
+        ),
+      ).toHaveLength(1);
+      const filled = ctx.reviews.getSnapshot(id)!.annotations.find((a) => a.id === (res.json.annotationId as string))!;
+      expect(filled.working).toBeNull();
+      expect(filled.error).toBeNull();
+      expect(JSON.stringify((filled.replies ?? [])[0]?.blocks)).toContain("Some text");
+      expect(ctx.jobs.get(res.json.jobId as string)?.degradedReason).toContain(
+        "the result is stored without its trailing data",
+      );
 
-      // Retry rebuilds on the same annotation (and fails the same way here).
+      // Retry has nothing to rebuild: the turn stored its answer
+      // (degraded, not failed), so retry is refused.
       const retry = await postAction(app, id, { kind: "retry", annotationId: res.json.annotationId as string });
-      expect(retry.status).toBe(200);
-      expect(retry.json.jobId).not.toBe(res.json.jobId);
-      await waitForJob(ctx, retry.json.jobId as string);
-      const again = ctx.reviews.getSnapshot(id)!.annotations.find((a) => a.id === (res.json.annotationId as string))!;
-      expect(again.error).toMatch(/trailing JSON/);
+      expect(retry.status).toBe(400);
+      expect(String(retry.json.error)).toMatch(/nothing to retry/);
     } finally {
       await app.close();
     }
