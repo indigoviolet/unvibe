@@ -34,6 +34,7 @@ press slows the current text down further, relative to what it says now.
   for this code, and saying when a reason is inferred.
 - Never get shorter by dropping content. A slower rewrite says more,
   not less.
+- The body is the finished card — no narration about the work being done.
 - Keep every citation on the claim it supports. Never drop a citation
   in a rewrite.
 - Output the full rewritten card, then the trailing JSON block with

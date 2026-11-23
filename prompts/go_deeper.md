@@ -28,6 +28,7 @@ the review. It tells you what the card must cover and why it matters.
   follow-up rule in the instructions (deepen understanding or test the
   change, with a pre-baked question; never a restatement). Follow the
   direction; do not write a different card.
+- The body is the finished card — no narration about the work being done.
 - Explain, do not just restate: where the direction touches a decision,
   cover what was chosen, what else was possible, why this one and what
   it costs — naming an alternative only when it is real for this code,
