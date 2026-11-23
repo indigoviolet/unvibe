@@ -10,7 +10,7 @@
  * - concept `slug` → `c-<slug>` page id.
  */
 import type { Thread, Block, Card, Page } from "@unvibe/shared";
-import { parseId } from "@unvibe/shared";
+import { cleanCardTitle, parseId } from "@unvibe/shared";
 
 function mkCard(id: string, pageId: string, title: string | null, blocks: Block[]): Card {
   return {
@@ -158,7 +158,9 @@ export function readerApply(
     )
   ).map((p) => ({
     id: p.id ?? `g-${Math.random().toString(36).slice(2, 8)}`,
-    label: p.label ?? "(untitled)",
+    // Issue #435: placeholder labels become go-deeper card titles;
+    // strip link syntax at parse time like every other title path.
+    label: (typeof p.label === "string" ? cleanCardTitle(p.label) : null) ?? "(untitled)",
     why: p.why ?? "",
   }));
   const plotlines = (
@@ -300,7 +302,12 @@ export function criticApplyAll(
         : undefined;
     out.push({
       pageId,
-      title: meta.title ?? cardsIn[0]?.title ?? "Finding",
+      // Issue #435: finding page titles are agent-written JSON; strip
+      // link syntax (card titles arrive via parseCards, already clean).
+      title:
+        (typeof meta.title === "string" ? cleanCardTitle(meta.title) : null) ??
+        cardsIn[0]?.title ??
+        "Finding",
       confidence: meta.confidence ?? "medium",
       summary: meta.summary ?? "",
       cards: cardsIn.map((c, i) => ({
@@ -323,7 +330,10 @@ export function criticApply(
   const all = criticApplyAll(parsedCards, data, fallbackPageId);
   return all[0] ?? {
     pageId: fallbackPageId,
-    title: (data?.["title"] as string | undefined) ?? parsedCards[0]?.title ?? "Finding",
+    title:
+      (typeof data?.["title"] === "string" ? cleanCardTitle(data["title"] as string) : null) ??
+      parsedCards[0]?.title ??
+      "Finding",
     confidence: "medium",
     summary: "",
     cards: [],

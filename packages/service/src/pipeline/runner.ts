@@ -29,7 +29,7 @@ import type {
   ReviewSnapshot,
   TokenUsage,
 } from "@unvibe/shared";
-import { canonicalizeTarget, checkReaderShape, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, formatGlossaryForPrompt, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply } from "@unvibe/shared";
+import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply } from "@unvibe/shared";
 import { postureFor } from "@unvibe/shared";
 import { GUIDE_PERSONA_ID } from "@unvibe/shared";
 import { validateTarget } from "../validate/index.js";
@@ -1192,12 +1192,14 @@ export class Pipeline {
           ...(existing?.title ? [existing.title] : []),
           slug,
         ]);
-        const title = (data?.["title"] as string | undefined) ?? existing?.title ?? slug;
-        const blocks = this.withValidation(
-          reviewId,
-          cards.flatMap((c) => c.blocks),
-          validation,
-        );
+        // Issue #435: the page title is agent-written JSON — strip link
+        // syntax; the single-card body flattens multi-`##` replies, so
+        // renumber duplicate block IDs deterministically.
+        const title =
+          (typeof data?.["title"] === "string" ? cleanCardTitle(data["title"]) : null) ??
+          existing?.title ??
+          slug;
+        const blocks = this.withValidation(reviewId, flattenCardBlocks(cards), validation);
         // Inline diagrams go through finalize + one repair turn on the
         // fill's own session (#130), so stored blocks carry a real status.
         const stored = await this.finalizeInlineBlocks(
@@ -3309,11 +3311,9 @@ export class Pipeline {
     await this.recordUsage(reviewId, usage);
     // Issue #50: match the placeholder label (the card's future title).
     const { cards, data, validation } = this.parseAndValidate(reviewId, text, [card.pending.label]);
-    const blocks = this.withValidation(
-      reviewId,
-      cards.flatMap((c) => c.blocks),
-      validation,
-    );
+    // Issue #435: as in the concept fill — strip link syntax from the
+    // agent-written title, renumber duplicates from multi-`##` replies.
+    const blocks = this.withValidation(reviewId, flattenCardBlocks(cards), validation);
     // Inline diagrams go through finalize + one repair turn on the fill's
     // own session (#130), so stored blocks carry a real status.
     const stored = await this.finalizeInlineBlocks(
@@ -3326,7 +3326,9 @@ export class Pipeline {
       reportToolFrom(ctx),
       turnHooks(ctx),
     );
-    const title = (data?.["title"] as string | undefined) ?? card.pending.label;
+    const title =
+      (typeof data?.["title"] === "string" ? cleanCardTitle(data["title"]) : null) ??
+      card.pending.label;
     await this.opts.reviews.mutate(reviewId, (draft) => {
       const r = draft.pages.find((p) => p.id === "root");
       const c = r?.cards.find((x) => x.id === cardId);
