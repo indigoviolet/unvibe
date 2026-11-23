@@ -6,8 +6,9 @@
  * - Retry refills the failed turn in place and never concatenates the
  *   failed output with the new one — even when the failed turn is not
  *   the last one on the card.
- * - A malformed trailing block fails the turn (banner plus Retry) with
- *   the raw reply and the error on the job.
+ * - A malformed trailing block takes the repair turn and degrades with
+ *   the usable text kept (#433): no banner, no Retry, the raw reply and
+ *   the degraded reason on the job.
  * - Retrying a conversation with nothing failed refuses in plain words
  *   with no internal ids (the toast copy).
  *
@@ -191,7 +192,7 @@ describe("failed ask turns + retry (#270)", () => {
     }
   });
 
-  it("a malformed trailing block fails the turn with the raw reply on the job", { timeout: 90000 }, async () => {
+  it("a malformed trailing block takes the repair turn and degrades with the usable text (#433)", { timeout: 90000 }, async () => {
     process.env.UNVIBE_REPO_ROOTS = "";
     const agents = new FakeAgentRunner([
       { match: "reply with exactly", events: textEvents("ready") },
@@ -211,20 +212,24 @@ describe("failed ask turns + retry (#270)", () => {
       expect(ask.status).toBe(200);
       const annotationId = ask.json.annotationId as string;
       const jobId = ask.json.jobId as string;
-      expect(await waitForJob(ctx, jobId)).toBe("error");
+      // The fake answers the repair turn empty: the usable first body is
+      // kept and the job degrades instead of failing.
+      expect(await waitForJob(ctx, jobId)).toBe("done");
       await waitForTurnSettled(ctx, id, annotationId);
       const snap = ctx.reviews.getSnapshot(id)!.annotations.find((a) => a.id === annotationId)!;
       const turn = (snap.replies ?? [])[0]!;
-      // Banner plus Retry: the turn carries the error, no partial card.
-      expect(turn.error).toMatch(/expected format/);
-      expect(turn.blocks).toEqual([]);
-      // Raw output and error on the job for the Debug page.
-      expect(ctx.jobs.get(jobId)?.replySnapshot).toContain("Answer body here");
-      expect(ctx.jobs.get(jobId)?.error).toMatch(/expected format/);
+      expect(turn.error).toBeNull();
+      expect(JSON.stringify(turn.blocks)).toContain("Answer body here");
+      // The answer is stored, so the raw reply lives on the turn — the
+      // job keeps only the degraded reason for the Debug page.
+      expect(ctx.jobs.get(jobId)?.degradedReason).toContain(
+        "the result is stored without its trailing data",
+      );
 
-      // Retry works from the banner.
+      // No failed turn, so Retry is refused in plain words.
       const retry = await postAction(app, id, { kind: "retry", annotationId });
-      expect(retry.status).toBe(200);
+      expect(retry.status).toBe(400);
+      expect(String((retry.json as { error?: string }).error ?? "")).toContain("no failed reply");
     } finally {
       await app.close();
     }

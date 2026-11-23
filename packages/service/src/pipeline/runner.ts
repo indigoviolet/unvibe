@@ -29,7 +29,7 @@ import type {
   ReviewSnapshot,
   TokenUsage,
 } from "@unvibe/shared";
-import { canonicalizeTarget, checkReaderShape, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, formatGlossaryForPrompt, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply } from "@unvibe/shared";
+import { canonicalizeTarget, checkReaderShape, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, formatGlossaryForPrompt, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt } from "@unvibe/shared";
 import { postureFor } from "@unvibe/shared";
 import { GUIDE_PERSONA_ID } from "@unvibe/shared";
 import { validateTarget } from "../validate/index.js";
@@ -222,6 +222,24 @@ function appendPromptSnapshot(
 
 function sleepMs(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * Issue #433: classify a parse failure as a wrong-shaped trailing block
+ * (`malformed` / `not-object` from `splitReply`) — the caller routes it
+ * through the existing repair turn. Returns the failure detail for the
+ * repair message, or null when the error is anything else (rethrown).
+ */
+function trailingShapeErrorOf(err: unknown): string | null {
+  const msg = (err as Error).message;
+  if (
+    msg.includes("was not in the expected format (malformed") ||
+    msg.includes("was not in the expected format (not-object")
+  ) {
+    const detail = msg.split("was not in the expected format ").pop() ?? msg;
+    return detail.replace(/^\(|\)$/g, "");
+  }
+  return null;
 }
 
 /** Issue #194: run one agent turn inside the job's turn timings. */
@@ -739,7 +757,66 @@ export class Pipeline {
               (name, detail, extra) => ctx.reportTool(name, detail, extra),
               turnHooks(ctx)),
             );
-            const first = await this.parseAndValidateWithCode(o.reviewId, text, o.echoCandidates);
+            // Issue #433: a wrong-shaped trailing block (an array where
+            // an object is required, an unparseable block) routes through
+            // the existing repair turn in the same session — no new
+            // mechanism, and no extra call when the reply is well-formed.
+            // The usable text is kept (validated without the dropped
+            // block); the repair names the expected shape. A still-bad
+            // repair degrades like other actions do, never aborts.
+            let first: Awaited<ReturnType<typeof this.parseAndValidateWithCode>>;
+            let trailingRepaired = false;
+            let trailingRepairText: string | undefined;
+            try {
+              first = await this.parseAndValidateWithCode(o.reviewId, text, o.echoCandidates);
+            } catch (err) {
+              const broken = trailingShapeErrorOf(err);
+              if (broken === null) throw err;
+              // The first reply's usable text, validated without the
+              // dropped block (no re-split: the body's own fences are
+              // content, never a trailer).
+              const firstBody = this.validateBody(o.reviewId, splitReply(text).body, null, o.echoCandidates);
+              const firstBodyBlocks = firstBody.cards.flatMap((c) => c.blocks).length;
+              const repairPrompt = withReplayMark(
+                trailingRepairPrompt(broken, o.template),
+                o.replay && isReplayRunner(this.opts.runner) ? o.replay : undefined,
+              );
+              snapshotText = appendPromptSnapshot(ctx, snapshotText, "repair turn", repairPrompt);
+              const repair = await timedTurn(ctx, "repair", () =>
+                collectTracked(this.opts.sessions, this.opts.runner, forked.session, repairPrompt, o.signal ?? ctx.signal, (d) =>
+                  ctx.reportText(d),
+                  (name, detail, extra) => ctx.reportTool(name, detail, extra),
+                turnHooks(ctx)),
+              );
+              usage.inputTokens += repair.usage.inputTokens;
+              usage.cachedReadTokens += repair.usage.cachedReadTokens;
+              usage.cachedWriteTokens += repair.usage.cachedWriteTokens;
+              usage.outputTokens += repair.usage.outputTokens;
+              trailingRepairText = repair.text;
+              let repaired: typeof firstBody | null = null;
+              try {
+                repaired = await this.parseAndValidateWithCode(o.reviewId, repair.text, o.echoCandidates);
+              } catch (repairErr) {
+                // A still-wrong-shaped repair degrades instead of failing
+                // the turn; any other failure still throws.
+                if (trailingShapeErrorOf(repairErr) === null) throw repairErr;
+              }
+              if (repaired && repaired.cards.flatMap((c) => c.blocks).length > 0) {
+                first = repaired;
+              } else {
+                // Still-bad or empty repair: keep the first reply's
+                // usable text and degrade — unless it was empty too
+                // (nothing to keep; the disposition below fails the
+                // turn as before).
+                first = firstBody;
+                if (firstBodyBlocks > 0) {
+                  ctx.setDegradedReason(
+                    trailingDegradedReason(o.kind, "the result is stored without its trailing data"),
+                  );
+                }
+              }
+              trailingRepaired = true;
+            }
             // Facts only (#180): the reply's wording is never judged. A
             // kept degraded answer (explicit field + usable body) skips
             // the repair turn — no repair can fix what the agent declared
@@ -760,12 +837,14 @@ export class Pipeline {
               throw new DegradedTurnError(firstDisp.message);
             }
             if (firstDisp.kind === "keep") degradedReason = firstDisp.reason;
-            let finalText = text;
+            let finalText = trailingRepairText ?? text;
             let finalCards = first.cards;
             let finalData = first.data;
             let finalValidation = first.validation;
             let repaired = false;
-            if (first.validation.needsRepairTurn && degradedReason === undefined) {
+            // The wrong-shape repair spent the run's single turn (same as
+            // the reader's data-block repair): no citation turn after it.
+            if (first.validation.needsRepairTurn && degradedReason === undefined && !trailingRepaired) {
               repaired = true;
               const anchorProblem =
                 first.validation.anchor && !first.validation.anchor.ok
@@ -1187,11 +1266,57 @@ export class Pipeline {
         turnHooks(ctx));
         ctx.reportUsage(usage);
         await this.recordUsage(reviewId, usage);
-        // Issue #50: match the page title (an echo of the concept name).
-        const { cards, data, validation } = this.parseAndValidate(reviewId, text, [
-          ...(existing?.title ? [existing.title] : []),
-          slug,
-        ]);
+        // Issue #433: a wrong-shaped trailing block (an array where an
+        // object is required, an unparseable block) takes one repair turn
+        // on the fill's own session, naming the expected shape. A
+        // still-bad repair keeps the usable text and degrades — never
+        // aborts the fill.
+        let parsed: ReturnType<typeof this.parseAndValidate>;
+        try {
+          // Issue #50: match the page title (an echo of the concept name).
+          parsed = this.parseAndValidate(reviewId, text, [
+            ...(existing?.title ? [existing.title] : []),
+            slug,
+          ]);
+        } catch (err) {
+          const broken = trailingShapeErrorOf(err);
+          if (broken === null) throw err;
+          const echoCandidates = [...(existing?.title ? [existing.title] : []), slug];
+          const firstBody = this.validateBody(reviewId, splitReply(text).body, null, echoCandidates);
+          const firstBodyBlocks = firstBody.cards.flatMap((c) => c.blocks).length;
+          const repairPrompt = withReplayMark(
+            trailingRepairPrompt(broken, "concept_page"),
+            isReplayRunner(this.opts.runner) ? { kind: "concept-page", key: slug } : undefined,
+          );
+          ctx.setPromptSnapshot(`${prompt}\n\n--- repair turn ---\n${repairPrompt}`);
+          const repair = await collectTracked(this.opts.sessions, this.opts.runner, forked.session, repairPrompt, ctx.signal, (d) =>
+            ctx.reportText(d),
+            (name, detail, extra) => ctx.reportTool(name, detail, extra),
+          turnHooks(ctx));
+          usage.inputTokens += repair.usage.inputTokens;
+          usage.cachedReadTokens += repair.usage.cachedReadTokens;
+          usage.cachedWriteTokens += repair.usage.cachedWriteTokens;
+          usage.outputTokens += repair.usage.outputTokens;
+          ctx.reportUsage(repair.usage);
+          await this.recordUsage(reviewId, repair.usage);
+          let repaired: typeof firstBody | null = null;
+          try {
+            repaired = this.parseAndValidate(reviewId, repair.text, echoCandidates);
+          } catch (repairErr) {
+            if (trailingShapeErrorOf(repairErr) === null) throw repairErr;
+          }
+          if (repaired && repaired.cards.flatMap((c) => c.blocks).length > 0) {
+            parsed = repaired;
+          } else {
+            parsed = firstBody;
+            if (firstBodyBlocks > 0) {
+              ctx.setDegradedReason(
+                trailingDegradedReason("concept", "the page keeps its working title"),
+              );
+            }
+          }
+        }
+        const { cards, data, validation } = parsed;
         const title = (data?.["title"] as string | undefined) ?? existing?.title ?? slug;
         const blocks = this.withValidation(
           reviewId,
@@ -1408,12 +1533,33 @@ export class Pipeline {
     existingCodeTargets?: ReadonlySet<string>,
   ): { cards: ParsedCard[]; data: ReplyData | null; validation: ReturnType<typeof validateReply>; body: string } {
     const split = splitReply(text);
-    // Malformed / non-object trailers are job-visible errors (reply-format
-    // §10); a missing block is fine (many on-demand replies carry none).
+    // Malformed / non-object trailers throw (reply-format §10); a
+    // missing block is fine (many on-demand replies carry none). The
+    // pipeline catches the shape error and routes it through the
+    // existing repair turn (#433); only the reader and on-demand fills
+    // do so — anything else surfaces it as a job-visible error.
     if (!split.ok && (split.error.kind === "malformed" || split.error.kind === "not-object")) {
       throw new Error(`the agent's reply was not in the expected format (${split.error.kind}: ${split.error.message})`);
     }
     const body = split.body;
+    return this.validateBody(reviewId, body, split.ok ? (split.data as ReplyData) : null, echoCandidates, existingFiles, existingCodeTargets);
+  }
+
+  /**
+   * Issue #433: validate an already-split body with its data (null when
+   * the trailing block was wrong-shaped and dropped). Shared by
+   * `parseAndValidate` and the wrong-shape repair path, which keeps the
+   * usable text without re-splitting it (a re-split would misread the
+   * body's own fences, e.g. example code, as a trailer).
+   */
+  private validateBody(
+    reviewId: string,
+    body: string,
+    data: ReplyData | null,
+    echoCandidates?: string[],
+    existingFiles?: ReadonlySet<string>,
+    existingCodeTargets?: ReadonlySet<string>,
+  ): { cards: ParsedCard[]; data: ReplyData | null; validation: ReturnType<typeof validateReply>; body: string } {
     // Issue #50: the echo strip runs here, before validation, so a dropped
     // echo line's citations never enter the report (an echo line carries
     // none — lines with citations are kept).
@@ -1423,20 +1569,14 @@ export class Pipeline {
     if (!snapshot) throw new Error(`unknown review ${reviewId}`);
     const lookup = this.lookupWithAliases(snapshot, existingFiles, existingCodeTargets);
     const blocks = cards.flatMap((c) => c.blocks);
-    const anchor =
-      split.ok && typeof split.data === "object" && split.data !== null
-        ? (split.data as ReplyData).anchor
-        : undefined;
+    const anchor = data?.anchor;
     const baseValidation = validateReply(blocks, lookup, {
       ...(anchor?.quote && anchor?.host ? { anchor: { quote: anchor.quote, host: anchor.host } } : {}),
     });
     // Issue #252: glossary citations validate like any other citation.
     // Only the reader sends a glossary; every other turn has none, so
     // this is a no-op everywhere else.
-    const glossaryRaw =
-      split.ok && typeof split.data === "object" && split.data !== null
-        ? (split.data as ReplyData).glossary
-        : undefined;
+    const glossaryRaw = data?.glossary;
     let validation = baseValidation;
     if (Array.isArray(glossaryRaw) && glossaryRaw.length > 0) {
       const normalized = normalizeGlossary(glossaryRaw);
@@ -1454,7 +1594,7 @@ export class Pipeline {
         };
       }
     }
-    return { cards, data: split.ok ? (split.data as ReplyData) : null, validation, body };
+    return { cards, data, validation, body };
   }
 
   /**
@@ -3273,6 +3413,7 @@ export class Pipeline {
       reportTool?: ToolCallback;
       setTurnPrompt?: (text: string) => void;
       reportTurnUsage?: (usage: TokenUsage, raw?: unknown) => void;
+      setDegradedReason?: (reason: string) => void;
     },
     opts?: { collapseWhenFilled?: boolean },
   ): Promise<void> {
@@ -3305,10 +3446,53 @@ export class Pipeline {
     const { text, usage } = await collectTracked(this.opts.sessions, this.opts.runner, forked.session, prompt, signal, onText, (name, detail, extra) =>
       ctx?.reportTool?.(name, detail, extra),
     turnHooks(ctx));
+    // Issue #433: a wrong-shaped trailing block (an array where an
+    // object is required, an unparseable block) takes one repair turn on
+    // the fill's own session, naming the expected shape. A still-bad
+    // repair keeps the usable text and degrades — never aborts the fill.
+    let parsed: Awaited<ReturnType<Pipeline["parseAndValidate"]>>;
+    try {
+      // Issue #50: match the placeholder label (the card's future title).
+      parsed = this.parseAndValidate(reviewId, text, [card.pending.label]);
+    } catch (err) {
+      const broken = trailingShapeErrorOf(err);
+      if (broken === null) throw err;
+      const firstBody = this.validateBody(reviewId, splitReply(text).body, null, [card.pending.label]);
+      const firstBodyBlocks = firstBody.cards.flatMap((c) => c.blocks).length;
+      const repairPrompt = withReplayMark(
+        trailingRepairPrompt(broken, "go_deeper"),
+        isReplayRunner(this.opts.runner)
+          ? { kind: "go-deeper", key: cardId.replace(/^g-/, "") }
+          : undefined,
+      );
+      ctx?.setPromptSnapshot(`${prompt}\n\n--- repair turn ---\n${repairPrompt}`);
+      const repair = await collectTracked(this.opts.sessions, this.opts.runner, forked.session, repairPrompt, signal, onText, (name, detail, extra) =>
+        ctx?.reportTool?.(name, detail, extra),
+      turnHooks(ctx));
+      usage.inputTokens += repair.usage.inputTokens;
+      usage.cachedReadTokens += repair.usage.cachedReadTokens;
+      usage.cachedWriteTokens += repair.usage.cachedWriteTokens;
+      usage.outputTokens += repair.usage.outputTokens;
+      let repaired: typeof firstBody | null = null;
+      try {
+        repaired = this.parseAndValidate(reviewId, repair.text, [card.pending.label]);
+      } catch (repairErr) {
+        if (trailingShapeErrorOf(repairErr) === null) throw repairErr;
+      }
+      if (repaired && repaired.cards.flatMap((c) => c.blocks).length > 0) {
+        parsed = repaired;
+      } else {
+        parsed = firstBody;
+        if (firstBodyBlocks > 0) {
+          ctx?.setDegradedReason?.(
+            trailingDegradedReason("go-deeper", "the card keeps its placeholder title"),
+          );
+        }
+      }
+    }
     ctx?.reportUsage(usage);
     await this.recordUsage(reviewId, usage);
-    // Issue #50: match the placeholder label (the card's future title).
-    const { cards, data, validation } = this.parseAndValidate(reviewId, text, [card.pending.label]);
+    const { cards, data, validation } = parsed;
     const blocks = this.withValidation(
       reviewId,
       cards.flatMap((c) => c.blocks),
