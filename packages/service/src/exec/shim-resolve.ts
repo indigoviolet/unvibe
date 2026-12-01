@@ -85,7 +85,8 @@ export function clearShimResolutionCache(): void {
  * Which version manager a candidate belongs to, when detectable: path
  * markers (`…/mise/shims/`, `…/.asdf/`, …), then a content sniff of small
  * wrapper scripts. Shared with the diagnostics module so doctor and the
- * service classify a candidate the same way (issues #105, #109).
+ * service classify a candidate the same way (issues #105, #109),
+ * and with the pi detector so `pi` resolves like the other agents (#436).
  */
 export function shimManagerForCandidate(absPath: string, symlinkTarget?: string): string | undefined {
   const hay = `${absPath}\n${symlinkTarget ?? ""}`.toLowerCase();
@@ -108,7 +109,9 @@ export function shimManagerForCandidate(absPath: string, symlinkTarget?: string)
   return undefined;
 }
 
-function symlinkTargetOf(p: string): string | undefined {
+/** Read one symlink hop, resolved to absolute. Exported for the pi
+ * detector, which classifies candidates the same way (#436). */
+export function symlinkTargetOf(p: string): string | undefined {
   try {
     if (!fs.lstatSync(p).isSymbolicLink()) return undefined;
     const next = fs.readlinkSync(p);
@@ -181,12 +184,12 @@ export async function resolveServiceToolPath(
 export class ShimResolvingCommandRunner implements CommandRunner {
   constructor(
     private readonly inner: CommandRunner,
-    private readonly opts: { pathValue?: string; timeoutMs?: number; neutralDir?: string } = {},
+    private readonly opts: { pathValue?: string; timeoutMs?: number; neutralDir?: string; worktreesDir?: string } = {},
   ) {}
 
   async run(cmd: string, opts: RunOptions): Promise<RunResult> {
     const tool = path.basename(cmd);
-    if (tool !== "git" && tool !== "gh") return this.inner.run(cmd, opts);
+    if (tool !== "git" && tool !== "gh") return this.innerIgnored(cmd, opts);
     try {
       const pathValue = opts.env?.PATH ?? this.opts.pathValue ?? process.env.PATH ?? "";
       const resolveOpts = {
@@ -212,13 +215,30 @@ export class ShimResolvingCommandRunner implements CommandRunner {
       }
       const base = pathValue.split(path.delimiter).filter(Boolean);
       const mergedPath = [...dirs, ...base.filter((d) => !dirs.includes(d))].join(path.delimiter);
-      return this.inner.run(wanted, {
-        ...opts,
-        env: { ...opts.env, PATH: mergedPath },
-      });
+      return this.innerIgnored(wanted, { ...opts, env: { ...opts.env, PATH: mergedPath } });
     } catch {
-      return this.inner.run(cmd, opts);
+      return this.innerIgnored(cmd, opts);
     }
+  }
+
+  /**
+   * Run through the inner runner with our worktrees root appended to
+   * `MISE_IGNORED_CONFIG_PATHS` (issue #436): every tool the service
+   * spawns with a review copy as cwd — git/gh, d2, the managed
+   * clone/worktree commands — then ignores the reviewed repo's config
+   * instead of failing on it. Ignoring never executes the config; the
+   * entry also covers everything under it. Always set when the worktrees
+   * dir is known (harmless elsewhere: mise ignores a missing path).
+   * Callers without a worktrees dir (older tests) keep today's env.
+   */
+  private innerIgnored(cmd: string, opts: RunOptions): Promise<RunResult> {
+    const worktreesDir = this.opts.worktreesDir;
+    if (!worktreesDir) return this.inner.run(cmd, opts);
+    const existing = opts.env?.MISE_IGNORED_CONFIG_PATHS ?? process.env.MISE_IGNORED_CONFIG_PATHS;
+    return this.inner.run(cmd, {
+      ...opts,
+      env: { ...opts.env, MISE_IGNORED_CONFIG_PATHS: appendMiseIgnoredPath(worktreesDir, existing) },
+    });
   }
 }
 
@@ -289,6 +309,23 @@ async function resolveUncached(opts: ResolveShimOptions): Promise<string | null>
 }
 
 /**
+ * Append `worktreesDir` to a `MISE_IGNORED_CONFIG_PATHS` value (issue
+ * #436). Pure: split/append/join live here so the runner, the agent
+ * spawns and the tests share one implementation. Entries are
+ * `path.delimiter`-separated (`:` on macOS/Linux, `;` on Windows — the
+ * same convention mise documents for the variable); blank entries are
+ * dropped and an existing entry is never duplicated.
+ */
+export function appendMiseIgnoredPath(worktreesDir: string, existing?: string): string {
+  const entries = (existing ?? "")
+    .split(path.delimiter)
+    .map((s) => s.trim())
+    .filter((s) => s !== "");
+  if (!entries.includes(worktreesDir)) entries.push(worktreesDir);
+  return entries.join(path.delimiter);
+}
+
+/**
  * Second layer (issue #105): a stray manager invocation inside the
  * session must ignore the review copies' configs. `MISE_IGNORED_CONFIG_PATHS`
  * lists config files/directories mise never loads — a path entry also
@@ -304,12 +341,38 @@ export function miseIgnoreEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): { MISE_IGNORED_CONFIG_PATHS: string } {
   const worktrees = path.join(dataDir, "worktrees");
-  const existing = (env.MISE_IGNORED_CONFIG_PATHS ?? "")
-    .split(path.delimiter)
-    .map((s) => s.trim())
-    .filter((s) => s !== "");
-  if (!existing.includes(worktrees)) existing.push(worktrees);
-  return { MISE_IGNORED_CONFIG_PATHS: existing.join(path.delimiter) };
+  return { MISE_IGNORED_CONFIG_PATHS: appendMiseIgnoredPath(worktrees, env.MISE_IGNORED_CONFIG_PATHS) };
+}
+
+/**
+ * True when a PATH directory is a version-manager shims dir (issue #436):
+ * entries there are shims, never the real executables. Pure and mirrored
+ * against `shimManagerForCandidate`'s path markers.
+ */
+export function isManagerShimsDir(dir: string): boolean {
+  const lower = dir.toLowerCase();
+  return lower.includes("/mise/shims") || lower.includes("/.asdf/shims");
+}
+
+/**
+ * First executable `tool` on `pathValue` outside any manager shims dir
+ * (issue #436): the fallback when `mise which` has no answer (or mise is
+ * not installed) and the first candidate is a shim that cannot run.
+ * Null when every candidate lives under a shims dir or none exists.
+ * Never throws.
+ */
+export function findBinOutsideShimDirs(tool: string, pathValue: string): string | null {
+  const dirs = pathValue.split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    if (isManagerShimsDir(dir)) continue;
+    const full = path.join(dir, tool);
+    try {
+      if (isExecutableFile(full)) return full;
+    } catch {
+      // keep looking
+    }
+  }
+  return null;
 }
 
 /** A session-start failure caused by a version manager refusing the review copy. */
