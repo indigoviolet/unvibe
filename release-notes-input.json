@@ -1,17 +1,27 @@
 {
- "428": {
-  "whatChanged": "Removing a repo in Settings \u2192 Repos no longer refuses while it has reviews: it removes the repo's reviews too (with the worktrees Unvibe made for them; your folder is never touched). The confirm says what goes: \"Remove <repo> and its N reviews from Unvibe? <path> is not touched.\", and \"N unsent drafts will be lost\" when those reviews hold Outbox drafts.",
-  "whatToTry": "Open Settings \u2192 Repos, click Remove on a repo that has a review: the confirm names the review. Confirm: the repo and the review are gone from Settings and the start page, and the folder is still there.",
-  "caveats": "Refused (nothing removed) while one of the repo's reviews is being submitted."
+ "433": {
+  "whatChanged": "On-demand actions (Examples, Go deeper, Help me understand, Explain terms, concept pages, diagrams, personas, Ask and Explain) no longer fail when the model ends its reply with a wrongly shaped data block (for example a list where an object is expected). Unvibe asks once, in the same session, for the corrected block; if that still fails, the answer is kept and marked degraded with a plain note instead of the action erroring.",
+  "whatToTry": "Nothing to set up: use the on-demand actions as usual.",
+  "caveats": ""
  },
- "431": {
-  "whatChanged": "The history menu now lists commits most recent first: the latest commit at the top, then the new commits and the one the guide was written at, oldest at the bottom. \"Explain changes since the guide\" stays the first item when there are new commits. Each row shows the short sha in monospace, the subject (full text on hover when cut off) and a short relative time (\"5m\", \"3d\"); hovering the time shows the exact date. The menu is wider so typical subjects fit.",
-  "whatToTry": "Open a review with several commits and click the history icon: the latest commit (disabled) is first, and after a Pull the new and guide rows are right below it.",
-  "caveats": "Data reset needed: data format 12 (commits now carry their date), so existing reviews can't be read by this build. Export any Outbox drafts first, then reset when Unvibe asks (or run `unvibe reset-data`). Resetting moves the old data aside; nothing is deleted."
+ "434": {
+  "whatChanged": "Cards written on demand no longer start with the model's working narration (\"Writing your \u2026 card \u2014 pulling the code\u2026\"). The prompts say the body is the finished card, and if a reply still opens with narration Unvibe asks once for the card without it, or drops that paragraph.",
+  "whatToTry": "Generate a Go deeper card or a concept page: it opens with the content.",
+  "caveats": ""
  },
- "430": {
-  "whatChanged": "A guide that stops early is no longer shown as finished. After the guide is written, Unvibe checks it has \"The problem\" and \"The central idea\" cards with real content and at least three Go deeper directions. If something is missing it asks once, in the same session, for exactly the missing parts and adds them. If the guide is still incomplete, the guide page says \"The guide stopped early; Re-do to write the rest.\" with a Re-do button.",
-  "whatToTry": "Nothing to set up: open reviews as usual. If a guide ever stops after its first card, it is completed automatically, or the guide page tells you to Re-do.",
+ "435": {
+  "whatChanged": "Card and page titles never show raw link syntax like [[card:\u2026]], and cards assembled from several sections (concept pages, Go deeper cards, Help me understand rewrites) get unique block IDs, so comments and links attach to the right paragraph.",
+  "whatToTry": "Open a finding page or a concept page: titles read as plain text.",
+  "caveats": ""
+ },
+ "436": {
+  "whatChanged": "Reviews no longer fail when the reviewed repo has a .mise.toml you have not trusted and your pi, claude or codex is a mise shim. Unvibe resolves each agent to its real executable outside the review worktree, and tells mise to ignore config files in its review worktrees (it never trusts them: ignoring runs nothing). The same applies to git, gh and d2 when they run in a worktree. `unvibe doctor` says when an agent binary is a shim and what it runs instead.",
+  "whatToTry": "Review a PR from a repo that has a .mise.toml: the guide is written as usual.",
+  "caveats": "On v0.0.22 the workaround is to start the service with MISE_IGNORED_CONFIG_PATHS=\"$HOME/.local/share/unvibe/worktrees\". No longer needed after this release."
+ },
+ "437": {
+  "whatChanged": "If the app page cannot find its web build in an installed copy of Unvibe, it now says to run `unvibe setup` and restart, instead of the source-checkout advice \"mise run build\". This happens when an upgrade installed the new version under a different npm prefix and the old copy the service was running from was removed; `unvibe update` and the in-app update already handle this themselves.",
+  "whatToTry": "Nothing to set up. This release does not need `unvibe setup`.",
   "caveats": ""
  }
 }
