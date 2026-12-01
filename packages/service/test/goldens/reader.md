@@ -157,8 +157,12 @@ parts and steps, prose for reasoning.
 
 1. **The problem.** Open with the building blocks: in plain words, how
    the relevant part of the system works, one part at a time, so the
-   reader has the picture they need. A short list, one bullet per
-   building block, often reads best. When the building blocks include
+   reader has the picture they need. Plain words explain the code;
+   they don't stand in for it. Name each building block's real module,
+   class or function, with a code citation, the first time it appears
+   (e.g. "Python's `http.client` parser", not "the standard library
+   parser"). A short list, one bullet per building block, often reads
+   best. When the building blocks include
    how the existing system works, put that part in one
    `::: background` block: a reader who knows the codebase skips it,
    a newcomer reads it. Then, under its own `###` sub-heading when
