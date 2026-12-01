@@ -279,4 +279,6 @@ require the fenced trailer (§10 strictness is unchanged).
   untagged). Earlier fences (code examples, Mermaid) are content.
 - Trailing whitespace and non-fence prose after it are ignored.
 - A missing block is fine for replies with no metadata. A `json`-tagged
-  fence that does not parse, or parses to a non-object, is an error.
+  fence that does not parse, or parses to a non-object, takes one
+  repair turn naming the expected object shape; a still-bad repair
+  keeps the usable text and degrades the job (#433).

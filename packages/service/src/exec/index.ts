@@ -16,8 +16,11 @@ export {
 } from "./agent-bins.js";
 export type { AgentProvider, ResolvedAgentBin } from "./agent-bins.js";
 export {
+  appendMiseIgnoredPath,
   clearShimResolutionCache,
+  findBinOutsideShimDirs,
   friendlySessionStartError,
+  isManagerShimsDir,
   isResolvableShim,
   isVersionManagerTrustFailure,
   miseIgnoreEnv,
@@ -26,5 +29,6 @@ export {
   ShimResolvingCommandRunner,
   shimManagerForCandidate,
   shimManagerResolvable,
+  symlinkTargetOf,
 } from "./shim-resolve.js";
 export type { ResolveServiceToolOptions, ResolveShimOptions } from "./shim-resolve.js";

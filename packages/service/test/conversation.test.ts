@@ -430,13 +430,9 @@ describe("promote mid-fill keeps the fill (issue #152)", () => {
 \`\`\`
 `;
 
-  const MALFORMED_ONCE = `Some text
-
-\`\`\`json
-{not valid
-\`\`\`
-`;
-
+  // Issue #433: a malformed trailer no longer fails the turn (it takes
+  // the repair turn and degrades), so the mid-fill failure below is a
+  // hard agent error instead of a malformed reply.
   function baseScripts(): { match: string; events: AgentEvent[] }[] {
     return [
       { match: "reply with exactly", events: textEvents("ready") },
@@ -473,7 +469,11 @@ describe("promote mid-fill keeps the fill (issue #152)", () => {
     override async *prompt(session: Session, text: string): AsyncIterable<AgentEvent> {
       if (text.includes("flaky question")) {
         this.calls += 1;
-        yield* textEvents(this.calls === 1 ? MALFORMED_ONCE : VALID_MIDFILL);
+        if (this.calls === 1) {
+          yield { type: "error", message: "mid-fill failure", retryable: false };
+          return;
+        }
+        yield* textEvents(VALID_MIDFILL);
         return;
       }
       yield* super.prompt(session, text);

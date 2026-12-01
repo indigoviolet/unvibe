@@ -131,7 +131,7 @@ export function createAgentRunner(opts: CreateRunnerOptions = {}): AgentRunner {
   // and codex keep going through ACP unchanged. Without pi the factory
   // returns the ACP runner exactly as before.
   const real: AgentRunner = isPiAvailable({ env })
-    ? new CompositeAgentRunner(acp, new PiAgentRunner({ env }))
+    ? new CompositeAgentRunner(acp, new PiAgentRunner({ env, ...(opts.dataDir ? { dataDir: opts.dataDir } : {}) }))
     : acp;
   // Issue #341: live re-record capture. `UNVIBE_CAPTURE_DIR` (set only by
   // `scripts/live-record-demo.mjs`, never in normal runs or tests) wraps

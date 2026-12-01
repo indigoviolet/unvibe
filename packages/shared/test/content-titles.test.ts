@@ -6,6 +6,7 @@ import type { Block } from "../src/entities.js";
 import { parseCards } from "../src/content/parse.js";
 import {
   CARD_TITLE_FALLBACK_MAX,
+  cleanCardTitle,
   displayCardTitle,
   fallbackCardTitle,
   normalizeEchoLine,
@@ -136,6 +137,42 @@ describe("stripEchoFromCards via parseCards", () => {
   it("leaves non-echo replies alone", () => {
     const cards = parseCards(reply("A fresh opening line."), { echoCandidates: ["within the margin"] });
     expect(cards[0].blocks).toHaveLength(2);
+  });
+});
+
+describe("cleanCardTitle (issue #435)", () => {
+  it("drops an unlabeled token, keeps the readable text", () => {
+    expect(cleanCardTitle("Assessment [[card:f1-assessment]]")).toBe("Assessment");
+  });
+
+  it("keeps a labeled token's label as plain text", () => {
+    expect(cleanCardTitle("On [[concept:fold|folding]] properties")).toBe("On folding properties");
+  });
+
+  it("drops citation tokens too", () => {
+    expect(cleanCardTitle("The header [[diff:conn:82]] case")).toBe("The header case");
+  });
+
+  it("collapses the whitespace a dropped token leaves", () => {
+    expect(cleanCardTitle("A   [[card:x]]   B")).toBe("A B");
+  });
+
+  it("returns null when nothing readable remains", () => {
+    expect(cleanCardTitle("[[card:f1-assessment]]")).toBeNull();
+    expect(cleanCardTitle("   ")).toBeNull();
+    expect(cleanCardTitle(null)).toBeNull();
+    expect(cleanCardTitle(undefined)).toBeNull();
+  });
+
+  it("leaves token-free titles byte-identical", () => {
+    expect(cleanCardTitle("The problem (see above)")).toBe("The problem (see above)");
+  });
+
+  it("parseCards strips tokens from every ## title", () => {
+    const cards = parseCards(
+      "## Assessment [[card:f1-assessment]]\n\nBody.\n\n## On [[concept:fold|folding]]\n\nMore.\n",
+    );
+    expect(cards.map((c) => c.title)).toEqual(["Assessment", "On folding"]);
   });
 });
 

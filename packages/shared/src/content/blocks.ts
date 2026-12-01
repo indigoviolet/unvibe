@@ -109,6 +109,22 @@ export function freshBlockId(blocks: Block[], base: string): string {
 }
 
 /**
+ * Flatten parsed cards into one stored body with unique block IDs
+ * (issue #435).
+ *
+ * `parseCards` numbers blocks `b1, b2, …` per card, so flattening a
+ * multi-card reply (concept and go-deeper fills, slower rewrites) into
+ * one card repeats IDs — and one anchor then matches several blocks.
+ * The first occurrence keeps its ID, later ones take the next free ID
+ * (`-c2`, `-c3`, … via {@link dedupeBlockIds}), deterministically, so
+ * re-parsing the same reply yields the same IDs. Single-card replies
+ * pass through untouched (dedupe is a no-op without repeats).
+ */
+export function flattenCardBlocks(cards: { blocks: Block[] }[]): Block[] {
+  return dedupeBlockIds(cards.flatMap((c) => c.blocks));
+}
+
+/**
  * Make top-level block IDs unique within one stored body (#116).
  *
  * `parseCards` numbers blocks `b1, b2, …` per card, so flattening a
