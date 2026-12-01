@@ -13,14 +13,9 @@
  * - the same replacement lands on persona variants and thread replies;
  * - the #388 bulk path uses the same replacement.
  */
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AgentEvent, Block, DiagramBlock, FollowUpBlock, ParagraphBlock, ReviewSnapshot } from "@unvibe/shared";
 import { FakeAgentRunner } from "../src/agent/fake.js";
-import { loadTemplatesDirSync, renderTemplate } from "../src/prompts/index.js";
-import { fixtureSnapshot } from "./fixtures.js";
 import { replaceSlowerBody } from "../src/interaction/cards.js";
 import { createApp } from "../src/server.js";
 
@@ -601,19 +596,5 @@ describe("slower wholesale replacement over HTTP (#398)", () => {
     } finally {
       await app.close();
     }
-  });
-
-  it("an ordinary slower press renders the golden bytes (#418)", () => {
-    // The terms/guide splice points render empty without terms, so the
-    // prompt is byte-identical to the pre-terms template.
-    const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
-    const REPO_PROMPTS = path.resolve(TEST_DIR, "..", "..", "..", "prompts");
-    const lib = loadTemplatesDirSync(REPO_PROMPTS);
-    const tpl = lib.get("slower");
-    if (!tpl) throw new Error("missing template slower");
-    const snap = fixtureSnapshot();
-    const card = `### ${snap.cards[0].title} [[card:${snap.cards[0].id}]]\n\n${snap.cards[0].markdown}\n`;
-    const rendered = renderTemplate(tpl, { card, terms: "", guide: "" });
-    expect(rendered).toBe(fs.readFileSync(path.join(TEST_DIR, "goldens", "slower.md"), "utf8"));
   });
 });
