@@ -252,7 +252,9 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorCheck[]> {
   // Start-at-login unit (issue #108, Q2): warn when the baked paths went
   // stale (global reinstall or Node upgrade moved the files). Not
   // installed is ok — `setup --no-login` is a deliberate choice.
-  const login = checkLoginUnit(os.homedir(), process.platform);
+  // Issue #438: the same stale-install line `start`/`open` print (the
+  // current install is this CLI's own entry script).
+  const login = checkLoginUnit(os.homedir(), process.platform, process.argv[1]);
   if (!login.managed) {
     checks.push({
       name: "login start",
