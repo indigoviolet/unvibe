@@ -32,6 +32,7 @@ import { hasValidToken } from "./auth.js";
 import { errorCodeFor, errorCodeOf } from "./errors.js";
 import { CONTENT_SECURITY_POLICY } from "./security/csp.js";
 import { hostCheckAllows } from "./security/host.js";
+import { readInstalledBuild } from "./update/channels.js";
 import { resolveBuildInfo } from "./update/index.js";
 import type { CommandRunner } from "./exec/index.js";
 import { DEFAULT_IDLE_MS, IdleMonitor } from "./lifecycle/index.js";
@@ -156,6 +157,56 @@ function webDistDir(): string {
   // packages/service/dist/*.js → packages/web/dist
   const here = path.dirname(fileURLToPath(import.meta.url));
   return path.resolve(here, "..", "..", "web", "dist");
+}
+
+/**
+ * True when this process runs from an installed package (issue #437),
+ * as opposed to a source checkout. The primary signal is the installed
+ * package record (a non-private `unvibe` package.json carrying or
+ * inferring a channel; source checkouts stay unknown because
+ * `private: true` blocks the inference). When the upgrade moved or
+ * pruned the tree out from under this still-running generation there is
+ * no record left to read — the entry path shape still tells a global
+ * install (`<prefix>/bin/unvibe`, or from inside
+ * `<prefix>/lib/node_modules/unvibe`) from a source checkout, whose
+ * entry never looks like either.
+ */
+export function isInstalledService(scriptPath: string | undefined = process.argv[1]): boolean {
+  if (!scriptPath) return false;
+  const installed = readInstalledBuild(scriptPath, SERVICE_VERSION);
+  if (installed.channel !== null) return true;
+  if (installed.packagePath !== null) return false;
+  return entryPathLooksInstalled(scriptPath);
+}
+
+function entryPathLooksInstalled(scriptPath: string): boolean {
+  const segs = scriptPath.split(path.sep);
+  for (let i = 0; i + 1 < segs.length; i++) {
+    if (segs[i] === "node_modules" && segs[i + 1] === "unvibe") return true;
+  }
+  return (
+    segs.length >= 2 && segs[segs.length - 2] === "bin" && segs[segs.length - 1] === "unvibe"
+  );
+}
+
+/**
+ * The missing-web-build page (issue #437). An installed package whose
+ * running service cannot find its web build is a stale generation left
+ * behind by an upgrade (the global reinstall moved or replaced the tree
+ * the login unit or the old process still points at), so it names
+ * `unvibe setup` + a restart — never `mise run build`, which only makes
+ * sense in a source checkout.
+ */
+export function webBuildMissingHtml(installed: boolean): string {
+  if (installed) {
+    return [
+      "<!doctype html><title>Unvibe</title>",
+      "<p>Web build not found. Run <code>unvibe setup</code>, then restart the service " +
+        "(<code>unvibe stop</code> followed by <code>unvibe start</code>).</p>",
+      "<p>This usually means the running service is an older install left behind by an upgrade.</p>",
+    ].join("\n");
+  }
+  return "<!doctype html><title>Unvibe</title><p>Web build not found. Run <code>mise run build</code>.</p>";
 }
 
 export async function createApp(token: string, opts: CreateAppOptions = {}): Promise<AppContext> {
@@ -408,11 +459,7 @@ export async function createApp(token: string, opts: CreateAppOptions = {}): Pro
     if (req.url.startsWith("/api/")) return reply.code(404).send({ error: "unknown api route" });
     const indexFile = path.join(dist, "index.html");
     if (!fs.existsSync(indexFile)) {
-      return reply
-        .type("text/html")
-        .send(
-          "<!doctype html><title>Unvibe</title><p>Web build not found. Run <code>mise run build</code>.</p>",
-        );
+      return reply.type("text/html").send(webBuildMissingHtml(isInstalledService()));
     }
     return reply.sendFile("index.html");
   });
