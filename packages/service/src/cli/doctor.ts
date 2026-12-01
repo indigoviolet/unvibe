@@ -23,6 +23,7 @@ import type { DiagnosticsResponse } from "@unvibe/shared";
 import { ghAuthStatus as sharedGhAuth, gitVersion as sharedGitVersion } from "../readiness/checks.js";
 import { RealCommandRunner } from "../exec/runner.js";
 import { ShimResolvingCommandRunner } from "../exec/shim-resolve.js";
+import { shimResolutionLine } from "../diagnostics/tools.js";
 import { checkLoginUnit } from "../update/service-manager.js";
 import { checkDataFormat, dataFormatDoctorCheck } from "../data-format.js";
 import { goBackCommand, pickPreviousBuild } from "../update/previous.js";
@@ -149,7 +150,9 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorCheck[]> {
     detail: `${process.version} (Unvibe needs Node 24 or newer) at ${process.execPath}`,
   });
 
-  const runner = new ShimResolvingCommandRunner(new RealCommandRunner());
+  const runner = new ShimResolvingCommandRunner(new RealCommandRunner(), {
+    worktreesDir: path.join(opts.dataDir, "worktrees"),
+  });
   const git = await sharedGitVersion(runner);
   checks.push({ name: "git", status: git ? "ok" : "fail", detail: git ?? "not on PATH" });
 
@@ -189,6 +192,10 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorCheck[]> {
       // A tool with warnings but a working choice is still ok (doctor is
       // informational); the detail names the choice + why + warnings.
       const warnSuffix = t.warnings.length > 0 ? ` Warnings: ${t.warnings.join(" ")}` : "";
+      // Issue #436: when the binary is a version-manager shim, one line
+      // names the shim and what it resolves to.
+      const shimLine = shimResolutionLine(t);
+      const shimSuffix = shimLine ? ` ${shimLine}` : "";
       const candSuffix =
         t.candidates.length > 1
           ? ` (${t.candidates.length} candidates; chose ${t.chosen ?? "none"}: ${t.chosenReason})`
@@ -199,7 +206,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorCheck[]> {
       checks.push({
         name: t.tool,
         status: t.chosen ? status : "warn",
-        detail: `${t.chosen ? `${t.tool} ${t.candidates.find((c) => c.path === t.chosen)?.version ?? ""}`.trim() : t.tool}${candSuffix}.${warnSuffix}`,
+        detail: `${t.chosen ? `${t.tool} ${t.candidates.find((c) => c.path === t.chosen)?.version ?? ""}`.trim() : t.tool}${candSuffix}.${shimSuffix}${warnSuffix}`,
       });
     }
     checks.push({

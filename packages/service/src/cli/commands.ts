@@ -294,7 +294,9 @@ async function cmdUpdate(args: string[]): Promise<number> {
   }
   const config = loadConfig();
   const deps = {
-    runner: new ShimResolvingCommandRunner(new RealCommandRunner()),
+    runner: new ShimResolvingCommandRunner(new RealCommandRunner(), {
+      worktreesDir: path.join(config.dataDir, "worktrees"),
+    }),
     dataDir: config.dataDir,
     cliScriptPath: process.argv[1],
     serviceVersion: SERVICE_VERSION,
