@@ -48,7 +48,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AgentEvent, AgentRunner, McpServerConfig, ModelInfo, Session } from "@unvibe/shared";
-import { isPiAvailable, PI_PROVIDER, piTooOldMessage, piVersionMeetsMin, resolvePiBin } from "./detect.js";
+import { isPiAvailable, PI_PROVIDER, piTooOldMessage, piVersionMeetsMin, resolvePiBin, resolvePiRealBin } from "./detect.js";
+import { miseIgnoreEnv } from "../../exec/shim-resolve.js";
 import { PI_EXTENSION_SOURCE } from "./extension.js";
 import { assertLiveAgentAllowed } from "../live-guard.js";
 import { loadConfig } from "../../config.js";
@@ -68,6 +69,9 @@ const PI_FULL_ACCESS_TOOLS = ["read", "bash", "edit", "write", "grep", "find", "
 
 export interface PiRunnerOptions {
   env?: NodeJS.ProcessEnv;
+  /** Service data dir (issue #436): the default session dir lives under it,
+   * and `MISE_IGNORED_CONFIG_PATHS` points at its `worktrees/` root. */
+  dataDir?: string;
   /** pi session files (default `<dataDir>/pi-sessions`). */
   sessionDir?: string;
   /** Exact pi binary (tests point at the fake). */
@@ -375,6 +379,8 @@ class RpcProcess {
 
 export class PiAgentRunner implements AgentRunner {
   private readonly env: NodeJS.ProcessEnv;
+  private readonly dataDirOpt?: string;
+  private resolvedDataDir: string | null = null;
   private readonly sessionDir: string;
   private readonly binPath?: string;
   private readonly extensionSource: string;
@@ -390,8 +396,8 @@ export class PiAgentRunner implements AgentRunner {
 
   constructor(opts: PiRunnerOptions = {}) {
     this.env = opts.env ?? process.env;
-    this.sessionDir =
-      opts.sessionDir ?? path.join(loadConfig(this.env).dataDir, "pi-sessions");
+    this.dataDirOpt = opts.dataDir;
+    this.sessionDir = opts.sessionDir ?? path.join(this.getDataDir(), "pi-sessions");
     this.binPath = opts.binPath;
     this.extensionSource = opts.extensionSource ?? PI_EXTENSION_SOURCE;
     this.modelCacheMs = opts.modelCacheMs ?? 5 * 60_000;
@@ -412,6 +418,59 @@ export class PiAgentRunner implements AgentRunner {
       );
     }
     return resolved.path;
+  }
+
+  /**
+   * Service data dir (issue #436): the explicit opt wins, else the
+   * configured dir — resolved once, and only when a spawn needs it, so
+   * constructing the runner never touches the home directory (the
+   * real-home guard in tests, #313).
+   */
+  private getDataDir(): string {
+    if (this.resolvedDataDir === null) {
+      this.resolvedDataDir = this.dataDirOpt ?? loadConfig(this.env).dataDir;
+    }
+    return this.resolvedDataDir;
+  }
+
+  /**
+   * Best-effort worktrees ignore for version probes (issue #436): a
+   * probe must never throw for a missing data dir (versions fail open),
+   * while real spawns resolve it loudly through `getDataDir`.
+   */
+  private ignoreEnvSoft(): Record<string, string> {
+    try {
+      return miseIgnoreEnv(this.getDataDir(), { ...process.env, ...this.env });
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * The real pi executable sessions spawn (issue #436): a
+   * version-manager shim is resolved through the manager from the data
+   * dir (never a review worktree) and the absolute real path is spawned,
+   * so the reviewed repo's config is never read. Explicit `binPath` /
+   * `UNVIBE_PI_BIN` wins unchanged; without mise the candidate is used
+   * as-is. The shim-resolution cache (`resolveShimTarget`) makes this
+   * once-per-process in practice.
+   */
+  private async piRealBin(): Promise<string> {
+    const base = this.piBin();
+    if (this.binPath) return base;
+    return (await resolvePiRealBin({ env: this.env, neutralDir: this.getDataDir() }))?.path ?? base;
+  }
+
+  /**
+   * Environment for a pi child (issue #436): the posture env plus
+   * `MISE_IGNORED_CONFIG_PATHS` pointing at our own worktrees root
+   * (appended to any existing value), so the pi session — and the shell
+   * commands it runs in full-access mode — ignores the reviewed repo's
+   * config instead of failing on it. Ignoring never executes the config.
+   */
+  private childEnv(readOnly: boolean): Record<string, string> {
+    const base = piEnvFor(readOnly, this.env);
+    return { ...base, ...miseIgnoreEnv(this.getDataDir(), { ...this.env, ...base }) };
   }
 
   private sidecarPath(id: string): string {
@@ -463,7 +522,7 @@ export class PiAgentRunner implements AgentRunner {
     forkFrom?: string;
     resumeFile?: string;
   }): Promise<{ proc: RpcProcess; sessionId: string; sessionFile: string }> {
-    const bin = this.piBin();
+    const bin = await this.piRealBin();
     for (const s of opts.mcpServers) {
       if (!s.url) {
         throw new Error(`pi can only bridge HTTP MCP servers (got stdio server ${JSON.stringify(s.name)})`);
@@ -476,7 +535,7 @@ export class PiAgentRunner implements AgentRunner {
     await Promise.all(opts.mcpServers.map((s) => probeMcpUrl(s.url!, 8000)));
 
     const tools = [...(opts.readOnly ? PI_READONLY_TOOLS : PI_FULL_ACCESS_TOOLS), ...PI_REVIEW_TOOLS];
-    const baseEnv = piEnvFor(opts.readOnly, this.env);
+    const baseEnv = this.childEnv(opts.readOnly);
     // The system prompt rides in argv (verified with multi-KB prompts).
     // When empty (small one-shot sessions, and fork/load which inherit the
     // session file's prompt), the flag is omitted: pi keeps the prompt the
@@ -1037,10 +1096,13 @@ export class PiAgentRunner implements AgentRunner {
     if (this.versionCache && now - this.versionCache.at < this.modelCacheMs) return this.versionCache.version;
     let version: string | null = null;
     try {
-      const bin = this.piBin();
+      const bin = await this.piRealBin();
       const output = await new Promise<string>((resolve, reject) => {
-        // Inherit the runner env (tests point UNVIBE_FAKE_PI_* through it).
-        execFile(bin, ["--version"], { timeout: 15000, env: { ...process.env, ...this.env } }, (err, stdout, stderr) => {
+        // Inherit the runner env (tests point UNVIBE_FAKE_PI_* through it),
+        // plus the worktrees ignore every other pi spawn carries (#436;
+        // best-effort here so a missing data dir never breaks the probe).
+        const env = { ...process.env, ...this.env, ...this.ignoreEnvSoft() };
+        execFile(bin, ["--version"], { timeout: 15000, env }, (err, stdout, stderr) => {
           if (err) reject(err);
           else resolve(`${stdout}\n${stderr}`);
         });
@@ -1115,13 +1177,13 @@ export class PiAgentRunner implements AgentRunner {
 
   /** Throwaway probe process: no session, no extension, offline. */
   private async spawnEphemeral(): Promise<RpcProcess> {
-    const bin = this.piBin();
+    const bin = await this.piRealBin();
     const child = spawn(
       bin,
       ["--mode", "rpc", "--no-session", "--offline", "--no-context-files", "--no-extensions", "--no-mcp", "--no-skills", "--no-prompt-templates", "--no-themes"],
       {
         cwd: os.tmpdir(),
-        env: { ...this.env, PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0", PI_OFFLINE: "1" },
+        env: { ...this.childEnv(true), PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0", PI_OFFLINE: "1" },
         stdio: ["pipe", "pipe", "pipe"],
       },
     );

@@ -10,6 +10,14 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import type { CommandRunner } from "../../exec/runner.js";
+import {
+  findBinOutsideShimDirs,
+  resolveShimTarget,
+  shimManagerForCandidate,
+  shimManagerResolvable,
+  symlinkTargetOf,
+} from "../../exec/shim-resolve.js";
 
 export const PI_PROVIDER = "pi";
 
@@ -53,6 +61,58 @@ export interface ResolvedPiBin {
   path: string;
   /** Where it came from (for doctor/readiness display). */
   source: string;
+}
+
+export interface ResolvePiRealOptions {
+  env?: NodeJS.ProcessEnv;
+  pathValue?: string;
+  runner?: CommandRunner;
+  timeoutMs?: number;
+  /** Neutral directory to resolve from (default: home, else tmp — never a worktree). */
+  neutralDir?: string;
+}
+
+/**
+ * Resolve the pi executable to the real binary sessions must spawn (issue
+ * #436): the reviewed repo's config is never trusted, so a
+ * version-manager shim is never run with a review copy as cwd. From a
+ * neutral directory (the data dir or home, never a worktree), `mise
+ * which pi` / `asdf which pi` prints the real path bypassing shims.
+ *
+ * - Explicit `UNVIBE_PI_BIN` wins unchanged, even when it points at a shim.
+ * - A non-shim candidate is used as-is (also when mise isn't installed).
+ * - A shim whose manager has no answer falls back past the shims dirs on
+ *   PATH, else to the candidate itself (pre-#436 behaviour).
+ *
+ * Never throws (null when pi is absent). Successful and failed
+ * resolutions are cached by `resolveShimTarget`; Reload environment
+ * clears them.
+ */
+export async function resolvePiRealBin(opts: ResolvePiRealOptions = {}): Promise<ResolvedPiBin | null> {
+  const base = resolvePiBin(opts);
+  if (!base) return null;
+  // Explicit override (and its missing-file report) wins unchanged.
+  if (base.source.startsWith("env ")) return base;
+  const manager = shimManagerForCandidate(base.path, symlinkTargetOf(base.path));
+  if (!manager || !shimManagerResolvable(manager)) return base;
+  const real = await resolveShimTarget({
+    tool: "pi",
+    candidatePath: base.path,
+    manager,
+    pathValue: opts.pathValue ?? opts.env?.PATH ?? process.env.PATH ?? "",
+    ...(opts.runner ? { runner: opts.runner } : {}),
+    ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+    ...(opts.neutralDir !== undefined ? { neutralDir: opts.neutralDir } : {}),
+  });
+  if (real) return { path: real, source: `${base.source} (${manager} shim; runs ${real})` };
+  // The manager has no answer (or mise is not installed): skip past the
+  // shims dirs on PATH instead of running a shim that cannot resolve.
+  const pastShims = findBinOutsideShimDirs(
+    "pi",
+    opts.pathValue ?? opts.env?.PATH ?? process.env.PATH ?? "",
+  );
+  if (pastShims) return { path: pastShims, source: `${base.source} (skipped ${manager} shim dir)` };
+  return base;
 }
 
 /**
