@@ -113,7 +113,11 @@ checkouts; job-list snapshot bloat; doctor port diagnosis; broken
   at login`; failed manager starts unload again (no crash-loop, no port
   fight) and fall back to a direct spawn with a warning. Both update
   paths refresh the unit with the just-installed paths; `doctor` warns
-  on stale baked paths; the login-shell PATH probe (headless-safe) is
+  on stale baked paths, and a unit left behind by a reinstall into
+  another prefix prints one re-run-setup line on `start`/`open` stderr
+  and in `doctor` (issue #438: gone vs foreign-install wording, shared
+  `staleInstallWarning`, silent when the unit already points here); the
+  login-shell PATH probe (headless-safe) is
   how manager-started services find their tools. `managed-cli` +
   `service-manager` tests pin the matrix with a stub runner + fake HOME
   (`e2e-*.mjs` use `--no-login` to stay hermetic). macOS
@@ -1774,7 +1778,9 @@ needed (that deviation is closed, not added).
   script made npm dangle the git-installed bin on the owner's Mac —
   and `unvibe setup` is the one manual step after install — token,
   handler, login unit (issue #220: no automatic setup on first start
-  or after update/switch; starting without setup prints the hint)) +
+  or after update/switch; starting without setup prints the hint; a login
+  unit pointing at a removed or foreign install prints the one-line
+  re-run-setup warning on `start`/`open` stderr and in `doctor` (#438)) +
   same command updates — **met**: the `#release` ref serves a
   self-contained tree (built service + web, no build step, no lifecycle
   scripts, no devDependencies), installed with **no flags** on npm 11 and

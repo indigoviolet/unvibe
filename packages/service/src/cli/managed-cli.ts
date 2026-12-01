@@ -27,6 +27,7 @@ import {
   isLoginManaged,
   loginUnitPath,
   managedStatusText,
+  staleInstallWarning,
   startManagedService,
   stopManagedService,
   unloadManagedService,
@@ -168,6 +169,20 @@ async function legacyStartBackground(d: CliDeps): Promise<number> {
   return 0;
 }
 
+/**
+ * Issue #438: one line on stderr when the login unit points at a
+ * removed or foreign install (reinstall into another prefix). Never
+ * changes the outcome — the service still starts either way.
+ */
+function warnStaleInstall(d: CliDeps): void {
+  try {
+    const stale = staleInstallWarning(d.homeDir, d.platform, d.cliScriptPath);
+    if (stale) d.err(stale.message);
+  } catch {
+    // The warning never blocks the start.
+  }
+}
+
 export async function cliStart(d: CliDeps, args: string[]): Promise<number> {
   const foreground = args.includes("--foreground");
   if (foreground) {
@@ -180,6 +195,7 @@ export async function cliStart(d: CliDeps, args: string[]): Promise<number> {
     // loop — never fall through to the dispatcher's process.exit().
     await new Promise<never>(() => {});
   }
+  warnStaleInstall(d);
   const managed = isManaged(d);
   const lock = d.readLock(d.dataDir);
   if (lock && d.isPidAlive(lock.pid)) {
@@ -214,6 +230,7 @@ export async function cliStatus(d: CliDeps): Promise<number> {
 }
 
 export async function cliEnsureRunning(d: CliDeps): Promise<{ port: number; token: string; fresh: boolean }> {
+  warnStaleInstall(d);
   const lock = d.readLock(d.dataDir);
   if (lock && d.isPidAlive(lock.pid)) {
     return { port: lock.port, token: d.token, fresh: false };
