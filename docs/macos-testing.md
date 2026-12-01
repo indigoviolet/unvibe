@@ -319,6 +319,19 @@ Expected:
 **Send back:** the doctor lines for `claude` (and `codex` if it is also
 a shim), whether the guide built, and any job error text shown in the UI.
 
+Issue #436 (same setup, `pi` installed through mise):
+
+```
+$ unvibe doctor 2>&1 | grep -A3 '"pi"'
+```
+
+Expected: one line naming the shim and what it resolves to, e.g.
+`pi is a mise shim at …/shims/pi; the service runs …/installs/…/bin/pi
+instead.` Open a review of the mise-config repo with a pi model: the
+guide builds, with no `mise trust` under
+`~/.local/share/unvibe/worktrees/`. **Send back:** the pi doctor line
+and whether the guide built.
+
 ## 11. `unvibe.localhost` bookmark, login start, Safari (issue #108, 5 min)
 
 From the preview build (`npm install -g` the preview ref, or the

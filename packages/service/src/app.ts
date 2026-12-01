@@ -328,7 +328,7 @@ export function buildApp(opts: BuildAppOptions): AppContext {
   // doctor diagnostics) are used exactly as given.
   const runner =
     opts.runner ??
-    (underTest ? new TestCommandGuard(new RealCommandRunner()) : new ShimResolvingCommandRunner(new RealCommandRunner()));
+    (underTest ? new TestCommandGuard(new RealCommandRunner()) : new ShimResolvingCommandRunner(new RealCommandRunner(), { worktreesDir: path.join(dataDir, "worktrees") }));
   const bus = opts.bus ?? new EventBus();
   const repos = new RepoStore(opts.db);
   const reviews = new ReviewStore(opts.db, bus);

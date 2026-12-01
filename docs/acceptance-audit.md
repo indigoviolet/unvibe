@@ -2518,6 +2518,47 @@ Tests: `git-gh-shim.test.ts` (fake mise shims that fail in a marked
 worktree; real spawn end-to-end). Still needs a Mac with mise to verify
 against the real manager (labelled `needs-mac`).
 
+### `pi` via a mise shim + `MISE_IGNORED_CONFIG_PATHS` everywhere (#436, fixed on this branch)
+
+The #105/#109 machinery never covered the native `pi` runner: it spawned
+first-on-PATH with the review worktree as cwd, so a mise-shim `pi` died
+on the reviewed repo's untrusted `.mise.toml` and every review job failed
+(the reported `pi exited (code 1) … Config files … are not trusted`).
+
+Fixed at the same two layers, centralised in `exec/shim-resolve.ts`:
+
+- Resolution: `resolvePiRealBin` (`agent/pi/detect.ts`) — explicit
+  `UNVIBE_PI_BIN` wins unchanged; a mise/asdf shim resolves through
+  `mise which pi` / `asdf which pi` from the data dir (never a
+  worktree); past-the-shims-dirs on PATH is the fallback when the
+  manager has no answer, else the candidate as-is (also when mise is not
+  installed). The runner (`agent/pi/pi-runner.ts`) spawns that absolute
+  path for sessions, ephemeral probes and the version probe — data dir
+  threaded from the factory, resolved lazily so construction never
+  touches home (#313).
+- Ignore env: `MISE_IGNORED_CONFIG_PATHS` (entries
+  `path.delimiter`-separated — `:` on macOS/Linux, `;` on Windows, the
+  convention mise documents; appended, never duplicated, via the pure
+  `appendMiseIgnoredPath`) points at our own worktrees root for every pi
+  child (sessions and the full-access shell they run inherit it), every
+  ACP adapter spawn (already), and every service command run through
+  `ShimResolvingCommandRunner` — now always, not just `git`/`gh`, since
+  d2 and the managed clone/worktree commands share the runner. The
+  runner takes the worktrees dir as an opt (wired in `app.ts`, `doctor`
+  and the CLI update path); callers without one keep today's env.
+- Doctor: `unvibe doctor` (and the Doctor page) prints one line per
+  agent binary naming a shim and what it resolves to
+  (`shimResolutionLine` in `diagnostics/tools.ts`).
+
+Tests: `pi-shim-mise.test.ts` (fake mise shim + fake `mise`, real spawn
+of the RPC fake through `PiAgentRunner.start` from a worktree-shaped
+dir: the resolved absolute path is spawned, the ignore env is set and
+appended, plain-`pi` fallback with no mise on PATH; pure units for the
+append/skip-dirs/runner-env helpers), `shimResolutionLine` units in
+`diagnostics-tools.test.ts`. Still needs a Mac with mise to verify
+against the real manager (labelled `needs-mac`; extend
+`docs/macos-testing.md` step 10 with the `pi` lines).
+
 ### Fixed in this branch (done, in `check`)
 
 Stale-dist guard; Host/Origin gate; MCP secret lifecycle; submit crash

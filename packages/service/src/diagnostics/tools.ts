@@ -641,4 +641,19 @@ export async function diagnoseAllTools(opts: DiagnoseOptions): Promise<Diagnosti
   return out;
 }
 
+/**
+ * One line naming the shim an agent binary resolves through (issue #436):
+ * when the chosen tool is what a version-manager shim resolves to, name
+ * the shim and the real path sessions run, so `unvibe doctor` and the
+ * Doctor page report it the same way. Null when the choice is not a
+ * resolved shim. Pure (unit-tested).
+ */
+export function shimResolutionLine(tool: DiagnosticTool): string | null {
+  if (!tool.chosen) return null;
+  const shim = tool.candidates.find((c) => c.resolvedPath === tool.chosen);
+  if (!shim) return null;
+  const manager = shim.shimManager ?? "version-manager";
+  return `${tool.tool} is a ${manager} shim at ${shim.path}; the service runs ${tool.chosen} instead.`;
+}
+
 export type { AgentProvider };

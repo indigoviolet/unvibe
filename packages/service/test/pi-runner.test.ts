@@ -118,6 +118,7 @@ afterEach(async () => {
 function makeRunner(extraEnv: Record<string, string> = {}): PiAgentRunner {
   return new PiAgentRunner({
     binPath: FAKE_PI,
+    dataDir: dir,
     sessionDir,
     // The fake reports its version from UNVIBE_FAKE_PI_VERSION (default
     // 0.0.0-fake, i.e. too old on purpose): tests that need a supported
@@ -213,6 +214,7 @@ describe("pi runner over a fake pi RPC process", () => {
     const raw: unknown[] = [];
     const runner = new PiAgentRunner({
       binPath: FAKE_PI,
+      dataDir: dir,
       sessionDir,
       env: { ...process.env, UNVIBE_FAKE_PI_LOG: logFile, UNVIBE_FAKE_PI_VERSION: "9.9.9-fake", UNVIBE_FAKE_PI_SCRIPT: JSON.stringify([{ text: "silent reply", noDeltas: true }]) },
       onRpcEvent: (e) => raw.push(e),
@@ -262,6 +264,7 @@ describe("pi runner over a fake pi RPC process", () => {
     fs.writeFileSync(wrapper, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${logFile}.argv"\nUNVIBE_FAKE_PI_VERSION=9.9.9-fake exec "${process.execPath}" "${FAKE_PI}" "$@"\n`, { mode: 0o755 });
     const runner = new PiAgentRunner({
       binPath: wrapper,
+      dataDir: dir,
       sessionDir,
       env: { ...process.env, UNVIBE_FAKE_PI_SCRIPT: JSON.stringify([{ text: "ok" }]) },
     });
@@ -566,6 +569,7 @@ describe("pi runner over a fake pi RPC process", () => {
     // waiting out the old 10-minute silence.
     const runner = new PiAgentRunner({
       binPath: FAKE_PI,
+      dataDir: dir,
       sessionDir,
       env: { ...process.env, UNVIBE_FAKE_PI_LOG: logFile, UNVIBE_FAKE_PI_VERSION: "9.9.9-fake", UNVIBE_FAKE_PI_SCRIPT: JSON.stringify([{ startHang: "get_hunk" }]) },
       noEventTimeoutMs: 500,
@@ -589,6 +593,7 @@ describe("pi runner over a fake pi RPC process", () => {
   it("a silent turn with no tool pending names the last event (#348)", async () => {
     const runner = new PiAgentRunner({
       binPath: FAKE_PI,
+      dataDir: dir,
       sessionDir,
       env: { ...process.env, UNVIBE_FAKE_PI_LOG: logFile, UNVIBE_FAKE_PI_VERSION: "9.9.9-fake", UNVIBE_FAKE_PI_SCRIPT: JSON.stringify([{ hang: true }]) },
       noEventTimeoutMs: 500,
@@ -608,6 +613,7 @@ describe("pi runner over a fake pi RPC process", () => {
   it("a normal turn is unaffected by the silence watchdog (#348)", async () => {
     const runner = new PiAgentRunner({
       binPath: FAKE_PI,
+      dataDir: dir,
       sessionDir,
       env: { ...process.env, UNVIBE_FAKE_PI_LOG: logFile, UNVIBE_FAKE_PI_VERSION: "9.9.9-fake", UNVIBE_FAKE_PI_SCRIPT: JSON.stringify([{ text: "ok" }]) },
       noEventTimeoutMs: 500,

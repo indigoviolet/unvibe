@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { diagnoseTool, sweepProbeTmp, TOOL_SPECS, enumerateCandidates } from "../src/diagnostics/tools.js";
+import { diagnoseTool, shimResolutionLine, sweepProbeTmp, TOOL_SPECS, enumerateCandidates } from "../src/diagnostics/tools.js";
+import type { DiagnosticTool } from "@unvibe/shared";
 import { FakeCommandRunner } from "../src/exec/runner.js";
 
 function makeBin(dir: string, name: string, body: string): string {
@@ -263,5 +264,64 @@ describe("probe worktree cleanup (issue #279)", () => {
     } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("shimResolutionLine (issue #436)", () => {
+  function toolWith(over: Partial<DiagnosticTool>): DiagnosticTool {
+    return {
+      tool: "pi",
+      candidates: [],
+      chosen: null,
+      chosenReason: "test",
+      warnings: [],
+      ...over,
+    };
+  }
+
+  it("names the shim and the real path when the choice is resolved", () => {
+    const line = shimResolutionLine(
+      toolWith({
+        chosen: "/real/pi",
+        candidates: [
+          {
+            path: "/shims/pi",
+            source: "login-shell PATH",
+            kind: "shim (mise)",
+            shimManager: "mise",
+            runs: false,
+            exitCode: 1,
+            stdout: "",
+            stderr: "not trusted",
+            version: null,
+            resolvedPath: "/real/pi",
+          },
+        ],
+      }),
+    );
+    expect(line).toBe("pi is a mise shim at /shims/pi; the service runs /real/pi instead.");
+  });
+
+  it("returns null when the choice is not a resolved shim", () => {
+    expect(
+      shimResolutionLine(
+        toolWith({
+          chosen: "/usr/local/bin/pi",
+          candidates: [
+            {
+              path: "/usr/local/bin/pi",
+              source: "login-shell PATH",
+              kind: "file",
+              runs: true,
+              exitCode: 0,
+              stdout: "",
+              stderr: "",
+              version: "1.4.0",
+            },
+          ],
+        }),
+      ),
+    ).toBeNull();
+    expect(shimResolutionLine(toolWith({ tool: "pi", chosen: null }))).toBeNull();
   });
 });
