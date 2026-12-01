@@ -22,5 +22,6 @@ Legacy servers folded long headers across lines. [[desc:d-intro]] Python kept th
   values come from.
 - Match the card's current wording: use the same terms and level of
   detail as the text around the example.
+- The body is the finished card — no narration about the work being done.
 - Output the card's new blocks in order (each `::: example` where it goes),
   then the trailing `json` block.

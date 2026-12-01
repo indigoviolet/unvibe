@@ -316,7 +316,19 @@ needed (that deviation is closed, not added).
    reading (#175): no "if you only need…", "in short…" or "TL;DR"
    framings (prompt rule in `instructions.md`; the problem card's first
    paragraph states the problem only, and the central idea has its own
-   card after it). Agent process
+   card after it). Card replies never open with process narration (#434):
+   the go-deeper, examples, concept-page, slower and persona templates say
+   the body is the finished card (plus the shared Reply-hygiene line), and
+   a conservative pure-logic check (`hasLeadingNarration` in
+   `packages/shared`, unit-tested) flags a first paragraph that opens with
+   a first-person or progressive work verb plus a status-line dash or
+   ellipsis — a narrow, owner-ordered exception to the #180 no-wording rule
+   above. A flagged reply gets one repair turn on the same session (the
+   existing turn inside `runInFork`, combined with the citation half when
+   both fire; go-deeper and concept fills had no repair turn, so theirs is
+   new); a repair that still narrates is stored with the leading paragraph
+   stripped, never a second turn, and a clean reply costs no extra call
+   (`narration.test.ts`, `narration-434.test.ts`). Agent process
    chatter never reaches the reader (#51): the body never mentions
    tools, connections, refusals or what could not be looked up (prompt
    rule; failures go in the trailing `degraded` field). The service
@@ -373,7 +385,31 @@ needed (that deviation is closed, not added).
    constant, so the partial guide is never presented as done; the
    Debug-page degraded line carries the same reason
    (`reader-shape-430.test.ts`, the `j430` journey, the `stopped-early`
-   tour frame).
+   tour frame). A wrong-shaped trailing block on an on-demand reply (an
+   array where an object is required, an unparseable block — #433: the
+   live Examples failure) routes through the existing repair turn in
+   the same session instead of aborting the job: the repair message
+   names the expected object shape per template ("End with one
+   trailing json OBJECT shaped {…}, not an array"; shapes in
+   `packages/shared/src/content/trailing-shapes.ts`, unit-tested). No
+   extra call when the reply is well-formed, and the shape repair
+   spends the run's single turn (no citation turn after it). A repair
+   that is still wrong-shaped — or parses but carries nothing while
+   the first body was usable — keeps the first reply's text and marks
+   the job degraded with a plain message (per action: the result is
+   stored without its trailing data; go-deeper keeps its placeholder
+   title; concept keeps its working title), never an abort; only two
+   empty bodies fail the turn as before. Fixed in `runInFork`
+   (examples, slower incl. terms, diagram, persona, all explain/ask
+   conversation turns incl. reply/retry/follow-ups) plus
+   `fillGoDeeper` and `ensureConceptPage`, which render outside
+   `runInFork` (`trailing-433.test.ts`: array tail → one repair turn
+   → stored result; bad repair → degraded, never aborted; clean reply
+   → no repair turn, per action). Critic, hunk-pass and the
+   versions explain pass are unchanged: a background critic/hunk
+   failure already stays retryable without aborting the review
+   (stage error / Summarize action), and the hunk reply keeps its
+   bare-JSON tolerance.
    The instructions example now shows more than one card (problem plus
    central idea) before the trailing block. The instructions and reader prompts
    now state the exact `diff:<fileKey>:<start>[-<end>]` grammar with
@@ -1493,8 +1529,8 @@ needed (that deviation is closed, not added).
   `content-parse.test.ts`). Streaming returns finished cards only; the
   unused in-card partial parser is gone (#67).
 - Trailing fenced JSON for structured fields, removed before display —
-  met (M0 20/20 parse; `splitReply`, `reply-format.md` §10; malformed =
-  job error).
+  met (M0 20/20 parse; `splitReply`, `reply-format.md` §10; a wrong-shaped
+  block takes the repair turn and degrades, #433).
 - Four MCP tools + reader-only `pin_context` — met (`mcp/tools.ts`,
   `registry.ts:190` refusal; `mcp.test.ts`: surface per role, pin
   attribution, traversal refusal — ran).
@@ -2481,6 +2517,47 @@ from a worktree-shaped directory too and shows the resolved paths
 Tests: `git-gh-shim.test.ts` (fake mise shims that fail in a marked
 worktree; real spawn end-to-end). Still needs a Mac with mise to verify
 against the real manager (labelled `needs-mac`).
+
+### `pi` via a mise shim + `MISE_IGNORED_CONFIG_PATHS` everywhere (#436, fixed on this branch)
+
+The #105/#109 machinery never covered the native `pi` runner: it spawned
+first-on-PATH with the review worktree as cwd, so a mise-shim `pi` died
+on the reviewed repo's untrusted `.mise.toml` and every review job failed
+(the reported `pi exited (code 1) … Config files … are not trusted`).
+
+Fixed at the same two layers, centralised in `exec/shim-resolve.ts`:
+
+- Resolution: `resolvePiRealBin` (`agent/pi/detect.ts`) — explicit
+  `UNVIBE_PI_BIN` wins unchanged; a mise/asdf shim resolves through
+  `mise which pi` / `asdf which pi` from the data dir (never a
+  worktree); past-the-shims-dirs on PATH is the fallback when the
+  manager has no answer, else the candidate as-is (also when mise is not
+  installed). The runner (`agent/pi/pi-runner.ts`) spawns that absolute
+  path for sessions, ephemeral probes and the version probe — data dir
+  threaded from the factory, resolved lazily so construction never
+  touches home (#313).
+- Ignore env: `MISE_IGNORED_CONFIG_PATHS` (entries
+  `path.delimiter`-separated — `:` on macOS/Linux, `;` on Windows, the
+  convention mise documents; appended, never duplicated, via the pure
+  `appendMiseIgnoredPath`) points at our own worktrees root for every pi
+  child (sessions and the full-access shell they run inherit it), every
+  ACP adapter spawn (already), and every service command run through
+  `ShimResolvingCommandRunner` — now always, not just `git`/`gh`, since
+  d2 and the managed clone/worktree commands share the runner. The
+  runner takes the worktrees dir as an opt (wired in `app.ts`, `doctor`
+  and the CLI update path); callers without one keep today's env.
+- Doctor: `unvibe doctor` (and the Doctor page) prints one line per
+  agent binary naming a shim and what it resolves to
+  (`shimResolutionLine` in `diagnostics/tools.ts`).
+
+Tests: `pi-shim-mise.test.ts` (fake mise shim + fake `mise`, real spawn
+of the RPC fake through `PiAgentRunner.start` from a worktree-shaped
+dir: the resolved absolute path is spawned, the ignore env is set and
+appended, plain-`pi` fallback with no mise on PATH; pure units for the
+append/skip-dirs/runner-env helpers), `shimResolutionLine` units in
+`diagnostics-tools.test.ts`. Still needs a Mac with mise to verify
+against the real manager (labelled `needs-mac`; extend
+`docs/macos-testing.md` step 10 with the `pi` lines).
 
 ### Fixed in this branch (done, in `check`)
 
@@ -4850,3 +4927,40 @@ The built-ins are Guide and Second opinion.
   with one review → confirm names it → repo and review gone from
   Settings, the API and the start page; folder intact).
 
+
+## Addendum: #435 — Card titles strip link syntax; concept fills renumber duplicate block ids (branch `fix/435-title-links-block-ids`)
+
+Two defects from the #432 spark re-record, both fixed at parse time in
+`packages/shared` pure logic:
+
+- **Titles never show link syntax.** New shared `cleanCardTitle`
+  (`content/titles.ts`): strips every `[[…]]` token from a title — a
+  token with a label keeps the label as plain text, one without is
+  dropped — then collapses whitespace (null when nothing readable
+  remains, so the #49 fallback applies). Applied to every title path:
+  the `## Title` line in `splitCardSections` (reader, critic/findings,
+  go-deeper, concept and examples `##` cards), the agent-written JSON
+  titles (concept and go-deeper fills, finding page titles and reader
+  `pendingCards` labels that become go-deeper card titles). E.g.
+  `Assessment [[card:f1-assessment]]` stores as `Assessment`.
+- **Block ids are unique within one card.** Root cause: `parseCards`
+  numbers blocks `b1, b2, …` *per card*, and the concept fill (like the
+  go-deeper fill and slower rewrites) flattens a multi-`##` reply into
+  one card body — `cards.flatMap((c) => c.blocks)` — so ids repeat
+  (`b1,b2,b1,b2,b1`). New shared `flattenCardBlocks` (`content/blocks.ts`):
+  flatten + `dedupeBlockIds` in one step; the first occurrence keeps its
+  id, later ones take `-c2`, `-c3`, … deterministically. Wired into the
+  concept fill, the go-deeper fill and the slower rewrite. Examples and
+  diagram inserts were already safe (they re-stamp ids via
+  `freshBlockId`); conversation answers and persona variants already
+  dedupe (#116).
+- **Stored shape:** unchanged (titles were never meant to hold tokens;
+  ids only gain `-cN` suffixes on replies that previously stored
+  duplicates), so no `DATA_FORMAT` change.
+- **Tests:** shared `content-titles.test.ts` (`cleanCardTitle` +
+  `parseCards` integration) and `content-block-ids.test.ts`
+  (`flattenCardBlocks`); service `test/fix-435.test.ts` (fake runner
+  through the pipeline: a findings reply with token titles stores clean
+  card titles; a 3-section concept reply stores `b1,b2,b1-c2,b2-c2,b1-c3`
+  plus a stripped JSON page title). Each new test was verified to fail
+  on the pre-fix tree. Full gates not yet run.
