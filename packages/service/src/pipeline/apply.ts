@@ -326,8 +326,12 @@ export function criticApplyAll(
   return out;
 }
 
-/** True for an untitled card whose only text is process narration (#441). */
-function isNarrationCard(card: { title: string | null; blocks: Block[] }): boolean {
+/**
+ * True for an untitled card whose only text is process narration (#441).
+ * Exported for the replay snapshot builder, which drops the same cards
+ * the live pipeline drops so static and replay agree.
+ */
+export function isNarrationCard(card: { title: string | null; blocks: Block[] }): boolean {
   if (card.title && card.title.trim() !== "") return false;
   if (card.blocks.length !== 1) return false;
   const b = card.blocks[0] as { type?: string; text?: string };

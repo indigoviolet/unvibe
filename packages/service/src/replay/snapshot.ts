@@ -24,7 +24,8 @@ import type {
   ReviewFile,
   ReviewSnapshot,
 } from "@unvibe/shared";
-import { GUIDE_PERSONA_ID, canonicalizeTarget, normalizeGlossary, parseId, parseReply, collectTargets, diagramHash, D2_MIN_VERSION, DEFAULT_REVIEW_VIEW_PREFS } from "@unvibe/shared";
+import { GUIDE_PERSONA_ID, canonicalizeTarget, cleanCardTitle, normalizeGlossary, parseId, parseReply, collectTargets, diagramHash, D2_MIN_VERSION, DEFAULT_REVIEW_VIEW_PREFS, stripLeadingNarration } from "@unvibe/shared";
+import { isNarrationCard } from "../pipeline/apply.js";
 import { classifyFile, fileKeyForPath } from "../ingest/classify.js";
 import { renderMarkdownBlocks } from "../ingest/description.js";
 import { parseUnifiedDiff } from "../ingest/diff.js";
@@ -129,6 +130,19 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
   );
 
   const textOf = (file: string): string => read(path.join("recordings", file));
+  // Issue #441: page-building parses run the recording text through the
+  // same pure narration strip the live pipeline's fallback uses, so a
+  // repaired-but-still-narrating reply (e.g. go-deeper-checks opening
+  // with "Ready to output…") lands in the fixture already stripped and
+  // the static demo agrees with a stripped live review. No-op when clean.
+  const strippedOf = (file: string): string => stripLeadingNarration(textOf(file));
+  // Issue #441: drop the critic's untitled working-narration cards before
+  // grouping, exactly like criticApplyAll in pipeline/apply.ts.
+  const dropNarrationCards = <C extends { title: string | null; blocks: Block[] }>(cards: C[]): C[] => {
+    let out = cards;
+    while (out.length > 0 && isNarrationCard(out[0])) out = out.slice(1);
+    return out;
+  };
 
   // --- canonical targets -----------------------------------------------
   // Stored citations use canonical file keys (like the live pipeline);
@@ -174,7 +188,7 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
     });
 
   // --- pages -----------------------------------------------------------
-  const reader = parseReply(textOf("reader.md"));
+  const reader = parseReply(strippedOf("reader.md"));
   const readerCardIds = (reader.data?.cardIds as string[] | undefined) ?? [];
   // Card ids mirror the live pipeline (`readerCardId` in
   // `pipeline/apply.ts`: explicit ids, then title match, then index).
@@ -188,8 +202,10 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
     if (t === "names") return "names";
     return `reader-${i}`;
   };
+  // Reader cards are stripped but never dropped: the pipeline has no
+  // reader card-drop (only the critic drops narration cards).
   const rootCards: Card[] = reader.cards.map((c, i) =>
-    mkCard(titleCardId(c.title, i), "root", c.title, canonBlocks(c.blocks)),
+    mkCard(titleCardId(c.title, i), "root", cleanCardTitle(c.title), canonBlocks(c.blocks)),
   );
 
   // Issue #252: the reader's glossary rides the snapshot (shared term list).
@@ -216,7 +232,7 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
   for (const key of goDeeperKeys) {
     const entry = manifest.recordings.find((e) => e.kind === "go-deeper" && e.key === key);
     if (!entry) throw new Error(`go-deeper recording missing for pending direction "${key}" (manifest)`);
-    const parsed = parseReply(textOf(entry.file));
+    const parsed = parseReply(strippedOf(entry.file));
     const cardId = (parsed.data?.cardId as string | undefined) ?? `g-${key}`;
     const title = (parsed.data?.title as string | undefined) ?? null;
     rootCards.push(mkCard(cardId, "root", title, canonBlocks(parsed.blocks)));
@@ -237,7 +253,8 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
   ];
 
   for (const entry of manifest.recordings.filter((e) => e.kind === "critic")) {
-    const parsed = parseReply(textOf(entry.file));
+    const parsed = parseReply(strippedOf(entry.file));
+    const cards = dropNarrationCards(parsed.cards);
     // #215: one critic recording carries 1-3 findings (findings array).
     const findings = (parsed.data?.findings as { id?: string; title?: string; confidence?: string; summary?: string; cardIds?: string[] }[] | undefined) ?? null;
     if (findings) {
@@ -254,7 +271,7 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
         usedIds.add(pageId);
         const cardIds = f.cardIds ?? [];
         const take = cardIds.length > 0 ? cardIds.length : 2;
-        const slice = parsed.cards.slice(cursor, cursor + take);
+        const slice = cards.slice(cursor, cursor + take);
         cursor += take;
         pages.push({
           id: pageId,
@@ -263,7 +280,7 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
           parent: "root",
           ...(f.confidence ? { confidence: f.confidence } : {}),
           ...(f.summary ? { summary: f.summary } : {}),
-          cards: slice.map((c, i) => mkCard(cardIds[i] ?? `${pageId}-${i}`, pageId, c.title, canonBlocks(c.blocks))),
+          cards: slice.map((c, i) => mkCard(cardIds[i] ?? `${pageId}-${i}`, pageId, cleanCardTitle(c.title), canonBlocks(c.blocks))),
         });
       }
       continue;
@@ -281,8 +298,8 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
       parent: "root",
       ...(finding.confidence ? { confidence: finding.confidence } : {}),
       ...(finding.summary ? { summary: finding.summary } : {}),
-      cards: parsed.cards.map((c, i) =>
-        mkCard(cardIds[i] ?? `${entry.key}-${i}`, entry.key!, c.title, canonBlocks(c.blocks)),
+      cards: cards.map((c, i) =>
+        mkCard(cardIds[i] ?? `${entry.key}-${i}`, entry.key!, cleanCardTitle(c.title), canonBlocks(c.blocks)),
       ),
     });
   }
