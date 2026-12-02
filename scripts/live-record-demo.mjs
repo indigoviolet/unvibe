@@ -26,6 +26,7 @@ import {
   formatUsd, parseLiveArgs, precheckModelOffered, preflightCap,
   resolvePiCmd, selectLiveModel, worstCaseTurnUsd, writeLiveReport,
 } from "./live-pi-lib.mjs";
+import { failureReportSpend, isAutoSettled, partitionTermsPresses } from "./live-record-lib.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CLI = path.join(ROOT, "packages", "service", "dist", "index.js");
@@ -295,15 +296,23 @@ async function phaseAuto(token) {
     const busy = jobs.some((j) => ["running", "backing-off", "queued"].includes(j.state));
     const cards = root?.cards.length ?? 0;
     console.log(`  t=${Math.round((Date.now() - t0) / 1000)}s rev=${snap.rev} root=${cards} findings=${findings.length} busy=${busy} spend=${formatUsd(costOf(usageOf(jobs), tracker.rates))}`);
-    if (cards >= 2 && findings.length >= 1 && !busy) break;
+    // Issue #432 (option A): the run continues with 0 findings — the
+    // critic may have failed. Finding-dependent ondemand actions are
+    // skipped downstream; missing findings are reported, not fatal.
+    if (isAutoSettled(cards, busy)) break;
     if (Date.now() > deadline) throw new Error("auto: pipeline did not settle within 25 minutes");
   }
   const errJobs = ((await api("GET", `/api/jobs?review=${id}`, undefined, token)).json?.jobs ?? []).filter((j) => j.state === "error");
-  if (errJobs.length > 0) throw new Error(`auto: errored jobs: ${errJobs.map((j) => `${j.kind}:${(j.error ?? "").slice(0, 120)}`).join("; ")}`);
+  const fatal = errJobs.filter((j) => j.kind !== "critic");
+  if (fatal.length > 0) throw new Error(`auto: errored jobs: ${fatal.map((j) => `${j.kind}:${(j.error ?? "").slice(0, 120)}`).join("; ")}`);
+  // A failed critic is tolerated (#433 leaves it retryable, not repaired):
+  // the run continues with 0 findings and the failure rides the report.
+  const degraded = errJobs.filter((j) => j.kind === "critic").map((j) => ({ kind: j.kind, state: j.state, error: j.error ?? null }));
+  if (degraded.length > 0) console.log(`  auto degraded (tolerated): ${degraded.map((d) => `${d.kind}: ${(d.error ?? "").slice(0, 120)}`).join("; ")}`);
   const finalJobs = (await api("GET", `/api/jobs?review=${id}`, undefined, token)).json?.jobs ?? [];
   byKind(finalJobs);
   console.log(`auto done: root cards=${((snap.pages ?? []).find((p) => p.id === "root")?.cards.length ?? 0)}, findings=${(snap.pages ?? []).filter((p) => p.kind === "finding").length}`);
-  return { id, snap };
+  return { id, snap, degraded };
 }
 
 function byKind(jobs) {
@@ -395,12 +404,16 @@ async function phaseOndemand(token, reviewId, questionsPath) {
     await settle(`generate:${cardId}`, res);
   }
   // 3. Explain-terms presses first (pristine cards, ordinal 0 → :terms:1),
-  // then undo each back to the reader text.
-  for (const t of plan.termsPresses) {
+  // then undo each back to the reader text. Option A: with 0 findings
+  // there are no finding-page cards, so the finding-dependent presses
+  // (terms on finding cards) are skipped and logged, never fired.
+  const { firedTerms, skipped } = partitionTermsPresses(plan.termsPresses, plan.findingIds);
+  console.log(`  skip: ${skipped.length > 0 ? skipped.join("; ") : "none (finding cards present)"}`);
+  for (const t of firedTerms) {
     const res = await fire(`slower-terms:${t.card}`, { kind: "slower", cardId: t.card, terms: t.terms });
     await settle(`slower-terms:${t.card}`, res);
   }
-  for (const card of [...plan.termsPresses.map((t) => t.card)].reverse()) {
+  for (const card of [...firedTerms.map((t) => t.card)].reverse()) {
     // One press per card here, so one undo each restores the reader text.
     const res = await fire(`undo:${card}`, { kind: "undo", cardId: card });
     await settle(`undo:${card}`, res);
@@ -481,7 +494,7 @@ async function phaseOndemand(token, reviewId, questionsPath) {
     const res = await fire(`slower-persona:${p.card}`, { kind: "slower", cardId: p.card, personaId: p.personaId });
     await settle(`slower-persona:${p.card}`, res);
   }
-  return { fired, plan };
+  return { fired, plan, skipped };
 }
 
 /**
@@ -681,7 +694,7 @@ const main = async () => {
     ({ child, token } = await bootService());
   }
   let reviewId = REVIEW;
-  let report = { task: "record-demo", phase: PHASE, provider: live.provider, model: live.model, capUsd: live.capUsd, steps, failures: [] };
+  let report = { task: "record-demo", phase: PHASE, provider: live.provider, model: live.model, capUsd: live.capUsd, steps, failures: [], degraded: [], skipped: [] };
   try {
     if (PHASE === "auto") {
       const out = await phaseAuto(token);
@@ -689,6 +702,7 @@ const main = async () => {
       report.reviewId = reviewId;
       report.dataDir = DATA;
       report.captureDir = CAPTURE;
+      report.degraded = out.degraded ?? [];
     } else if (PHASE === "full") {
       // Auto + ondemand in one service boot: the live guide never goes
       // through a restart between phases.
@@ -697,9 +711,11 @@ const main = async () => {
       report.reviewId = reviewId;
       report.dataDir = DATA;
       report.captureDir = CAPTURE;
+      report.degraded = out.degraded ?? [];
       const od = await phaseOndemand(token, reviewId, QUESTIONS);
       report.fired = od.fired;
       report.plan = od.plan;
+      report.skipped = od.skipped;
     } else if (PHASE === "pilot") {
       const out = await phasePilot(token, reviewId, QUESTIONS, FULL_QUESTIONS);
       report.reviewId = reviewId;
@@ -737,15 +753,25 @@ const main = async () => {
       report.captureDir = CAPTURE;
       report.fired = od.fired;
       report.plan = od.plan;
+      report.skipped = od.skipped;
     }
     report.spendUsd = Math.round(costOf(tracker.totals, tracker.rates) * 10000) / 10000;
     report.totals = tracker.totals;
   } catch (e) {
     report.failures.push(e instanceof Error ? e.message : String(e));
     try {
-      const jobs = reviewId ? (await api("GET", `/api/jobs?review=${reviewId}`, undefined, token)).json?.jobs ?? [] : [];
-      report.totals = usageOf(jobs);
-      report.spendUsd = Math.round(costOf(report.totals, tracker.rates ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }) * 10000) / 10000;
+      // The failure path must carry the real tracked spend, never $0:
+      // auto may have failed after creating the review, leaving the
+      // outer reviewId null — recover it from the review-id file.
+      if (!reviewId) {
+        try { report.reviewId = fs.readFileSync(path.join(DATA, "review-id.txt"), "utf8").trim() || undefined; } catch { /* no review yet */ }
+      }
+      const rid = reviewId ?? report.reviewId;
+      const jobs = rid ? (await api("GET", `/api/jobs?review=${rid}`, undefined, token)).json?.jobs ?? [] : [];
+      const rates = tracker.rates ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+      const { totals, spendUsd } = failureReportSpend({ jobsUsage: usageOf(jobs), trackedTotals: tracker.totals, rates });
+      report.totals = totals;
+      report.spendUsd = spendUsd;
     } catch { /* report what we have */ }
     console.error(`FAILED: ${report.failures.join("; ")}`);
   } finally {
