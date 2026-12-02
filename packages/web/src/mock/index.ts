@@ -798,19 +798,20 @@ let mockPages: import("@unvibe/shared").Page[] = JSON.parse(
 ) as import("@unvibe/shared").Page[];
 
 /**
- * Seed mock D2 cases into the first go-deeper card (issue #341: the
- * re-recorded reader's pending cards replaced g-flow with g-inplace, and
- * no page embeds a diagram anymore). The fixture's own recorded
- * on-demand diagram block (rendered fixture SVGs served by `diagramSvg`
- * below) covers the ok path; the seeds add an unverified-anchor block,
- * an unavailable block (no binary), a failed-compile block (plain
- * fallback + retry, #130) and a multi-line-label block, so mock-mode
- * tests exercise those branches without touching the fixture.
+ * Seed mock D2 cases into the first go-deeper card (issue #432: the
+ * re-recorded reader's pending cards are g-pattern/g-sync/g-checks/
+ * g-scope, and no page embeds a diagram anymore). The fixture's own
+ * recorded on-demand diagram block (rendered fixture SVGs served by
+ * `diagramSvg` below) covers the ok path; the seeds add an
+ * unverified-anchor block, an unavailable block (no binary), a
+ * failed-compile block (plain fallback + retry, #130) and a
+ * multi-line-label block, so mock-mode tests exercise those branches
+ * without touching the fixture.
  */
 function seedMockD2Diagrams(pages: import("@unvibe/shared").Page[]): void {
   const card = pages
     .find((p) => p.id === "root")
-    ?.cards.find((c) => c.id === "g-alt");
+    ?.cards.find((c) => c.id === "g-pattern");
   if (!card || card.blocks.some((b) => b.id === "b-mock-d2-edge")) return;
   const real = demoRealDiagramBlock();
   card.blocks = [

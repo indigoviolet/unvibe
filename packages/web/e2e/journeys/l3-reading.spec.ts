@@ -201,7 +201,7 @@ declare global {
 const CONN = "src-urllib3-connection.py";
 const TSOCK = "test-with_dummyserver-test_socketlevel.py";
 const connFile = `[id="F-${CONN}"]`;
-const D2_BLOCK = "#C-g-alt #B-b-demo-diagram-central";
+const D2_BLOCK = "#C-g-pattern #B-b-demo-diagram-central";
 const D2_DIALOG = '[role="dialog"][aria-label="Expanded diagram"]';
 
 test.describe("L3 guide mock shell", () => {
@@ -502,11 +502,11 @@ test.describe("L3 guide mock shell", () => {
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
           const data = (node as Text).data;
-          const at = data.indexOf("the original message");
+          const at = data.indexOf("cleaned list");
           if (at < 0) continue;
           const range = document.createRange();
           range.setStart(node, at);
-          range.setEnd(node, at + "the original message".length);
+          range.setEnd(node, at + "cleaned list".length);
           const sel = getSelection();
           sel?.removeAllRanges();
           sel?.addRange(range);
@@ -514,14 +514,14 @@ test.describe("L3 guide mock shell", () => {
         }
         return "";
       });
-      expect.soft(selected).toBe("the original message");
+      expect.soft(selected).toBe("cleaned list");
       await stream();
       // The hook is synchronous: all patches are in the store when evaluate
       // returns; only the React commit and highlight effects are pending, so
       // wait for the subtree to go quiet instead of a fixed sleep.
       await waitForDomQuiet(page, "#page");
       expect.soft(await markDepth(page)).toBe(1);
-      expect.soft(await page.evaluate(() => getSelection()?.toString() ?? "")).toBe("the original message");
+      expect.soft(await page.evaluate(() => getSelection()?.toString() ?? "")).toBe("cleaned list");
 
       // Phase B: a focused reply box with a draft (and its cursor) survives
       // patches. (Focusing the box natively drops the phase-A guide selection;
@@ -671,7 +671,7 @@ test.describe("L3 guide mock shell", () => {
       await svg.scrollIntoViewIfNeeded();
       // Park the diagram mid-viewport so a wheel has somewhere to scroll to.
       await page.evaluate(() => {
-        document.querySelector("#C-g-alt #B-b-demo-diagram-central")?.scrollIntoView({ block: "center" });
+        document.querySelector("#C-g-pattern #B-b-demo-diagram-central")?.scrollIntoView({ block: "center" });
       });
       // Instant (no smooth scrolling in the app): one frame, not 400 ms.
       await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
@@ -694,7 +694,7 @@ test.describe("L3 guide mock shell", () => {
       // (re-aim: the scroll above moved the diagram; re-center it first so
       // the two-bar header cannot cover the aim point — main-rc).
       await page.evaluate(() => {
-        document.querySelector("#C-g-alt #B-b-demo-diagram-central")?.scrollIntoView({ block: "center" });
+        document.querySelector("#C-g-pattern #B-b-demo-diagram-central")?.scrollIntoView({ block: "center" });
       });
       await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
       const box2 = await svg.boundingBox();
@@ -753,7 +753,7 @@ test.describe("L3 guide mock shell", () => {
       });
       await sourceOpen(false);
       const closed = await page.evaluate(() => {
-        const blk = document.querySelector("#C-g-alt #B-b-demo-diagram-central") as HTMLElement;
+        const blk = document.querySelector("#C-g-pattern #B-b-demo-diagram-central") as HTMLElement;
         const dg = blk.querySelector(".dg") as HTMLElement;
         const svg = blk.querySelector(".dg-svg > svg") as SVGSVGElement;
         const cap = blk.querySelector(".dg-cap") as HTMLElement;
@@ -908,7 +908,7 @@ test.describe("L3 guide mock shell", () => {
 
   test("multi-line labels stack inline and expanded, in light and dark", async ({ page }) => {
     test.setTimeout(180_000);
-    const BLOCK = "#C-g-alt #B-b-mock-d2-multiline";
+    const BLOCK = "#C-g-pattern #B-b-mock-d2-multiline";
     // One flow instead of three page loads (issue #119): inline light,
     // flip to dark, expand, measure dark, flip back, measure light.
     await gotoMockReview(page);
@@ -1168,28 +1168,28 @@ test.describe("L3 demo guide reading", () => {
 
     await test.step("hovering a linked term shows its definition and citation (j252)", async () => {
       await openReview(page, readReview);
-      const link = page.locator("#C-central a.gx[data-glossary]").first();
+      // Issue #432: the re-recorded central card carries no glossary
+      // links; the first linked term is unfolding in decisions#b2.
+      const link = page.locator("#C-decisions a.gx[data-glossary]").first();
       await expect.soft(link).toBeVisible({ timeout: 30_000 });
       const name = await link.getAttribute("data-glossary");
-      expect.soft(name).toBeTruthy();
+      expect.soft(name).toBe("unfolding");
       // B5: hover only after scroll quiet, or the popover ignores the
       // stationary pointer and nothing re-triggers it (throttle flake).
       await hoverFresh(page, link);
-      // Issue #341: the re-recorded glossary redefines the terms; the first
-      // central link is obs-fold now ("headers view" is gone).
-      await expect.soft(page.locator("#pop")).toContainText("Obsolete HTTP header line folding", { timeout: 30_000 });
+      await expect.soft(page.locator("#pop")).toContainText("Replacing each folded line break and its surrounding whitespace with one space", { timeout: 30_000 });
       // Citation button inside the popover reveals the source.
       await expect.soft(page.locator("#pop [data-src]")).toHaveCount(1);
     });
 
     await test.step("glossary preview carries a label and a compact chip that opens the source (#302, #304)", async () => {
       await openReview(page, readReview);
-      const link = page.locator("#C-central a.gx[data-glossary]").first();
+      const link = page.locator("#C-decisions a.gx[data-glossary]").first();
       await expect.soft(link).toBeVisible({ timeout: 30_000 });
       await hoverFresh(page, link);
       const pop = page.locator("#pop");
-      // Issue #341: see above — first central link is obs-fold now.
-      await expect.soft(pop).toContainText("Obsolete HTTP header line folding", { timeout: 30_000 });
+      // Issue #432: see above — first linked term is unfolding now.
+      await expect.soft(pop).toContainText("Replacing each folded line break and its surrounding whitespace with one space", { timeout: 30_000 });
       // Issue #302: a small Glossary label above the term.
       await expect.soft(pop.locator(".pv-label", { hasText: "Glossary" })).toBeVisible();
       // Issue #304: the citation is the compact prose chip (line range),
@@ -1209,16 +1209,18 @@ test.describe("L3 demo guide reading", () => {
 
     await test.step("glossary tour: links, hover preview and layout (frames → tour)", async () => {
       await openReview(page, readReview);
-      await expect.soft(page.locator("#C-central a.gx[data-glossary]").first()).toBeVisible({ timeout: 30_000 });
-      await page.locator("#C-central").scrollIntoViewIfNeeded();
+      // Issue #432: glossary links live on decisions (unfolding) now,
+      // not central.
+      await expect.soft(page.locator("#C-decisions a.gx[data-glossary]").first()).toBeVisible({ timeout: 30_000 });
+      await page.locator("#C-decisions").scrollIntoViewIfNeeded();
       await checkLayout(page, "glossary-links");
       // Deterministic hover: the shared-context scroll above can park the
       // pointer over the link, and a no-op hover() would never re-arm it.
-      const link = page.locator('#C-central a.gx[data-glossary="HTTPHeaderDict"]').first();
+      const link = page.locator('#C-decisions a.gx[data-glossary="unfolding"]').first();
       if ((await link.count()) > 0) {
         await hoverFresh(page, link);
       } else {
-        await hoverFresh(page, page.locator("#C-central a.gx[data-glossary]").first());
+        await hoverFresh(page, page.locator("#C-decisions a.gx[data-glossary]").first());
       }
       await expect.soft(page.locator("#pop")).toBeVisible({ timeout: 30_000 });
       await checkLayout(page, "glossary-hover");
@@ -1266,7 +1268,8 @@ test.describe("L3 demo guide reading", () => {
 
     await test.step("a glossary term keeps the dotted underline and a labelled preview (#302)", async () => {
       await openReview(page, readReview);
-      const link = page.locator("#C-central a.gx[data-glossary]").first();
+      // Issue #432: glossary links live on decisions now, not central.
+      const link = page.locator("#C-decisions a.gx[data-glossary]").first();
       await expect.soft(link).toBeVisible({ timeout: 30_000 });
       // Glossary keeps the light dotted underline — never the thread highlight.
       const decoration = await link.evaluate((el) => getComputedStyle(el).textDecorationStyle);
@@ -1589,10 +1592,10 @@ test.describe("L3 demo guide reading", () => {
         timeout: 30_000,
       });
       // Open a thread as a page so Contents lists it under linked pages.
-      // ("optional whitespace" is card-unique; "fast path" also appears in
-      // the seeded thread text, which would route in-thread under #273.)
+      // ("spaces and tabs" is card-unique; the seeded thread texts use
+      // "spaces or a tab", which would route in-thread under #273.)
       const beforeIds = ((await apiJson(s, "GET", `/api/reviews/j266-seed`)).json as { annotations: { id: string }[] }).annotations.map((a) => a.id);
-      await selectText(page, "#C-central", "optional whitespace");
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="explain"]').click();
       let threadId: string | null = null;
       {
@@ -1660,13 +1663,13 @@ test.describe("L3 demo guide reading", () => {
         // (no adjacent-folds), so t-sgperf is gone and t-resync stands.
         const seeded = new Set(["x-seed", "t-seed", "t-sglf", "t-resync", "t-diff"]);
         for (const a of anns) {
-          if (!seeded.has(a.id) && (a.anchor?.quotedText ?? "").includes("optional whitespace")) {
+          if (!seeded.has(a.id) && (a.anchor?.quotedText ?? "").includes("spaces and tabs")) {
             const del = await apiJson(s, "DELETE", `/api/reviews/j266-seed/comments/${a.id}`);
             expect.soft(del.status, `delete thread ${a.id}`).toBe(200);
           }
         }
       }
-      await selectText(page, "#C-central", "optional whitespace");
+      await selectText(page, "#C-central", "spaces and tabs");
       const scroller = page.locator("#page");
       await expect.poll(() => scroller.evaluate((el) => el.scrollTop), { timeout: 5000 }).toBeGreaterThanOrEqual(0);
       const top = await scroller.evaluate((el) => el.scrollTop);
@@ -1734,23 +1737,24 @@ test.describe("L3 demo guide reading", () => {
       expect.soft(filledGd.every((c) => !!c.why)).toBe(true);
       const gdJobsBefore = (await jobs(criticReview)).filter((j) => j.kind === "go-deeper").length;
 
-      // Findings show in the guide; open a go-deeper card (issue #341:
-      // the re-recorded reader's pending cards are g-alt/g-regex/
-      // g-tests/g-reach). It stays collapsed until opened (#217);
+      // Findings show in the guide; open a go-deeper card (issue #432:
+      // the re-recorded reader's pending cards are g-pattern/g-sync/
+      // g-checks/g-scope). It stays collapsed until opened (#217);
       // opening shows the written content instantly and starts no job.
       await openReview(page, criticReview);
-      const gdCard = page.locator("#C-g-alt");
+      const gdCard = page.locator("#C-g-pattern");
       await gdCard.scrollIntoViewIfNeeded();
       await expect.soft(gdCard).toHaveClass(/collapsed/);
-      await expect.soft(gdCard.locator(".why")).toContainText("rewriting the http.client message");
-      await expect.soft(gdCard).not.toContainText("delete and re-add");
+      await expect.soft(gdCard.locator(".why")).toContainText("covers every folding shape without rescanning costs");
+      await expect.soft(gdCard).not.toContainText("undergoes unfolding to exactly one");
       await gdCard.getByRole("button", { name: "Expand" }).click();
-      await expect.soft(gdCard).toContainText("delete and re-add", { timeout: 10_000 });
+      await expect.soft(gdCard).toContainText("undergoes unfolding to exactly one", { timeout: 10_000 });
       expect.soft((await jobs(criticReview)).filter((j) => j.kind === "go-deeper")).toHaveLength(gdJobsBefore);
-      // The bare-LF finding page renders directly (issue #341: no guide
-      // card links findings anymore, so navigate to the page itself).
-      await page.goto(`${s.origin}/review/${criticReview}/page/f-critic-2?token=${s.token}`);
-      await expect.soft(page.locator("#page .doc h1.title")).toContainText("Bare-LF", { timeout: 60_000 });
+      // The bare-LF finding page renders directly (issue #432: the
+      // re-recorded critic writes one bare-LF finding (f-critic); no
+      // guide card links findings anymore, so navigate to the page itself).
+      await page.goto(`${s.origin}/review/${criticReview}/page/f-critic?token=${s.token}`);
+      await expect.soft(page.locator("#page .doc h1.title")).toContainText("Bare LF", { timeout: 60_000 });
 
       // #216: opening a concept page writes it, then shows it (issue #341:
       // the re-recorded guide carries no concept links, so fire the
@@ -3017,8 +3021,8 @@ async function rangeCentred(page: Page, start: number, end: number): Promise<boo
 
 const D2_FIXTURE_DIR = fileURLToPath(new URL("../../../../fixtures/urllib3-5020", import.meta.url));
 const D2_SEED_REVIEW_ID = "d2-seed";
-// Issue #341: the re-recorded on-demand diagram (diagram-central).
-const D2_SEED_HASH = "8d6ea4e980ea839e";
+// Issue #432: the re-recorded on-demand diagram (diagram-central).
+const D2_SEED_HASH = "75f9af65308f2ff5";
 
 interface D2ApiResult {
   status: number;
@@ -3100,8 +3104,8 @@ function seedD2Review(dataDir: string): void {
   // Issue #341: the re-recorded fixture embeds no diagram, so the seed
   // carries the recorded on-demand diagram (diagram-central) itself —
   // same source, same hash, same pre-rendered SVGs the endpoint serves.
-  const card = seeded.pages.find((p) => p.id === "root")?.cards.find((c) => c.id === "g-alt");
-  if (!card) throw new Error("fixture has no root g-alt card");
+  const card = seeded.pages.find((p) => p.id === "root")?.cards.find((c) => c.id === "g-pattern");
+  if (!card) throw new Error("fixture has no root g-pattern card");
   const centralText = readFileSync(path.join(D2_FIXTURE_DIR, "recordings", "diagram-central.md"), "utf8");
   const centralDg = parseReply(centralText).blocks.find((b) => b.type === "diagram") as unknown as DiagramBlock | undefined;
   if (!centralDg) throw new Error("diagram-central recording has no diagram block");
@@ -3330,17 +3334,17 @@ for (const mode of [
       test.setTimeout(120_000);
       await openReview(page, D2_SEED_REVIEW_ID);
       // Issue #341: the seed carries the recorded diagram-central block.
-      const host = "#C-g-alt #B-b-seed-central .dg-svg > svg";
+      const host = "#C-g-pattern #B-b-seed-central .dg-svg > svg";
       await expect(page.locator(host)).toBeVisible({ timeout: 30_000 });
-      const lightHtml = await page.locator("#C-g-alt #B-b-seed-central .dg-svg").innerHTML();
+      const lightHtml = await page.locator("#C-g-pattern #B-b-seed-central .dg-svg").innerHTML();
       expect(lightHtml).toContain("#FFFFFF");
       await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
       await expect
-        .poll(async () => page.locator("#C-g-alt #B-b-seed-central .dg-svg").innerHTML(), { timeout: 15_000 })
+        .poll(async () => page.locator("#C-g-pattern #B-b-seed-central .dg-svg").innerHTML(), { timeout: 15_000 })
         .toContain("1E1E2E");
       await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
 
-      const anchor = page.locator("#C-g-alt #B-b-seed-central .dg-svg a[data-refs]").first();
+      const anchor = page.locator("#C-g-pattern #B-b-seed-central .dg-svg a[data-refs]").first();
       await hoverFresh(page, anchor);
       await expect(page.locator("#pop")).toBeVisible({ timeout: 5000 });
       await expect(page.locator("#pop .cite .loc").first()).toContainText("connection.py:647");

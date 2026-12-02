@@ -9,10 +9,10 @@
 import type { DiagramBlock, DiagramTheme } from "@unvibe/shared";
 import { DiagramStatusError } from "../api/diagram.js";
 // `?raw` keeps the SVGs out of TS's NodeNext import-attribute rules.
-// Issue #341: hash is the re-recorded on-demand diagram
-// (diagram-central; #405 drops the buildup card and its diagram).
-import centralLight from "../../../../fixtures/urllib3-5020/diagrams/8d6ea4e980ea839e.light.svg?raw";
-import centralDark from "../../../../fixtures/urllib3-5020/diagrams/8d6ea4e980ea839e.dark.svg?raw";
+// Issue #432: hash is the re-recorded on-demand diagram
+// (diagram-central on pi muse-spark).
+import centralLight from "../../../../fixtures/urllib3-5020/diagrams/75f9af65308f2ff5.light.svg?raw";
+import centralDark from "../../../../fixtures/urllib3-5020/diagrams/75f9af65308f2ff5.dark.svg?raw";
 
 /** Stand-in for cases the fixtures cannot cover (see module docs). */
 function standIn(theme: DiagramTheme): string {
@@ -37,7 +37,7 @@ function standIn(theme: DiagramTheme): string {
 
 /** hash → per-theme SVG text, mirroring the fixture file layout. */
 const BY_HASH: Record<string, { light: string; dark: string }> = {
-  "8d6ea4e980ea839e": { light: centralLight, dark: centralDark },
+  "75f9af65308f2ff5": { light: centralLight, dark: centralDark },
   "mock-d2-added": { light: standIn("light"), dark: standIn("dark") },
   "mock-d2-unverified": { light: standIn("light"), dark: standIn("dark") },
   "mock-d2-multiline": { light: multiline("light"), dark: multiline("dark") },

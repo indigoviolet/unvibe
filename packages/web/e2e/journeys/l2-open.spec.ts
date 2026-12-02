@@ -184,10 +184,10 @@ test.describe("L2 open and read", () => {
         const closer = page.locator('#C-problem [data-expansion]').getByRole("button", { name: "Close" });
         if ((await closer.count()) > 0) await closer.first().click().catch(() => {});
       }
-      await page.locator("#C-central .lk[data-refs]").first().click();
-      // Issue #341: the re-recorded central card cites connection.py:80-88
-      // first (was the message-rewrite lines at 91-110), so the reveal lands
-      // on line 80.
+      await page.locator('#C-central .lk[data-refs*="80-88"]').first().click();
+      // Issue #432: the re-recorded central card leads with a desc
+      // citation, so click the 80-88 diff citation (was: first link).
+      // The reveal lands on line 80.
       await expect.soft(page.locator('[id="L-src-urllib3-connection.py-80"].hl')).toBeVisible({ timeout: 15_000 });
 
       await page.reload();
@@ -257,8 +257,9 @@ test.describe("L2 open and read", () => {
       // Back on the root page, a diff citation reveals the canonical hunk row.
       await page.locator("#page nav.crumbs button").first().click();
       await expect.soft(page.locator("#C-central")).toBeVisible();
-      await page.locator("#C-central .lk[data-refs]").first().click();
-      // Issue #341: first central citation is connection.py:80-88 now.
+      await page.locator('#C-central .lk[data-refs*="80-88"]').first().click();
+      // Issue #432: first diff citation is connection.py:80-88 (the card
+      // leads with a desc citation now).
       await expect.soft(page.locator('[id="L-src-urllib3-connection.py-80"].hl')).toBeVisible({ timeout: 10_000 });
 
       await page.locator("#C-central > .chead").getByRole("button", { name: "Collapse" }).click();
