@@ -25,7 +25,15 @@ const FIRST_PERSON_OPEN = /^\s*(let me|i'll|i will|i'm going to|i've)\b/i;
 
 /** Progressive work verbs that open a status line, not a card. */
 const WORK_VERB_OPEN =
-  /^\s*(writing|building|digging|going deeper|pulling|checking|looking|diving|fetching|reading|reviewing|examining|exploring|tracing|walking|starting)\b/i;
+  /^\s*(writing|building|digging|going deeper|pulling|checking|looking|diving|fetching|reading|reviewing|examining|exploring|tracing|walking|starting|probing|re-fetching|refetching|stress-testing)\b/i;
+
+/**
+ * Status-line openers that aren't a work verb (issue #441): "Ready to
+ * output the finished card — …", "Critic pass — probing…", "Now
+ * checking… —". Still gated by the status-line signal below, so a real
+ * sentence ("Now the parser keeps the value, so …") is left alone.
+ */
+const STATUS_OPEN = /^\s*(ready to\b|critic pass\b|first pass\b|second pass\b|now [a-z-]+ing\b|next,? [a-z-]+ing\b)/i;
 
 /** Status-line signal: an em/en dash or an ellipsis in the paragraph. */
 const STATUS_SIGNAL = /—|–|…|\.\.\./;
@@ -43,7 +51,7 @@ export function hasLeadingNarration(body: string): boolean {
   const first = firstParagraph(body);
   if (first.trim() === "") return false;
   if (!STATUS_SIGNAL.test(first)) return false;
-  return FIRST_PERSON_OPEN.test(first) || WORK_VERB_OPEN.test(first);
+  return FIRST_PERSON_OPEN.test(first) || WORK_VERB_OPEN.test(first) || STATUS_OPEN.test(first);
 }
 
 /**

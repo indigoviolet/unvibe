@@ -70,4 +70,14 @@ describe("critic reply split (#215)", () => {
     );
     expect(out.map((f) => f.title)).toEqual(["Kept"]);
   });
+
+  it("drops an untitled leading narration card before grouping (#441)", () => {
+    const parsed = [
+      { title: null, blocks: [{ type: "paragraph", id: "b1", text: "Critic pass — probing the fold handling for gaps.", citations: [] } as Block] },
+      ...cards(["Evidence", "e1"], ["Assessment", "a1"]),
+    ];
+    const out = criticApplyAll(parsed, { findings: [{ title: "Bare LF", cardIds: ["f1-ev", "f1-as"] }] }, "f-critic");
+    expect(out).toHaveLength(1);
+    expect(out[0].cards.map((c) => [c.id, c.title])).toEqual([["f1-ev", "Evidence"], ["f1-as", "Assessment"]]);
+  });
 });
