@@ -24,7 +24,7 @@ import type {
   ReviewFile,
   ReviewSnapshot,
 } from "@unvibe/shared";
-import { GUIDE_PERSONA_ID, canonicalizeTarget, cleanCardTitle, normalizeGlossary, parseId, parseReply, collectTargets, diagramHash, D2_MIN_VERSION, DEFAULT_REVIEW_VIEW_PREFS, stripLeadingNarration } from "@unvibe/shared";
+import { GUIDE_PERSONA_ID, canonicalizeTarget, cleanCardTitle, normalizeGlossary, parseId, parseReply, collectTargets, diagramHash, D2_MIN_VERSION, DEFAULT_REVIEW_VIEW_PREFS, stripLeadingNarration, unfuseFirstHeading } from "@unvibe/shared";
 import { dropReaderPreamble, isNarrationCard, readerCardId } from "../pipeline/apply.js";
 import { classifyFile, fileKeyForPath } from "../ingest/classify.js";
 import { renderMarkdownBlocks } from "../ingest/description.js";
@@ -130,24 +130,6 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
   );
 
   const textOf = (file: string): string => read(path.join("recordings", file));
-  // A model that narrates first sometimes runs its opening status line
-  // straight into the first card heading on the same line ("…breaks.##
-  // Evidence", "…ground.## The problem"), which hides the card
-  // boundary from the section splitter. The live run clears pre-heading
-  // narration when the first tool call lands, so the demo fixture drops
-  // a fused first paragraph the same way: a mid-line `## ` in the first
-  // paragraph (never a line-start one, which the splitter already saw)
-  // starts a new section there and the narration paragraph goes.
-  // Re-parsing re-sequences block ids densely, exactly as if the model
-  // had written the heading on its own line. No-op when clean.
-  const unfuseFirstHeading = (body: string): string => {
-    const end = body.indexOf("\n\n");
-    const head = end < 0 ? body : body.slice(0, end);
-    const m = /[^\n]## /.exec(head);
-    if (!m || m.index === undefined) return body;
-    const cut = head.indexOf("## ", m.index);
-    return `${head.slice(0, cut).replace(/\s+$/, "")}\n\n${head.slice(cut)}${end < 0 ? "" : body.slice(end)}`;
-  };
   // Issue #441: page-building parses run the recording text through
   // the unfuse + strip the live pipeline's fallback uses, so a
   // repaired-but-still-narrating reply lands in the fixture already

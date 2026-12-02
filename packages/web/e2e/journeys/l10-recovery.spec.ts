@@ -76,8 +76,10 @@ test.describe("L10 restart mid-answer (j6)", () => {
     await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
 
     await test.step("an Explain pins inline and writes with pinned-only chrome", async () => {
-      // Issue #341: the re-recorded central card has no "fast path" text.
-      await selectText(page, "#C-central", "matches optional whitespace");
+      // Issue #432: the re-recorded central card has no "fast path"
+      // (or "matches optional whitespace") text; explain the
+      // early-return sentence instead.
+      await selectText(page, "#C-central", "pass through untouched");
       await page.locator('#selbar [data-act="explain"]').click();
       const exp = page.locator("#C-central section.ithread[data-thread]").first();
       await expect.soft(exp).toBeVisible({ timeout: 15_000 });

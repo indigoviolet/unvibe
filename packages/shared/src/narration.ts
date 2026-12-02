@@ -65,3 +65,28 @@ export function stripLeadingNarration(body: string): string {
   parts.shift();
   return parts.join("\n\n").trimStart();
 }
+
+/**
+ * Split a card heading fused onto the end of the first paragraph.
+ * A model that narrates first sometimes runs its opening status line
+ * straight into the first `## ` heading on the same line
+ * ("…bare breaks.## Evidence", "…ground.## The problem"), which hides
+ * the card boundary from the section splitter. The first mid-line `## `
+ * (never a line-start one, which the splitter already saw) starts its
+ * own section, so a preceding narration paragraph becomes droppable and
+ * the card keeps its title. Runs before any narration strip: the strip
+ * would otherwise eat a fused title along with the narration.
+ * Deliberately unguarded by `hasLeadingNarration` — the live tool-wipe
+ * clears pre-heading text whenever a tool call lands first, so the
+ * fixture builder and the live reader both normalize deterministically
+ * instead of depending on tool timing. Anything without a fused first
+ * heading is returned unchanged.
+ */
+export function unfuseFirstHeading(body: string): string {
+  const end = body.indexOf("\n\n");
+  const head = end < 0 ? body : body.slice(0, end);
+  const m = head.match(/[^\n]## /);
+  if (!m || m.index === undefined) return body;
+  const cut = head.indexOf("## ", m.index);
+  return `${head.slice(0, cut).replace(/\s+$/, "")}\n\n${head.slice(cut)}${end < 0 ? "" : body.slice(end)}`;
+}
