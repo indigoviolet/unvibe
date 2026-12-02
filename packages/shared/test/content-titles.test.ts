@@ -194,3 +194,14 @@ describe("#49 and #50 do not fight", () => {
     expect(cards[0].blocks).toHaveLength(1);
   });
 });
+
+describe("heading anchors in titles (#441)", () => {
+  it("strips {#id} anchors", () => {
+    expect(cleanCardTitle("Evidence {#f1-evidence}")).toBe("Evidence");
+    expect(cleanCardTitle("Assessment {#f1-assessment} ")).toBe("Assessment");
+    expect(cleanCardTitle("{#only-anchor}")).toBeNull();
+  });
+  it("keeps braces that are not anchors", () => {
+    expect(cleanCardTitle("Why {a, b} stays a set")).toBe("Why {a, b} stays a set");
+  });
+});
