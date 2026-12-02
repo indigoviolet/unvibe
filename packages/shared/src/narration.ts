@@ -65,25 +65,3 @@ export function stripLeadingNarration(body: string): string {
   parts.shift();
   return parts.join("\n\n").trimStart();
 }
-
-/**
- * Split a card heading fused onto the end of a narration paragraph.
- * A model that narrates first sometimes runs its opening status line
- * straight into the first `## ` heading on the same line
- * ("…bare breaks.## Evidence {#f1-evidence}"), which hides the card
- * boundary from the section splitter. When — and only when — the first
- * paragraph is leading narration, the first mid-line `## ` starts its
- * own line, so the narration becomes a droppable first section and the
- * card keeps its title. Anything else is returned unchanged.
- */
-export function splitFusedHeading(body: string): string {
-  if (!hasLeadingNarration(body)) return body;
-  const nl = body.indexOf("\n");
-  const head = nl < 0 ? body : body.slice(0, nl);
-  const at = head.search(/[^\n]\s*## /);
-  if (at < 0) return body;
-  const cut = head.indexOf("## ", at);
-  const before = body.slice(0, cut).replace(/\s+$/, "");
-  const after = body.slice(cut);
-  return `${before}\n\n${after}`;
-}
