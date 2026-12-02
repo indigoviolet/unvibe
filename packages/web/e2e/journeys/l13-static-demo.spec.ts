@@ -548,12 +548,53 @@ test.describe("static-demo sync", () => {
       // pass at once (the race CI hit on a slow runner).
       const hunk = connFile.locator(".dhunk").first();
       const idle = hunk.locator("p[data-hunksum]");
+      const threadsBefore = new Set(
+        await hunk.locator("[data-thread]").evaluateAll((els) => els.map((el) => el.getAttribute("data-thread"))),
+      );
       await idle.click();
-      const card = hunk.locator("[data-thread]").first();
-      await expect(card).toBeVisible({ timeout: 30_000 });
-      await card.getByRole("button", { name: "Delete thread" }).click();
-      await expect(idle).toHaveCount(0, { timeout: 30_000 });
-      await hunk.getByRole("button", { name: "Summarize" }).click();
+      // Issue #442 (second timing fix for this step, so it is rewritten
+      // rather than re-patched): this hunk also hosts a seeded diff-line
+      // thread, which sits first in DOM — first() deleted THAT thread
+      // (trace: DELETE .../comments/ann_9d30… → 200, hunk card untouched,
+      // summary intact, so Summarize never appeared). The click was clean
+      // and the request succeeded: no product bug. Resolve the just-opened
+      // hunk card by exclusion and delete exactly it, once.
+      let cardId = "";
+      await expect
+        .poll(
+          async () => {
+            const now = await hunk
+              .locator("[data-thread]")
+              .evaluateAll((els) => els.map((el) => el.getAttribute("data-thread")));
+            cardId = now.find((threadId) => threadId && !threadsBefore.has(threadId)) ?? "";
+            return cardId ? "open" : "waiting";
+          },
+          { timeout: 30_000 },
+        )
+        .toBe("open");
+      const cardThread = hunk.locator(`[data-thread="${cardId}"]`);
+      await expect(cardThread).toBeVisible({ timeout: 30_000 });
+      await cardThread.getByRole("button", { name: "Delete thread" }).click();
+      // Real signal: the server cleared this hunk's summary (service
+      // side), then the header offers Summarize again.
+      if (!base.includes("#/review/demo")) {
+        await expect
+          .poll(
+            async () => {
+              const current = await apiJson(syncSvc!, "GET", `/api/reviews/${syncReviewId}`);
+              const snap = current.json as {
+                files: { path: string; hunks: { contentHash: string }[] }[];
+                hunkStates: { contentHash: string; summary?: string }[];
+              };
+              const hash = snap.files.find((f) => f.path === "src/urllib3/connection.py")!.hunks[0].contentHash;
+              return snap.hunkStates.find((state) => state.contentHash === hash)?.summary === undefined ? "cleared" : "present";
+            },
+            { timeout: 60_000 },
+          )
+          .toBe("cleared");
+      }
+      await expect(hunk.getByRole("button", { name: "Summarize" })).toBeVisible({ timeout: 30_000 });
+      await hunk.getByRole("button", { name: "Summarize" }).click({ timeout: 30_000 });
       await expect(idle).toBeVisible({ timeout: 90_000 });
       summaries.push(norm(await idle.innerText()));
     }
