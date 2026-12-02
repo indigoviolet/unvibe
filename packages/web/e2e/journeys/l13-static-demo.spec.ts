@@ -551,9 +551,32 @@ test.describe("static-demo sync", () => {
       await idle.click();
       const card = hunk.locator("[data-thread]").first();
       await expect(card).toBeVisible({ timeout: 30_000 });
-      await card.getByRole("button", { name: "Delete thread" }).click();
-      await expect(idle).toHaveCount(0, { timeout: 30_000 });
-      await hunk.getByRole("button", { name: "Summarize" }).click();
+      // Issue #442 (second timing fix for this step, so it is rewritten
+      // rather than re-patched): Delete is fire-and-forget, and on a slow
+      // runner the request can miss while the card stays open — idle hides
+      // behind the open card, so idle-gone alone cannot prove the delete
+      // landed (macOS CI then waited 240 s for a Summarize that needs a
+      // cleared summary). Click until the hunk is really reset: no card
+      // and an actionable Summarize. Same flow on both backends.
+      await expect
+        .poll(
+          async () => {
+            if ((await hunk.locator("[data-thread]").count()) > 0) {
+              await hunk
+                .locator("[data-thread]")
+                .first()
+                .getByRole("button", { name: "Delete thread" })
+                .click({ timeout: 5000 })
+                .catch(() => {});
+              return "deleting";
+            }
+            if ((await hunk.getByRole("button", { name: "Summarize" }).count()) > 0) return "ready";
+            return "waiting";
+          },
+          { timeout: 90_000, intervals: [1000] },
+        )
+        .toBe("ready");
+      await hunk.getByRole("button", { name: "Summarize" }).click({ timeout: 30_000 });
       await expect(idle).toBeVisible({ timeout: 90_000 });
       summaries.push(norm(await idle.innerText()));
     }

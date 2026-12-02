@@ -65,7 +65,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../network-guard.js";
 import { cpuThrottleFromEnv } from "../cpu-throttle.js";
 import { SERVICE_ENTRY, startService, type RunningService } from "../service-harness.js";
-import { selectText } from "../select-text.js";
+import { selectAndClick, selectText } from "../select-text.js";
 import { apiJson, createDemoReview, createSeededDemoReview } from "./journey-helpers.js";
 
 test.use({ channel: "chromium" });
@@ -1129,8 +1129,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
 
     let loneId = "";
     await test.step("a lone reviewer comment shows no chips, no mark, no reply count", async () => {
-      await selectText(page, "#C-problem", "whitespace");
-      await page.locator('#selbar [data-act="note"]').click();
+      // Issue #442: select and click atomically — a late scroll on a
+      // slow runner can dismiss the bar between the two.
+      await selectAndClick(page, "#C-problem", "whitespace", '[data-act="note"]');
       const composer = page.locator("#C-problem .ithread[data-pending-thread]");
       await expect.soft(composer).toBeVisible({ timeout: 10_000 });
       const loneText =
@@ -1161,8 +1162,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
 
     let commentId = "";
     await test.step("a comment plus one answer shows '1 reply' with a centred avatar", async () => {
-      await selectText(page, "#C-problem", "server");
-      await page.locator('#selbar [data-act="note"]').click();
+      await selectAndClick(page, "#C-problem", "server", '[data-act="note"]');
       const composer2 = page.locator("#C-problem .ithread[data-pending-thread]");
       await expect.soft(composer2).toBeVisible({ timeout: 10_000 });
       const shortText = "A short note on the fold handling.";

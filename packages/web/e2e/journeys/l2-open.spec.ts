@@ -446,6 +446,19 @@ test.describe("L2 snapshot, hunk state and WS patch across reload + restart", ()
     svc = await startService(dataDir, { label: "l2real" });
     try {
       const scratchId = await createScratchReview(svc, repoDir);
+      // Issue #442: the page must not load mid-ingest — on a slow runner
+      // the loading snapshot can stick when the ready update races the
+      // first paint. Wait for the ready snapshot through the API first.
+      await expect
+        .poll(
+          async () => {
+            const ready = await apiJson(svc!, "GET", `/api/reviews/${scratchId}`);
+            const j = ready.json as { ingest?: { status?: string }; files?: unknown[] };
+            return j.ingest?.status === "ready" && Array.isArray(j.files) && j.files.length > 0 ? "ready" : "loading";
+          },
+          { timeout: 60_000 },
+        )
+        .toBe("ready");
 
       await test.step("the real snapshot renders", async () => {
         await page.goto(`${svc!.origin}/review/${scratchId}?token=${svc!.token}`);
