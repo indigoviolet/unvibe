@@ -45,40 +45,55 @@ for (const k of Object.keys(byKind)) {
 
 const firedStatus = (entry) => (report.fired ?? []).find((f) => f.entry === entry)?.status ?? "(missing)";
 
-// Keyed kinds: marker key → capture file (exact, order-free).
+// Keyed kinds: marker key → capture file. One fired job normally means
+// one capture — but a repaired action fires its repair turn under the same
+// marker (#417), so two captures for one key is a repair, not an error:
+// last wins (the repair supersedes the first reply) and is logged.
+// Zero captures (never recorded) or three-plus (real duplication) refuse.
 const keyed = (kind, key) => {
   const hits = (byKind[kind] ?? []).filter((e) => e.key === key);
-  if (hits.length !== 1) fail(`${kind} key ${key === null ? "(kind-only)" : key}: ${hits.length} captures`);
-  return hits[0];
+  if (hits.length === 1) return { hit: hits[0], repair: null };
+  if (hits.length === 2) return { hit: hits[hits.length - 1], repair: hits[0] };
+  fail(`${kind} key ${key === null ? "(kind-only)" : key}: ${hits.length} captures`);
 };
 
 const out = {}; // fixture filename → capture source path
 const take = (kind, key, dest) => {
-  out[dest] = path.join(captureDir, keyed(kind, key).file);
+  const { hit, repair } = keyed(kind, key);
+  out[dest] = path.join(captureDir, hit.file);
+  console.log(`  take ${kind}:${key === null ? "(kind-only)" : key} → ${dest} (${repair ? `repair overwrite, seq ${repair.seq} → ${hit.seq}` : "1 capture"})`);
 };
 
-// Kind-only kinds: fire order, skipping reused/deduplicated.
+// Kind-only kinds: fire order, skipping reused/deduplicated. A single
+// entry with two captures is the same repair shape as above: last wins.
 const ordered = (kind, entries, destFn) => {
-  const files = (byKind[kind] ?? []).map((e) => e.file);
+  const caps = byKind[kind] ?? [];
+  const files = caps.map((e) => e.file);
   const want = entries.filter((en) => !["reused", "deduplicated"].includes(firedStatus(en.entry)));
   if (files.length < want.length) fail(`${kind}: ${files.length} captures for ${want.length} live entries`);
-  if (files.length > want.length) fail(`${kind}: ${files.length} captures exceed ${want.length} live entries (unexpected extra turn?)`);
-  want.forEach((en, i) => { out[destFn(en)] = path.join(captureDir, files[i]); });
+  if (files.length > want.length) {
+    if (!(want.length === 1 && files.length === 2)) {
+      fail(`${kind}: ${files.length} captures exceed ${want.length} live entries (unexpected extra turn?)`);
+    }
+    const dest = destFn(want[0]);
+    out[dest] = path.join(captureDir, files[files.length - 1]);
+    console.log(`  take ${kind} (kind-only) → ${dest} (repair overwrite, seq ${caps[0].seq} → ${caps[caps.length - 1].seq})`);
+    return;
+  }
+  want.forEach((en, i) => {
+    const dest = destFn(en);
+    out[dest] = path.join(captureDir, files[i]);
+    console.log(`  take ${kind}:${en.key ?? en.cardId ?? "(kind-only)"} → ${dest} (fire order)`);
+  });
 };
 
 // --- reader / critic (single kind-only entries) ---
 take("reader", null, "reader.md");
 take("critic", null, "critic.md");
 
-// --- hunks (demo diff keys; the scratch-* hunk recordings are kept, never recorded) ---
+// Demo diff hunk keys (listed here; the takes run last so a coverage gap
+// never hides the rest of the mapping).
 const HUNKS = ["conn:0", "conn:1", "tconn:0", "tconn:1", "tconn:2", "tsock:0", "tsock:1", "log:0"];
-for (const key of HUNKS) {
-  const [short, n] = key.split(":");
-  take("hunk", key, `hunk-${short}-${n}.md`);
-}
-if ((byKind.hunk ?? []).length !== HUNKS.length) {
-  fail(`hunk: ${(byKind.hunk ?? []).length} captures for ${HUNKS.length} demo hunks (extras: ${JSON.stringify((byKind.hunk ?? []).map((e) => e.key))})`);
-}
 
 // --- go-deeper (pending-card ids minus g-, from the resolved plan) ---
 for (const cardId of plan.pendingIds) {
@@ -115,6 +130,17 @@ ordered("diagram", plan.diagram.map((cardId) => ({ entry: `diagram:${cardId}`, c
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 ordered("explain", plan.explain.map((e) => ({ entry: `explain:${e.key}`, ...e })), (en) => `explain-${en.key}.md`);
 ordered("ask", plan.explainAsk.map((a) => ({ entry: `ask:${a.key}`, ...a })), (en) => `ask-${en.key}.md`);
+
+// --- hunks last: the 0-capture gap (hunks never fanned out) refuses here,
+// after every other slot has printed its mapping. The scratch-* hunk
+// recordings are kept, never recorded.
+for (const key of HUNKS) {
+  const [short, n] = key.split(":");
+  take("hunk", key, `hunk-${short}-${n}.md`);
+}
+if ((byKind.hunk ?? []).length !== HUNKS.length) {
+  fail(`hunk: ${(byKind.hunk ?? []).length} captures for ${HUNKS.length} demo hunks (extras: ${JSON.stringify((byKind.hunk ?? []).map((e) => e.key))})`);
+}
 
 // --- manifest: keep what the run did not record, replace every demo slot ---
 const old = JSON.parse(fs.readFileSync(path.join(FIX, "manifest.json"), "utf8"));
