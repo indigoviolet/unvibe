@@ -2602,8 +2602,8 @@ test.describe("L3 demo guide reading", () => {
         for (const [a, r] of Object.entries(meta.keyAliases)) json = json.split(`diff:${a}:`).join(`diff:${r}:`);
         const seeded = JSON.parse(json) as typeof snapshot;
         seeded.review.id = "l3-d2-seed";
-        const card = seeded.pages.find((p) => p.id === "root")?.cards.find((c) => c.id === "g-alt");
-        if (!card) throw new Error("fixture has no g-alt card");
+        const card = seeded.pages.find((p) => p.id === "root")?.cards.find((c) => c.id === "g-pattern");
+        if (!card) throw new Error("fixture has no g-pattern card");
         const source = ['probe: "probe source" {link: "diff:src-urllib3-connection.py:80-82"}', 'probe2: "probe target"', 'probe -> probe2: "probe edge"'].join("\n");
         card.blocks.push({
           type: "diagram", id: "b-l3-extra", source,

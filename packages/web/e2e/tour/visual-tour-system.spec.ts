@@ -656,7 +656,7 @@ test.describe("tour static demo frames", () => {
     await page.screenshot({ path: path.join(SHOTS, "demo-guide-1440-light.png") });
 
     await closeSeedCard(page);
-    await selectText(page, "#C-central", "optional whitespace");
+    await selectText(page, "#C-central", "spaces and tabs");
     await page.locator('#selbar [data-act="explain"]').click();
     const thread = page.locator('#C-central section.ithread[data-thread] .exp-b');
     await expect(thread.first()).toContainText(/obs-fold|RFC 9112/i, { timeout: 30_000 });

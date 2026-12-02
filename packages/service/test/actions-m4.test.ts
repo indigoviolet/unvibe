@@ -411,22 +411,22 @@ describe("M4 actions on the demo review (replay)", () => {
   it("followup answers under the suggestion and consumes it; concept pages fill from a stub", { timeout: 90000 }, async () => {
     const { app, ctx } = await createApp("tok", { agents: replay() });
     try {
-      // g-alt is a go-deeper card: written automatically only with the
+      // g-pattern is a go-deeper card: written automatically only with the
       // setting on (off by default, #389).
       ctx.settings.update({ autoGoDeeper: true });
       const id = await createDemoReview(app);
-      // Issue #341: the re-recorded guide's g-alt card carries
+      // Issue #432: the re-recorded guide's g-pattern card carries
       // 3 follow-ups (not 2).
       await waitFor(() => {
         const s = ctx.reviews.getSnapshot(id);
-        const flow = s?.pages.find((p) => p.id === "root")?.cards.find((c) => c.id === "g-alt");
+        const flow = s?.pages.find((p) => p.id === "root")?.cards.find((c) => c.id === "g-pattern");
         return !!flow && !flow.pending;
       });
 
-      const before = ctx.reviews.getSnapshot(id)!.pages.find((p) => p.id === "root")!.cards.find((c) => c.id === "g-alt")!;
+      const before = ctx.reviews.getSnapshot(id)!.pages.find((p) => p.id === "root")!.cards.find((c) => c.id === "g-pattern")!;
       const follow = before.blocks.find((b) => b.type === "follow-up")!;
       expect(follow.items.length).toBe(3);
-      const res = await postAction(app, id, { kind: "followup", cardId: "g-alt", blockId: follow.id, index: 0 });
+      const res = await postAction(app, id, { kind: "followup", cardId: "g-pattern", blockId: follow.id, index: 0 });
       expect(res.status).toBe(200);
       const annotationId = res.json.annotationId as string;
       await waitForJob(ctx, res.json.jobId as string);
@@ -434,7 +434,7 @@ describe("M4 actions on the demo review (replay)", () => {
       const answer = snap.annotations.find((a) => a.id === annotationId)!;
       expect(answer.type).toBe("thread");
       expect(answer.replies?.[0]?.blocks.length ?? 0).toBeGreaterThan(0);
-      const consumed = snap.pages.find((p) => p.id === "root")!.cards.find((c) => c.id === "g-alt")!.blocks.find(
+      const consumed = snap.pages.find((p) => p.id === "root")!.cards.find((c) => c.id === "g-pattern")!.blocks.find(
         (b) => b.type === "follow-up",
       )!;
       expect(consumed.items.length).toBe(2);

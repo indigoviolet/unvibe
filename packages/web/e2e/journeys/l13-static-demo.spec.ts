@@ -151,7 +151,7 @@ test("Explain on a recorded passage replays the recording", async ({ page }) => 
   const violations = await sameOriginOnly(page);
   await gotoDemo(page);
   await closeSeedCard(page);
-  await selectText(page, "#C-central", "optional whitespace");
+  await selectText(page, "#C-central", "spaces and tabs");
   await page.locator('#selbar [data-act="explain"]').click();
   const thread = page.locator('#C-central section.ithread[data-thread] .exp-b');
   // Passage-scoped matching (quote + host block): the card unfolds, so the
@@ -520,7 +520,7 @@ test.describe("static-demo sync", () => {
         timeout: 60_000,
       });
       await page.evaluate(() => document.fonts.ready).catch(() => {});
-      await selectText(page, "#C-central", "optional whitespace");
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="explain"]').click();
       const first = page.locator("#C-central section.ithread[data-thread] .exp-b").first();
       await expect(first).toContainText(/obs-fold|RFC 9112/i, { timeout: 90_000 });

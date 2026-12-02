@@ -201,7 +201,7 @@ test.describe("L1 start page shell (mock)", () => {
       await expect.soft(sessions.nth(1)).toHaveAttribute("data-testid", "session-r-old");
 
       const demo = page.locator('[data-testid="session-demo"]');
-      await expect.soft(demo).toContainText("Unfold obsolete folded response header values");
+      await expect.soft(demo).toContainText("Unfold obsolete folded response headers");
       await expect.soft(demo).toContainText("urllib3/urllib3");
       await expect.soft(demo).toContainText("#5020");
       await expect.soft(demo).toContainText("hunks reviewed");
@@ -601,7 +601,7 @@ test.describe("L1 start page shell (mock)", () => {
       await expect.soft(page.getByText("experiment/lazy-headers")).toHaveCount(0);
       await expect.soft(page.getByRole("button", { name: "fix-obs-fold", exact: true })).toBeVisible();
       await expect
-        .soft(page.locator('div[aria-label="Reviews"]').getByText("Unfold obsolete folded response header values"))
+        .soft(page.locator('div[aria-label="Reviews"]').getByText("Unfold obsolete folded response headers"))
         .toBeVisible();
     });
 
@@ -638,12 +638,12 @@ test.describe("L1 start page shell (mock)", () => {
       await mockStart(page);
       await expect.soft(page.getByText("Your PRs")).toBeVisible();
       await expect.soft(page.getByTestId("lists-refresh")).toHaveAttribute("title", /^Updated /);
-      await expect.soft(page.getByText("Unfold obsolete folded response header values").first()).toBeVisible();
+      await expect.soft(page.getByText("Unfold obsolete folded response headers").first()).toBeVisible();
       await page.evaluate(() => localStorage.setItem("unvibe.mock.repoChangesHold", "1"));
       await page.reload();
       await expect.soft(page.getByRole("heading", { name: "Reviews" })).toBeVisible();
       await expect
-        .soft(page.getByText("Unfold obsolete folded response header values").first())
+        .soft(page.getByText("Unfold obsolete folded response headers").first())
         .toBeVisible();
       await expect.soft(page.locator('[data-testid="repo-lists-loading"]')).toHaveCount(0);
       await expect.soft(page.getByTestId("lists-refresh")).toHaveAttribute("title", /refreshing/);
@@ -651,7 +651,7 @@ test.describe("L1 start page shell (mock)", () => {
       await expect.soft(page.getByText("Your PRs")).toBeVisible();
       await expect.soft(page.getByTestId("lists-refresh")).toHaveAttribute("title", /^Updated /);
       await expect
-        .soft(page.getByText("Unfold obsolete folded response header values").first())
+        .soft(page.getByText("Unfold obsolete folded response headers").first())
         .toBeVisible();
     });
   });

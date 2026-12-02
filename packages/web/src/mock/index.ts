@@ -1241,7 +1241,7 @@ function seedReviewList(): ReviewSummary[] {
       repoId: "urllib3",
       repoOwner: "urllib3",
       repoName: "urllib3",
-      title: "Unfold obsolete folded response header values",
+      title: "Unfold obsolete folded response headers",
       branch: "fix-obs-fold",
       prNumber: 5020,
       createdAt: NOW - 3600000,
@@ -2279,7 +2279,7 @@ export const mockApi = {
     const authoring: RepoChange[] = [
       {
         kind: "pr",
-        title: "Unfold obsolete folded response header values",
+        title: "Unfold obsolete folded response headers",
         prNumber: 5020,
         branch: "fix-obs-fold",
         author: "you",
