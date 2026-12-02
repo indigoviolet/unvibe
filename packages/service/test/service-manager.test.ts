@@ -20,6 +20,7 @@ import {
   managedStatusText,
   parseLoginUnit,
   refreshLoginUnitIfManaged,
+  staleInstallWarning,
   startManagedService,
   startServiceCommands,
   stopManagedService,
@@ -233,6 +234,121 @@ describe("checkLoginUnit (Q2 staleness)", () => {
     expect(checked.managed).toBe(true);
     expect(checked.problems).toHaveLength(2);
     expect(checked.problems.join("\n")).toContain("re-run `unvibe setup`");
+  });
+});
+
+/** Write a well-formed unit for the platform baking `cliPath`. */
+function writeUnit(home: string, platform: "darwin" | "linux", cliPath: string): void {
+  const unit = loginUnitPath(home, platform);
+  fs.mkdirSync(path.dirname(unit), { recursive: true });
+  const opts = { nodePath: process.execPath, cliPath, port: 4517, dataDir: home };
+  fs.writeFileSync(unit, platform === "darwin" ? launchdPlistContent(opts) : systemdUnitContent(opts));
+}
+
+describe("staleInstallWarning (#438)", () => {
+  it("null when no unit is installed (either platform)", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      expect(staleInstallWarning(fakeHome(), platform, "/x/cli.js")).toBeNull();
+    }
+  });
+
+  it("gone wording when the baked entry no longer exists (both unit formats)", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const home = fakeHome();
+      const gone = path.join(home, "gone", "cli.js");
+      writeUnit(home, platform, gone);
+      const stale = staleInstallWarning(home, platform, path.join(home, "current", "cli.js"));
+      expect(stale?.kind).toBe("gone");
+      expect(stale?.message).toBe(
+        `The Unvibe service is set to start from ${gone}, which is gone. Run \`unvibe setup\` to point it at this install.`,
+      );
+    }
+  });
+
+  it("null when the unit already points here (both formats, symlink spelling too)", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const home = fakeHome();
+      const current = path.join(home, "current", "cli.js");
+      fs.mkdirSync(path.dirname(current), { recursive: true });
+      fs.writeFileSync(current, "cli");
+      writeUnit(home, platform, fs.realpathSync(current));
+      expect(staleInstallWarning(home, platform, current)).toBeNull();
+      // Invoked through the global bin symlink: the spelling differs
+      // but it resolves to the same tree (issue #437).
+      const link = path.join(home, "bin", "unvibe");
+      fs.mkdirSync(path.dirname(link), { recursive: true });
+      fs.symlinkSync(current, link);
+      expect(staleInstallWarning(home, platform, link)).toBeNull();
+    }
+  });
+
+  it("`not this install` wording when the baked entry survives elsewhere (both formats)", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const home = fakeHome();
+      const oldInstall = path.join(home, "old", "cli.js");
+      const current = path.join(home, "current", "cli.js");
+      for (const f of [oldInstall, current]) {
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, "cli");
+      }
+      writeUnit(home, platform, oldInstall);
+      const stale = staleInstallWarning(home, platform, current);
+      expect(stale?.kind).toBe("different");
+      expect(stale?.message).toBe(
+        `The Unvibe service is set to start from ${oldInstall}, not this install (${fs.realpathSync(current)}). Run \`unvibe setup\` to point it at this install.`,
+      );
+    }
+  });
+
+  it("null for foreign content (doctor reports that separately)", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const home = fakeHome();
+      const unit = loginUnitPath(home, platform);
+      fs.mkdirSync(path.dirname(unit), { recursive: true });
+      fs.writeFileSync(unit, "hand-edited");
+      expect(staleInstallWarning(home, platform, "/x/cli.js")).toBeNull();
+    }
+  });
+});
+
+describe("checkLoginUnit with the current install (#438, the doctor line)", () => {
+  it("gone unit reports the stale line once (no duplicate missing-path problem)", () => {
+    const home = fakeHome();
+    const gone = path.join(home, "gone", "cli.js");
+    writeUnit(home, "linux", gone);
+    const checked = checkLoginUnit(home, "linux", path.join(home, "current", "cli.js"));
+    expect(checked.managed).toBe(true);
+    expect(checked.problems).toEqual([
+      `The Unvibe service is set to start from ${gone}, which is gone. Run \`unvibe setup\` to point it at this install.`,
+    ]);
+  });
+
+  it("surviving foreign install reports the sibling wording", () => {
+    const home = fakeHome();
+    const oldInstall = path.join(home, "old", "cli.js");
+    const current = path.join(home, "current", "cli.js");
+    for (const f of [oldInstall, current]) {
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, "cli");
+    }
+    writeUnit(home, "linux", oldInstall);
+    const checked = checkLoginUnit(home, "linux", current);
+    expect(checked.problems).toEqual([
+      `The Unvibe service is set to start from ${oldInstall}, not this install (${fs.realpathSync(current)}). Run \`unvibe setup\` to point it at this install.`,
+    ]);
+  });
+
+  it("fresh unit stays clean", () => {
+    const home = fakeHome();
+    const current = path.join(home, "current", "cli.js");
+    fs.mkdirSync(path.dirname(current), { recursive: true });
+    fs.writeFileSync(current, "cli");
+    writeUnit(home, "linux", current);
+    expect(checkLoginUnit(home, "linux", current)).toEqual({
+      managed: true,
+      unitPath: loginUnitPath(home, "linux"),
+      problems: [],
+    });
   });
 });
 

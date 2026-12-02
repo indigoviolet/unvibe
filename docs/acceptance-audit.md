@@ -113,7 +113,11 @@ checkouts; job-list snapshot bloat; doctor port diagnosis; broken
   at login`; failed manager starts unload again (no crash-loop, no port
   fight) and fall back to a direct spawn with a warning. Both update
   paths refresh the unit with the just-installed paths; `doctor` warns
-  on stale baked paths; the login-shell PATH probe (headless-safe) is
+  on stale baked paths, and a unit left behind by a reinstall into
+  another prefix prints one re-run-setup line on `start`/`open` stderr
+  and in `doctor` (issue #438: gone vs foreign-install wording, shared
+  `staleInstallWarning`, silent when the unit already points here); the
+  login-shell PATH probe (headless-safe) is
   how manager-started services find their tools. `managed-cli` +
   `service-manager` tests pin the matrix with a stub runner + fake HOME
   (`e2e-*.mjs` use `--no-login` to stay hermetic). macOS
@@ -405,8 +409,19 @@ needed (that deviation is closed, not added).
    `fillGoDeeper` and `ensureConceptPage`, which render outside
    `runInFork` (`trailing-433.test.ts`: array tail → one repair turn
    → stored result; bad repair → degraded, never aborted; clean reply
-   → no repair turn, per action). Critic, hunk-pass and the
-   versions explain pass are unchanged: a background critic/hunk
+   → no repair turn, per action). The critic gets the same treatment
+   (#440: the live trailing-block parse failure): a broken or
+   wrong-shaped trailer gets ONE repair turn in the critic session
+   naming the expected findings-array object (`trailingShapeHint`
+   `"critic"`) and the parse error, combined with the citation half
+   and the narration guard when they also apply — still one turn per
+   run. A still-broken repair stores nothing and ends the job degraded
+   with "…so no findings were stored" (stage done, review not failed;
+   the note surfaces on the Debug Jobs tab, where the critic's status
+   shows — no in-guide findings area or Re-run exists to hang it on).
+   Clean critic replies take no extra call (`critic-440.test.ts`).
+   Hunk-pass and the
+   versions explain pass are unchanged: a background hunk
    failure already stays retryable without aborting the review
    (stage error / Summarize action), and the hunk reply keeps its
    bare-JSON tolerance.
@@ -1606,7 +1621,9 @@ needed (that deviation is closed, not added).
    keeps its existing one-repair bound).
 3. Base build — met (`ensureBase`).
 4. Parallel forks (critic ×1, #215: one job carrying 1-3 findings with
-   evidence/assessment/confidence + suggested comments; concept pages
+   evidence/assessment/confidence + suggested comments; #440: a broken
+   trailing block gets one repair turn, else the job degrades with a
+   note instead of failing; concept pages
    written on demand only, #216) — met (demo `f-critic`/`f-critic-2` from the one
    combined critic recording — ran; #341 re-record).
 5. Hunk pass (small model, summary + hiddenReason, never one-line;
@@ -1774,7 +1791,9 @@ needed (that deviation is closed, not added).
   script made npm dangle the git-installed bin on the owner's Mac —
   and `unvibe setup` is the one manual step after install — token,
   handler, login unit (issue #220: no automatic setup on first start
-  or after update/switch; starting without setup prints the hint)) +
+  or after update/switch; starting without setup prints the hint; a login
+  unit pointing at a removed or foreign install prints the one-line
+  re-run-setup warning on `start`/`open` stderr and in `doctor` (#438)) +
   same command updates — **met**: the `#release` ref serves a
   self-contained tree (built service + web, no build step, no lifecycle
   scripts, no devDependencies), installed with **no flags** on npm 11 and

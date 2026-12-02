@@ -5,8 +5,8 @@
  *
  * Lock-down proofs (the default is byte-for-byte the old behaviour):
  * - the instructions golden file is unchanged (`prompt-goldens.test.ts`
- *   renders it through the new variable);
- * - `renderSystemPrompt(lib, "lockdown")` equals the golden bytes;
+ *   renders it through the lock-down variant, so its bytes are pinned
+ *   there, not repeated here);
  * - with the setting off, session `readOnly` stays true and the
  *   permission handler still denies shell/edits/network.
  */
@@ -58,11 +58,11 @@ describe("prompt variants", () => {
     );
   });
 
-  it("lock-down render equals the golden instructions bytes", () => {
+  it("lock-down render carries the no-shell wording", () => {
+    // The exact bytes are pinned by the instructions golden
+    // (prompt-goldens.test.ts); this keeps the lock-down promise visible.
     const lib = loadTemplatesDirSync(REPO_PROMPTS);
-    const golden = fs.readFileSync(path.join(TEST_DIR, "goldens", "instructions.md"), "utf8");
-    expect(renderSystemPrompt(lib, "lockdown")).toBe(golden);
-    expect(golden).toContain("there is no shell, no `gh`, no network and no edits");
+    expect(renderSystemPrompt(lib, "lockdown")).toContain("there is no shell, no `gh`, no network and no edits");
   });
 
   it("the Debug prompt expansion previews the variant the setting selects", () => {
