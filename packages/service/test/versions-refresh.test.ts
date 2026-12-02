@@ -769,6 +769,71 @@ describe("refresh integration", () => {
     }
   });
 
+  it("(q) #442 overlapping refreshes serialize: no UNIQUE failure, one anchoring", async () => {
+    // The review bar fires an auto-refresh on open while the user can also
+    // click Pull, so two POST /refresh can overlap on a slow runner. The
+    // second used to read the live snapshot after the first mutated it
+    // (citation already 4@H2) while remapping from its own stale head
+    // (H1) — slicing the old trailing blank line to a bogus 6@H2 and then
+    // failing the versions INSERT with UNIQUE. Both must succeed and the
+    // citation must land on beta's real line.
+    const dir = await initRepo();
+    fs.writeFileSync(path.join(dir, "a.py"), "x = 1\n");
+    fs.writeFileSync(path.join(dir, "helper.py"), "alpha = 1\nbeta = 2\ngamma = 3\n");
+    await git(dir, "add", ".");
+    await git(dir, "commit", "-m", "base");
+    await git(dir, "checkout", "-b", "feature");
+    fs.writeFileSync(path.join(dir, "a.py"), "x = 1\ny = 2\n");
+    await git(dir, "commit", "-am", "change a");
+
+    // Slow every git call so the two refreshes overlap deterministically.
+    const slowRunner = {
+      run: async (cmd: string, opts: { args: string[]; cwd: string }) => {
+        await new Promise((r) => setTimeout(r, 60));
+        return real.run(cmd, opts as never) as never;
+      },
+    };
+    const { app, ctx } = await createApp("tok", { runner: slowRunner as never, autoPipeline: false });
+    try {
+      const { id, snap } = await openReview(app, dir, "feature");
+      await ctx.reviews.mutate(id, (draft) => {
+        draft.pages.push({
+          id: "p-root", kind: "root", title: "Guide",
+          cards: [{
+            id: "c-code", pageId: "p-root", title: "Helper", collapsed: false,
+            revision: 1, blocks: [{ type: "paragraph", id: "b1", text: "uses beta", citations: [{ target: `code:helper.py:2@${snap.version.headSha}` }] }],
+            undoStack: [],
+          }],
+        });
+      });
+      await git(dir, "checkout", "main");
+      fs.writeFileSync(path.join(dir, "helper.py"), "top1 = 0\ntop2 = 0\nalpha = 1\nbeta = 2\ngamma = 3\n");
+      await git(dir, "commit", "-am", "shift helper");
+      await git(dir, "checkout", "feature");
+      await git(dir, "rebase", "main");
+      const headSha = await git(dir, "rev-parse", "feature");
+
+      // Second refresh starts while the first is still awaiting git: the
+      // pre-fix code interleaved them (UNIQUE + bogus 6@H2); the lock
+      // serializes them so the second sees the landed version as steady.
+      const first = app.inject({ method: "POST", url: `/api/reviews/${id}/refresh`, headers: authed });
+      await new Promise((r) => setTimeout(r, 200));
+      const second = app.inject({ method: "POST", url: `/api/reviews/${id}/refresh`, headers: authed });
+      const [resA, resB] = await Promise.all([first, second]);
+      expect(resA.statusCode).toBe(200);
+      expect(resB.statusCode).toBe(200);
+      expect(resA.json()).toMatchObject({ newVersion: true });
+      expect(resB.json()).toMatchObject({ newVersion: false });
+      const after = ctx.reviews.getSnapshot(id)!;
+      expect(after.version.headSha).toBe(headSha);
+      const card = after.pages.flatMap((p) => p.cards).find((c) => c.id === "c-code")!;
+      const cit = card.blocks[0].type === "paragraph" ? card.blocks[0].citations[0] : undefined;
+      expect(cit).toEqual({ target: `code:helper.py:4@${headSha}` });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("(m) #52 remap keeps excerpt text consistent with the new range", async () => {
     const dir = await initRepo();
     fs.writeFileSync(path.join(dir, "a.py"), "x = 1\n");

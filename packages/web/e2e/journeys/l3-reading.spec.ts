@@ -752,6 +752,21 @@ test.describe("L3 guide mock shell", () => {
         };
       });
       await sourceOpen(false);
+      // Issue #442: the breakout recomputes off a ResizeObserver after the
+      // pane toggles, so a single-shot read can catch the pre-toggle
+      // width on a slow runner (macOS CI read the open-state 639 twice).
+      // Wait for the widened layout instead of asserting it at once.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const blk = document.querySelector("#C-g-alt #B-b-demo-diagram-central") as HTMLElement;
+              const dg = blk.querySelector(".dg") as HTMLElement;
+              return dg.getBoundingClientRect().width;
+            }),
+          { timeout: 10_000 },
+        )
+        .toBeGreaterThan(open.dgW + 50);
       const closed = await page.evaluate(() => {
         const blk = document.querySelector("#C-g-pattern #B-b-demo-diagram-central") as HTMLElement;
         const dg = blk.querySelector(".dg") as HTMLElement;

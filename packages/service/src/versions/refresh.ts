@@ -71,6 +71,40 @@ export type RefreshResult =
       versionStatus: VersionStatus;
     };
 
+/**
+ * Per-review refresh serialization (issue #442: macOS scheduled CI).
+ * The review bar fires an auto-refresh on open while the user can also
+ * click Pull, so two `POST /refresh` can overlap on a slow runner. The
+ * refresh reads the snapshot, awaits slow git work, then mutates: without
+ * a lock the second refresh reads the live snapshot AFTER the first one
+ * mutated it (citations already re-anchored to the new head) while still
+ * remapping from its own stale head — e.g. slicing the old file's
+ * trailing blank line and anchoring it to a bogus line 6 — overwriting
+ * the first refresh's correct result and then failing the versions INSERT
+ * with UNIQUE. Holding one in-process lock per review makes the second
+ * refresh see the first one's landed version and return steady
+ * (`moved: false`) instead.
+ */
+const refreshLocks = new Map<string, Promise<void>>();
+
+async function acquireRefreshLock(reviewId: string): Promise<() => void> {
+  const prev = refreshLocks.get(reviewId);
+  let release!: () => void;
+  const turn = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = (prev ?? Promise.resolve()).then(() => turn);
+  refreshLocks.set(reviewId, tail);
+  if (prev) await prev;
+  return () => {
+    release();
+    // Drop the tail entry once its waiters drained so the map does not grow.
+    void tail.then(() => {
+      if (refreshLocks.get(reviewId) === tail) refreshLocks.delete(reviewId);
+    });
+  };
+}
+
 async function runGit(
   runner: CommandRunner,
   args: string[],
@@ -277,6 +311,24 @@ export async function refreshReview(
   row: RefreshRow,
   snapshot: ReviewSnapshot,
 ): Promise<RefreshResult> {
+  // Issue #442: serialize overlapping refreshes, then work from the
+  // snapshot as it stands inside the lock — never a mix of one
+  // request's stale read with another's landed write (see the lock).
+  const release = await acquireRefreshLock(reviewId);
+  try {
+    return await refreshReviewInner(deps, repoPath, reviewId, row, deps.reviews.getSnapshot(reviewId) ?? snapshot);
+  } finally {
+    release();
+  }
+}
+
+async function refreshReviewInner(
+  deps: RefreshDeps,
+  repoPath: string,
+  reviewId: string,
+  row: RefreshRow,
+  snapshot: ReviewSnapshot,
+): Promise<RefreshResult> {
   // #92: routes refuse loading/failed first; assert here for the type narrowing.
   assertReadySnapshot(snapshot);
   // Issue #194: non-agent refresh steps, timed for the Debug page.
@@ -409,7 +461,8 @@ export async function refreshReview(
   // Missing / binary / very large / unreadable → null → flagged, never thrown.
   const untouchedContents = new Map<string, string[] | null>();
   {
-    const livePins = deps.reviews.getSnapshot(reviewId)?.pinnedCode ?? snapshot.pinnedCode ?? [];
+    // Inside the refresh lock the entry snapshot is current: read it, not the store.
+    const livePins = snapshot.pinnedCode ?? [];
     for (const pin of livePins) {
       if (!pin.text) continue;
       let newPath = pin.path;
@@ -432,7 +485,8 @@ export async function refreshReview(
   // the sync mutate) for every distinct outside-diff cited path.
   const codeFiles = new Map<string, { oldLines: string[] | null; newLines: string[] | null; newPath: string }>();
   {
-    const live = deps.reviews.getSnapshot(reviewId) ?? snapshot;
+    // Inside the refresh lock the entry snapshot is current: read it, not the store.
+    const live = snapshot;
     const citedPaths = new Map<string, string>();
     for (const page of live.pages) {
       for (const card of page.cards) {
@@ -467,7 +521,8 @@ export async function refreshReview(
   // like diff anchors. Preload each anchored file at the new head.
   const codeAnchorContents = new Map<string, string[] | null>();
   {
-    const live = deps.reviews.getSnapshot(reviewId) ?? snapshot;
+    // Inside the refresh lock the entry snapshot is current: read it, not the store.
+    const live = snapshot;
     for (const ann of live.annotations) {
       if (ann.anchor.host.kind !== "code") continue;
       const oldPath = ann.anchor.host.path;
@@ -492,7 +547,8 @@ export async function refreshReview(
   // Issue #351 step 2: a stored commit baseline's `base...B` side comes
   // from git BEFORE the mutate (the draft callback below is sync). When
   // B is gone the error is kept for the mutate to record.
-  const preBaseline = deps.reviews.getSnapshot(reviewId)?.sinceBaseline ?? snapshot.sinceBaseline;
+  // Inside the refresh lock the entry snapshot is current: read it, not the store.
+  const preBaseline = snapshot.sinceBaseline;
   let commitBFiles: ReviewFile[] | null = null;
   let commitBError: string | null = null;
   if (preBaseline?.kind === "commit") {
