@@ -409,8 +409,19 @@ needed (that deviation is closed, not added).
    `fillGoDeeper` and `ensureConceptPage`, which render outside
    `runInFork` (`trailing-433.test.ts`: array tail → one repair turn
    → stored result; bad repair → degraded, never aborted; clean reply
-   → no repair turn, per action). Critic, hunk-pass and the
-   versions explain pass are unchanged: a background critic/hunk
+   → no repair turn, per action). The critic gets the same treatment
+   (#440: the live trailing-block parse failure): a broken or
+   wrong-shaped trailer gets ONE repair turn in the critic session
+   naming the expected findings-array object (`trailingShapeHint`
+   `"critic"`) and the parse error, combined with the citation half
+   and the narration guard when they also apply — still one turn per
+   run. A still-broken repair stores nothing and ends the job degraded
+   with "…so no findings were stored" (stage done, review not failed;
+   the note surfaces on the Debug Jobs tab, where the critic's status
+   shows — no in-guide findings area or Re-run exists to hang it on).
+   Clean critic replies take no extra call (`critic-440.test.ts`).
+   Hunk-pass and the
+   versions explain pass are unchanged: a background hunk
    failure already stays retryable without aborting the review
    (stage error / Summarize action), and the hunk reply keeps its
    bare-JSON tolerance.
@@ -1610,7 +1621,9 @@ needed (that deviation is closed, not added).
    keeps its existing one-repair bound).
 3. Base build — met (`ensureBase`).
 4. Parallel forks (critic ×1, #215: one job carrying 1-3 findings with
-   evidence/assessment/confidence + suggested comments; concept pages
+   evidence/assessment/confidence + suggested comments; #440: a broken
+   trailing block gets one repair turn, else the job degrades with a
+   note instead of failing; concept pages
    written on demand only, #216) — met (demo `f-critic`/`f-critic-2` from the one
    combined critic recording — ran; #341 re-record).
 5. Hunk pass (small model, summary + hiddenReason, never one-line;
