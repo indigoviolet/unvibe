@@ -33,6 +33,15 @@ describe("trailing shapes (#433)", () => {
     expect(trailingShapeHint("persona_card")).toContain('"title"');
   });
 
+  it("critic names the findings-array object (issue #440)", () => {
+    const hint = trailingShapeHint("critic");
+    expect(hint.startsWith("{")).toBe(true);
+    expect(hint).toContain('"findings"');
+    const prompt = trailingRepairPrompt("not-object: trailing JSON block must be an object", "critic");
+    expect(prompt).toContain('"findings"');
+    expect(prompt).toContain("not an array");
+  });
+
   it("repair prompt names the failure and the object shape, not an array", () => {
     const prompt = trailingRepairPrompt("not-object: trailing JSON block must be an object", "examples");
     expect(prompt).toContain("not-object: trailing JSON block must be an object");
