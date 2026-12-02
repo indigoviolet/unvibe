@@ -47,6 +47,9 @@ cannot tie to cited evidence.
 
 ## Output shape
 
+Start with the first `## Evidence` card itself: no status line before
+it and none inside a card ("Critic pass —", "Now probing…", "Ready to…").
+
 One reply usually carries one to three findings. For each finding, in order:
 a `## Evidence` card, then a `## Assessment` card. End the reply with
 one trailing `json` block whose `findings` array carries one entry per

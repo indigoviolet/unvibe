@@ -230,8 +230,10 @@ the earlier answer.
 Never show internal IDs (contribution, card, block, annotation or
 similar app IDs) in text the reader sees; refer to the thing in plain
 words instead. IDs belong only in link tokens and the trailing JSON.
-The body is the finished card: no narration about the work being done
-(no "Writing…", "Pulling the code…", "Let me…").
+Start with the content itself. Never write a status line or a
+description of what you're about to do or are doing — no "Ready to…",
+"Now…", "Next…", "Critic pass —", "Writing…", "Let me…". The body is
+the finished card.
 
 <!-- REPLY-FORMAT-BEGIN: normative reply conventions. Source of truth is -->
 <!-- docs/reply-format.md (content layer, packages/shared/src/content/): -->
