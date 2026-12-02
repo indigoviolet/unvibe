@@ -24,8 +24,8 @@ import type {
   ReviewFile,
   ReviewSnapshot,
 } from "@unvibe/shared";
-import { GUIDE_PERSONA_ID, canonicalizeTarget, cleanCardTitle, normalizeGlossary, parseId, parseReply, collectTargets, diagramHash, D2_MIN_VERSION, DEFAULT_REVIEW_VIEW_PREFS, splitFusedHeading, stripLeadingNarration } from "@unvibe/shared";
-import { isNarrationCard, readerCardId } from "../pipeline/apply.js";
+import { GUIDE_PERSONA_ID, canonicalizeTarget, cleanCardTitle, normalizeGlossary, parseId, parseReply, collectTargets, diagramHash, D2_MIN_VERSION, DEFAULT_REVIEW_VIEW_PREFS, stripLeadingNarration } from "@unvibe/shared";
+import { dropReaderPreamble, isNarrationCard, readerCardId } from "../pipeline/apply.js";
 import { classifyFile, fileKeyForPath } from "../ingest/classify.js";
 import { renderMarkdownBlocks } from "../ingest/description.js";
 import { parseUnifiedDiff } from "../ingest/diff.js";
@@ -130,15 +130,30 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
   );
 
   const textOf = (file: string): string => read(path.join("recordings", file));
+  // A model that narrates first sometimes runs its opening status line
+  // straight into the first card heading on the same line ("…breaks.##
+  // Evidence", "…ground.## The problem"), which hides the card
+  // boundary from the section splitter. The live run clears pre-heading
+  // narration when the first tool call lands, so the demo fixture drops
+  // a fused first paragraph the same way: a mid-line `## ` in the first
+  // paragraph (never a line-start one, which the splitter already saw)
+  // starts a new section there and the narration paragraph goes.
+  // Re-parsing re-sequences block ids densely, exactly as if the model
+  // had written the heading on its own line. No-op when clean.
+  const unfuseFirstHeading = (body: string): string => {
+    const end = body.indexOf("\n\n");
+    const head = end < 0 ? body : body.slice(0, end);
+    const m = /[^\n]## /.exec(head);
+    if (!m || m.index === undefined) return body;
+    const cut = head.indexOf("## ", m.index);
+    return `${head.slice(0, cut).replace(/\s+$/, "")}\n\n${head.slice(cut)}${end < 0 ? "" : body.slice(end)}`;
+  };
   // Issue #441: page-building parses run the recording text through
-  // the split + strip the live pipeline's fallback uses, so a
+  // the unfuse + strip the live pipeline's fallback uses, so a
   // repaired-but-still-narrating reply lands in the fixture already
   // stripped and the static demo agrees with a stripped live review.
-  // The split runs first: a heading fused onto the narration paragraph
-  // ("…bare breaks.## Evidence") must start its own section before
-  // the strip, or the strip would eat the card title with the narration.
   // No-op when clean.
-  const strippedOf = (file: string): string => stripLeadingNarration(splitFusedHeading(textOf(file)));
+  const strippedOf = (file: string): string => stripLeadingNarration(unfuseFirstHeading(textOf(file)));
   // Issue #441: drop the critic's untitled working-narration cards before
   // grouping, exactly like criticApplyAll in pipeline/apply.ts.
   const dropNarrationCards = <C extends { title: string | null; blocks: Block[] }>(cards: C[]): C[] => {
@@ -191,28 +206,18 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
     });
 
   // --- pages -----------------------------------------------------------
+  // The live run clears pre-heading narration when the first tool call
+  // lands, so a fused heading ("…breaks.## Evidence") starts its own
+  // section here exactly as it effectively did live (`unfuseFirstHeading`
+  // runs before the strip). An untitled first section left over is the
+  // pipeline's own preamble drop (`dropReaderPreamble` below).
   const reader = parseReply(strippedOf("reader.md"));
   const readerCardIds = (reader.data?.cardIds as string[] | undefined) ?? [];
   // Card ids mirror the live pipeline exactly (`readerCardId` in
   // `pipeline/apply.ts`: explicit ids, then title match, then the index
-  // fallback that names an untitled first section `problem`). The
-  // current prompts emit no card ids, so titles then position decide.
-  // Pre-heading narration: the live run clears text written before any
-  // card heading when the first tool call lands (tool-call buffer wipe),
-  // so an untitled first section loses its leading paragraphs there and
-  // keeps the rest as the problem card. The replay builder has no tool
-  // timing, so it replicates the outcome structurally: drop leading
-  // paragraphs of an untitled first reader section (a titled first card
-  // is untouched, and a section left empty is dropped like the
-  // pipeline's preamble drop).
-  let readerCards = reader.cards.map((c) => ({ ...c, blocks: [...c.blocks] }));
-  if (readerCards.length > 0 && readerCards[0].title === null) {
-    const first = readerCards[0];
-    let cut = 0;
-    while (cut < first.blocks.length && first.blocks[cut].type === "paragraph") cut++;
-    first.blocks = first.blocks.slice(cut);
-    if (first.blocks.length === 0) readerCards = readerCards.slice(1);
-  }
+  // fallback). The current prompts emit no card ids, so titles then
+  // position decide.
+  const readerCards = dropReaderPreamble(reader.cards);
   const rootCards: Card[] = readerCards.map((c, i) =>
     mkCard(readerCardId(i, readerCardIds, c.title), "root", cleanCardTitle(c.title), canonBlocks(c.blocks)),
   );

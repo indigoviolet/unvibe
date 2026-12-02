@@ -1131,24 +1131,24 @@
         {
           "id": "problem",
           "pageId": "root",
-          "title": null,
+          "title": "The problem",
           "collapsed": false,
           "revision": 1,
           "blocks": [
             {
               "type": "aside",
-              "id": "b2",
+              "id": "b1",
               "kind": "Background",
               "inner": [
                 {
                   "type": "paragraph",
-                  "id": "b2-b1",
+                  "id": "b1-b1",
                   "text": "A response arrives as bytes on a socket. Python's <code>http.client</code> parser reads the status line and the header fields into a mapping called <code>HTTPMessage</code>, and urllib3's connection then copies that mapping into its own headers view before handing a response object to the caller. Cookie handling further down the stack can read either copy.",
                   "citations": []
                 },
                 {
                   "type": "paragraph",
-                  "id": "b2-b2",
+                  "id": "b1-b2",
                   "text": "That pipeline gives three building blocks that matter here. The parser owns the first interpretation of the bytes. The connection's <code>getresponse</code> path owns the conversion from the parser's mapping into urllib3's headers view and response wrapper. Downstream cookie consumers read the values back out, and some of them read the parser's mapping directly rather than urllib3's copy.   ",
                   "citations": [
                     {
@@ -1177,13 +1177,13 @@
             },
             {
               "type": "heading",
-              "id": "b3",
+              "id": "b2",
               "html": "What went wrong with folded lines",
               "citations": []
             },
             {
               "type": "paragraph",
-              "id": "b4",
+              "id": "b3",
               "text": "An old server can split one header value across lines by putting a line break followed by spaces or a tab inside the value. The current standard calls that sequence an obsolete fold, and the parser preserves it verbatim inside the value, so the stored string still contains a raw carriage-return line-feed.  ",
               "citations": [
                 {
@@ -1196,7 +1196,7 @@
             },
             {
               "type": "paragraph",
-              "id": "b5",
+              "id": "b4",
               "text": "That raw line break then leaked into visible behaviour. A folded <code>Set-Cookie</code> line stayed folded in both urllib3's view and the parser's mapping, so a cookie consumer such as Requests could re-emit the raw line break on a later request instead of seeing one unfolded value. ",
               "citations": [
                 {
@@ -2034,7 +2034,7 @@
       "pinned": false,
       "replies": [
         {
-          "id": "ans_you_he37gl",
+          "id": "ans_you_5yjnye",
           "seq": 1,
           "kind": "comment",
           "who": "you",
@@ -2072,7 +2072,7 @@
       "pinned": false,
       "replies": [
         {
-          "id": "ans_agent_axppxd",
+          "id": "ans_agent_r0fw7j",
           "seq": 1,
           "kind": "comment",
           "who": "agent",
@@ -2111,7 +2111,7 @@
       "pinned": false,
       "replies": [
         {
-          "id": "ans_agent_o1hd0s",
+          "id": "ans_agent_qdago3",
           "seq": 1,
           "kind": "comment",
           "who": "agent",
@@ -2150,7 +2150,7 @@
       "pinned": false,
       "replies": [
         {
-          "id": "ans_you_yum8bm",
+          "id": "ans_you_z3sx1e",
           "seq": 1,
           "kind": "comment",
           "who": "you",
