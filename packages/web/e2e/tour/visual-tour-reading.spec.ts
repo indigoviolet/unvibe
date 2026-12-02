@@ -310,7 +310,7 @@ test.describe("J20 critic, concepts and go-deeper", () => {
       const gdCard = page.locator("#C-g-pattern");
       await gdCard.scrollIntoViewIfNeeded();
       await expect(gdCard).toHaveClass(/collapsed/);
-      await expect(gdCard.locator(".why")).toContainText("covers every folding shape without rescanning costs");
+      await expect(gdCard.locator(".why")).toContainText("backtracking guard and the single-space substitution");
       await expect(gdCard).not.toContainText("undergoes unfolding to exactly one");
       await gdCard.getByRole("button", { name: "Expand" }).click();
       await expect(gdCard).toContainText("undergoes unfolding to exactly one", { timeout: 10_000 });

@@ -191,13 +191,9 @@ function seedHunkStates(): Map<string, HunkState> {
               : f.path === "changelog/1362.bugfix.rst"
                 ? "routine"
                 : "mechanical";
-      if (f.path === "src/urllib3/connection.py") plotlines[h.contentHash] = "unfold";
-      else if (f.path === "test/test_connection.py") plotlines[h.contentHash] = "unfold-tests";
-      else if (f.path === "test/with_dummyserver/test_socketlevel.py" && i === 1) {
-        plotlines[h.contentHash] = "unfold-tests";
-      }
-      // The socket-level import and the changelog entry stay unassigned:
-      // they read as "other" in the filter.
+      // Issue #432: the re-recorded guide claims every hunk for its
+      // single plotline, so there is no "other" row.
+      plotlines[h.contentHash] = "unfold-obs-fold";
     });
   }
   for (const f of MOCK_FILES) {
@@ -228,20 +224,16 @@ function seedHunkStates(): Map<string, HunkState> {
 
 /**
  * Issue #169: the demo's plotlines — what the reader would name for the
- * bundled change. The socket-level import and the changelog entry stay
- * unassigned, so they read as "other".
+ * bundled change. Issue #432: the re-recorded reader names one plotline
+ * ("Unfold obsolete folded response headers", 8/8); every hunk is
+ * assigned, so there is no "other" row.
  */
 const MOCK_PLOTLINES: Plotline[] = [
   {
-    id: "unfold",
-    name: "Unfold folded values",
-    description: "Normalize obsolete folds before reading headers.",
-  },
-  {
-    id: "unfold-tests",
-    name: "Prove the unfolding works",
-    description: "Unit and socket-level coverage for the new behaviour.",
-    buildsOn: "unfold",
+    id: "unfold-obs-fold",
+    name: "Unfold obsolete folded response headers",
+    description:
+      "Replace each folded line break with one space and keep both header holders in sync, with socket and unit coverage.",
   },
 ];
 

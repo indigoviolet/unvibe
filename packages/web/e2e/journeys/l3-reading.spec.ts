@@ -279,7 +279,7 @@ test.describe("L3 guide mock shell", () => {
     await test.step("citation hover previews real cited lines", async () => {
       await gotoMockReview(page);
       await closeSeedCard(page);
-      await hoverFresh(page, page.locator("#C-central .lk[data-refs]").first());
+      await hoverFresh(page, page.locator('#C-central .lk[data-refs*="80-88"]').first());
       await expect.soft(page.locator("#pop")).toBeVisible({ timeout: 3000 });
       await expect.soft(page.locator("#pop .cite .loc").first()).toContainText("connection.py:");
       await expect.soft(page.locator("#pop")).toContainText("_OBSOLETE_FOLD_RE");
@@ -319,14 +319,14 @@ test.describe("L3 guide mock shell", () => {
     });
 
     await test.step("finding page carries its label and evidence", async () => {
-      // Issue #341: no guide card links findings anymore, so open the bare-LF
-      // finding page directly.
+      // Issue #432: no guide card links findings anymore, so open the
+      // bare-LF finding page (f-critic) directly.
       await gotoMockReview(page);
-      await page.goto("/review/demo/page/f-critic-2");
-      await expect.soft(page).toHaveURL(/page\/f-critic-2/);
+      await page.goto("/review/demo/page/f-critic");
+      await expect.soft(page).toHaveURL(/page\/f-critic(?!-2)/);
       await expect.soft(page.locator("#page .eyebrow")).toContainText("Agent finding · medium confidence");
       await expect.soft(page.locator("#page .doc")).toHaveClass(/finding/);
-      await expect.soft(page.locator("#page .doc")).toContainText("Bare-LF folds are not unfolded");
+      await expect.soft(page.locator("#page .doc")).toContainText("Bare LF / lone CR bypass unfolding");
       await expect.soft(page.locator("#page .doc")).toContainText("Evidence");
     });
 
@@ -760,7 +760,7 @@ test.describe("L3 guide mock shell", () => {
         .poll(
           () =>
             page.evaluate(() => {
-              const blk = document.querySelector("#C-g-alt #B-b-demo-diagram-central") as HTMLElement;
+              const blk = document.querySelector("#C-g-pattern #B-b-demo-diagram-central") as HTMLElement;
               const dg = blk.querySelector(".dg") as HTMLElement;
               return dg.getBoundingClientRect().width;
             }),
@@ -1760,7 +1760,7 @@ test.describe("L3 demo guide reading", () => {
       const gdCard = page.locator("#C-g-pattern");
       await gdCard.scrollIntoViewIfNeeded();
       await expect.soft(gdCard).toHaveClass(/collapsed/);
-      await expect.soft(gdCard.locator(".why")).toContainText("covers every folding shape without rescanning costs");
+      await expect.soft(gdCard.locator(".why")).toContainText("backtracking guard and the single-space substitution");
       await expect.soft(gdCard).not.toContainText("undergoes unfolding to exactly one");
       await gdCard.getByRole("button", { name: "Expand" }).click();
       await expect.soft(gdCard).toContainText("undergoes unfolding to exactly one", { timeout: 10_000 });

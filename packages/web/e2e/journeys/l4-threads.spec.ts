@@ -326,16 +326,16 @@ test.describe("L4 threads on the demo (fast replay)", () => {
 
     await test.step("a partial selection snaps to whole words", async () => {
       // Moved from comments.spec.ts (#258): a partial selection snaps to
-      // whole words (the toolbar quotes "optional", not "ptional").
-      const snapped = await selectText(page, "#C-central", "ptional", 0, 7);
-      expect.soft(snapped).toBe("optional");
+      // whole words (the toolbar quotes "spaces", not "paces").
+      const snapped = await selectText(page, "#C-central", "paces", 0, 5);
+      expect.soft(snapped).toBe("spaces");
       await page.keyboard.press("Escape");
     });
 
     await test.step("Explain opens a thread that streams exactly one working indicator", async () => {
-      // ("optional whitespace" is card-only, so a fresh thread opens.)
+      // ("spaces and tabs" is card-only, so a fresh thread opens.)
       const before = await threadIds(s, "l4-explain");
-      await selectText(page, "#C-central", "optional whitespace");
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="explain"]').click();
       const expId = await waitForNewThread(s, "l4-explain", before);
       explainId = expId;
@@ -457,7 +457,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     expect(neighbourBefore).not.toBeNull();
 
     await test.step("Explain keeps both cards' body offsets within 1px", async () => {
-      await selectText(page, "#C-central", "matches optional whitespace, then CRLF");
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="explain"]').click();
       const threads = page.locator("#C-central section.ithread[data-thread]");
       await expect.soft(threads.first()).toBeVisible({ timeout: 15_000 });
@@ -525,7 +525,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   test("app-initiated scroll keeps the toolbar; a later scroll hides it (#147)", async ({ page }) => {
     test.setTimeout(120_000);
     await openReview(page, "l4-explain");
-    await selectText(page, "#C-central", "optional whitespace");
+    await selectText(page, "#C-central", "spaces and tabs");
     const bar = page.locator("#selbar");
     await expect(bar).toBeVisible({ timeout: 10_000 });
     await test.step("an app-initiated scroll right after selection keeps the bar", async () => {
@@ -570,7 +570,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     const { thread: card } = await askOnGuide(
       page,
       "#C-central",
-      "original message",
+      "spaces and tabs",
       "Should a bare LF not followed by whitespace also be normalized, or is leaving it correct?",
     );
     await test.step("the answer arrives as blocks with citation markers", async () => {
@@ -607,7 +607,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       return (central?.blocks ?? []).filter((b) => b.type === "paragraph").map((b) => b.text ?? "").join("\n\n");
     };
     const before = await paraText();
-    expect.soft(before).toContain("unfolds every");
+    expect.soft(before).toContain("cleaned list");
 
     // The toolbar carries one icon button with the tooltip, no pips.
     await card.hover();
@@ -624,20 +624,20 @@ test.describe("L4 threads on the demo (fast replay)", () => {
 
     await test.step("two presses rewrite further each time", async () => {
       await pressSimplify();
-      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("obsolete folded header line");
+      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("A response arrives as bytes on a socket");
       const afterFirst = await paraText();
       expect.soft(afterFirst).not.toBe(before);
       await card.hover();
       await pressSimplify();
-      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("Start with what the server sends");
+      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("raw network bytes that have not yet been interpreted");
       expect.soft(await paraText()).not.toBe(afterFirst);
     });
 
     await test.step("undo steps back through the presses", async () => {
       await card.hover();
       await card.locator("> .chead .ctl").getByRole("button", { name: "Undo" }).click();
-      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("obsolete folded header line");
-      await expect.soft(card).not.toContainText("Start with what the server sends", { timeout: 15_000 });
+      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("A response arrives as bytes on a socket");
+      await expect.soft(card).not.toContainText("raw network bytes that have not yet been interpreted", { timeout: 15_000 });
     });
   });
 
@@ -690,9 +690,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     const beforeReply = await replyText();
     await test.step("one press rewrites the reply more slowly, undo restores it", async () => {
       await clickReplyControl(exp.locator("[data-reply]").first(), "Help me understand");
-      await expect.soft.poll(async () => replyText(), { timeout: 60_000 }).toContain("too long for one line");
+      await expect.soft.poll(async () => replyText(), { timeout: 60_000 }).toContain("First, what the four names mean");
       expect.soft(await replyText()).not.toBe(beforeReply);
-      await expect.soft(exp.locator(".exp-b").first()).toContainText("too long for one line", { timeout: 15_000 });
+      await expect.soft(exp.locator(".exp-b").first()).toContainText("First, what the four names mean", { timeout: 15_000 });
       await clickReplyControl(exp.locator("[data-reply]").first(), "Undo");
       await expect.soft.poll(async () => replyText(), { timeout: 60_000 }).toBe(beforeReply);
     });
@@ -708,7 +708,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
 
     await test.step("Explain on card-unique text, then Explain inside its reply", async () => {
       const before = await threadIds(s, "l4-nesting");
-      await selectText(page, "#C-central", "optional whitespace");
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="explain"]').click();
       const parentId = await waitForNewThread(s, "l4-nesting", before);
       nestingId = parentId;
@@ -753,7 +753,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
 
     await test.step("Explain, Help me understand twice, examples, undo", async () => {
-      await selectText(page, "#C-central", "matches optional whitespace, then CRLF");
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="explain"]').click();
       const exp = page.locator("#C-central section.ithread[data-thread]").first();
       await expect.soft(exp).toBeVisible({ timeout: 15_000 });
@@ -831,13 +831,13 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         before = await pendings.count();
       }
       await expect.soft(pendings).toHaveCount(0, { timeout: 120_000 });
-      const flow = page.locator("#C-g-alt");
+      const flow = page.locator("#C-g-pattern");
       await flow.scrollIntoViewIfNeeded();
       await expect.soft(flow).toBeVisible({ timeout: 120_000 });
       if (await flow.evaluate((el) => el.classList.contains("collapsed"))) {
         await flow.getByRole("button", { name: "Expand" }).click();
       }
-      const follow = page.locator("#C-g-alt .follow button").first();
+      const follow = page.locator("#C-g-pattern .follow button").first();
       await expect.soft(follow).toBeVisible({ timeout: 15_000 });
       const label = await follow.innerText();
       await follow.click();
@@ -1421,8 +1421,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
 
     await test.step("ask, clear the box, then ask the recorded follow-up", async () => {
-      // Issue #341: the re-recorded central card has no "fast path" text.
-      await selectText(page, "#C-central", "matches optional whitespace");
+      // Issue #432: the re-recorded central card has no "fast path"
+      // text; "spaces and tabs" anchors the thread instead.
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="ask"]').click();
       const composer = page.locator("#C-central .ithread[data-pending-thread]");
       await expect.soft(composer).toBeVisible();
@@ -1479,8 +1480,8 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await test.step("a suggested question asks from its follow-up chip", async () => {
       // A follow-up chip in an auto-written go-deeper card, which stays
       // collapsed until opened (#217). Clicking asks it.
-      // (Issue #341: g-alt is the re-recorded guide's first go-deeper card.)
-      const flow = page.locator("#C-g-alt");
+      // (Issue #432: g-pattern is the re-recorded guide's first go-deeper card.)
+      const flow = page.locator("#C-g-pattern");
       await flow.scrollIntoViewIfNeeded();
       await expect.soft(flow).toHaveClass(/collapsed/, { timeout: 120_000 });
       await flow.getByRole("button", { name: "Expand" }).click();
@@ -2084,13 +2085,12 @@ test.describe("L4 ask writing and recovery (slow replay)", () => {
     // answers after the writing frame, so the writing state is catchable.
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
-    // Issue #341: explain "before anything reads the headers" on the
-    // central card (#405: the build-up card is gone). No explain pattern
-    // matches it, so replay answers with the first explain entry (the
-    // recorded obs-fold explain) — still a real recording while the
-    // writing state is captured.
+    // Issue #432: explain "message rewrite" on the central card.
+    // No explain pattern matches it, so replay answers with the first
+    // explain entry (the recorded obs-fold explain) — still a real
+    // recording while the writing state is captured.
     await expect(page.locator("#C-central")).toBeVisible({ timeout: 60_000 });
-    await selectText(page, "#C-central", "before anything reads the headers");
+    await selectText(page, "#C-central", "message rewrite");
     await page.locator('#selbar [data-act="explain"]').click();
     const card = page.locator("#C-central [data-thread]").first();
     await test.step("the writing card shows the header and indicator only", async () => {
@@ -2252,8 +2252,9 @@ test.describe("L4 ask writing and recovery (slow replay)", () => {
     await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
 
     await test.step("type the next question while the follow-up fills, then kill mid-flight", async () => {
-      // Issue #341: the re-recorded central card has no "fast path" text.
-      await selectText(page, "#C-central", "matches optional whitespace");
+      // Issue #432: the re-recorded central card has no "fast path"
+      // text; "spaces and tabs" anchors the thread instead.
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="ask"]').click();
       const composer = page.locator("#C-central .ithread[data-pending-thread]");
       await expect.soft(composer).toBeVisible({ timeout: 10_000 });
