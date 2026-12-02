@@ -1656,7 +1656,9 @@ test.describe("L3 demo guide reading", () => {
         const anns = (
           (snapRes.json as { annotations?: { id: string; anchor?: { quotedText?: string } }[] }).annotations ?? []
         );
-        const seeded = new Set(["x-seed", "t-seed", "t-sglf", "t-sgperf", "t-diff"]);
+        // Issue #432: the re-recorded critic finds bare-LF plus resync
+        // (no adjacent-folds), so t-sgperf is gone and t-resync stands.
+        const seeded = new Set(["x-seed", "t-seed", "t-sglf", "t-resync", "t-diff"]);
         for (const a of anns) {
           if (!seeded.has(a.id) && (a.anchor?.quotedText ?? "").includes("optional whitespace")) {
             const del = await apiJson(s, "DELETE", `/api/reviews/j266-seed/comments/${a.id}`);

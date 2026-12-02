@@ -3,7 +3,7 @@
  * body, in both directions.
  */
 import { describe, expect, it } from "vitest";
-import { hasLeadingNarration, stripLeadingNarration } from "../src/narration.js";
+import { hasLeadingNarration, splitFusedHeading, stripLeadingNarration } from "../src/narration.js";
 
 describe("hasLeadingNarration", () => {
   it("flags the #434 go-deeper openers", () => {
@@ -54,6 +54,22 @@ describe("stripLeadingNarration", () => {
   it("leaves a clean body untouched", () => {
     const body = "The helper normalizes folds.\n\nSecond paragraph.";
     expect(stripLeadingNarration(body)).toBe(body);
+  });
+});
+
+describe("splitFusedHeading", () => {
+  it("starts a mid-line card heading on its own line, narration first", () => {
+    const body =
+      "Critic pass — probing the fold handling for gaps.Confirmed the pattern.## Evidence {#f1-evidence}\n\nBody.";
+    expect(splitFusedHeading(body)).toBe(
+      "Critic pass — probing the fold handling for gaps.Confirmed the pattern.\n\n## Evidence {#f1-evidence}\n\nBody.",
+    );
+  });
+  it("leaves clean bodies alone", () => {
+    const body = "The helper normalizes folds.\n\n## Next card\n\nBody.";
+    expect(splitFusedHeading(body)).toBe(body);
+    const noFused = "Writing the card — mapping the flow.\n\nBody without headings.";
+    expect(splitFusedHeading(noFused)).toBe(noFused);
   });
 });
 

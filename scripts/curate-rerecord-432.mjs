@@ -24,6 +24,8 @@ if (!captureDir || !reportPath || !questionsPath) {
   console.error("usage: node scripts/curate-rerecord-432.mjs <captureDir> <reportJson> <questionsJson>");
   process.exit(2);
 }
+const old = JSON.parse(fs.readFileSync(path.join(FIX, "manifest.json"), "utf8"));
+const oldByKindKey = new Map(old.recordings.map((e) => [`${e.kind}:${e.key ?? ""}`, e]));
 const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
 JSON.parse(fs.readFileSync(questionsPath, "utf8")); // validated, plan comes from the report
 const plan = report.plan;
@@ -118,10 +120,32 @@ const slowerFile = (key) => {
   if (parts[1] === "terms") return `slower-${parts[0]}-terms${parts[2]}.md`;
   return `slower-${parts[0]}-press${parts[1]}.md`;
 };
-for (const key of plan.slowerExpected) take("slower", key, slowerFile(key));
-if ((byKind.slower ?? []).length !== plan.slowerExpected.length) {
-  fail(`slower: ${(byKind.slower ?? []).length} captures for ${plan.slowerExpected.length} expected presses`);
-}
+// Fixture finding cards follow the critic's own cardIds (f1-*/f2-*),
+// not the live review's fallback ids (f-critic-N): terms presses on
+// live-only finding cards have no fixture card to replay on, so they
+// are skipped (logged) instead of curated.
+const criticText = fs.readFileSync(path.join(captureDir, keyed("critic", null).hit.file), "utf8");
+const criticJson = criticText.match(/```json\s*([\s\S]*?)\s*```\s*$/);
+const fixtureFindingCards = new Set(
+  ((criticJson && JSON.parse(criticJson[1]).findings) ?? []).flatMap((f) => f.cardIds ?? []),
+);
+const keepSlower = (key) => {
+  const [card] = key.split(":");
+  if (!key.includes(":terms:") || !plan.findingIds.includes(card)) return true;
+  if (fixtureFindingCards.has(card)) return true;
+  console.log(`  skip slower:${key} → card ${card} has no fixture id (live-only finding card)`);
+  return false;
+};
+const keptSlowerKeys = [];
+const skippedSlowerKeys = [];
+for (const key of plan.slowerExpected) (keepSlower(key) ? keptSlowerKeys : skippedSlowerKeys).push(key);
+for (const key of keptSlowerKeys) take("slower", key, slowerFile(key));
+// Every slower capture must belong to a kept entry (dupes are repairs)
+// or a logged skip — anything else is an unexpected extra turn.
+const keptSlowerSet = new Set(keptSlowerKeys);
+const skippedSlowerSet = new Set(skippedSlowerKeys);
+const orphanSlower = (byKind.slower ?? []).map((e) => e.key).filter((k) => !keptSlowerSet.has(k) && !skippedSlowerSet.has(k));
+if (orphanSlower.length > 0) fail(`slower: captures with no kept entry: ${JSON.stringify(orphanSlower)}`);
 
 // --- diagram (kind-only, fire order) ---
 ordered("diagram", plan.diagram.map((cardId) => ({ entry: `diagram:${cardId}`, cardId })), (en) => `diagram-${en.cardId}.md`);
@@ -131,19 +155,28 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 ordered("explain", plan.explain.map((e) => ({ entry: `explain:${e.key}`, ...e })), (en) => `explain-${en.key}.md`);
 ordered("ask", plan.explainAsk.map((a) => ({ entry: `ask:${a.key}`, ...a })), (en) => `ask-${en.key}.md`);
 
-// --- hunks last: the 0-capture gap (hunks never fanned out) refuses here,
-// after every other slot has printed its mapping. The scratch-* hunk
-// recordings are kept, never recorded.
+// --- hunks last: keys the run never fanned out (tconn:0, tconn:1, log:0)
+// KEEP their existing manifest entries + files instead of refusing — the
+// demo keeps 5 fresh summaries and 3 carried-over ones. Unknown hunk keys
+// still refuse. The scratch-* hunk recordings are kept, never recorded.
+const keptHunks = new Map(); // key → existing manifest entry
 for (const key of HUNKS) {
   const [short, n] = key.split(":");
+  const hits = (byKind.hunk ?? []).filter((e) => e.key === key);
+  if (hits.length === 0) {
+    const existing = oldByKindKey.get(`hunk:${key}`);
+    if (!existing) fail(`hunk key ${key}: no capture and no existing manifest entry`);
+    if (!fs.existsSync(path.join(REC, existing.file))) fail(`hunk key ${key}: existing ${existing.file} missing from recordings/`);
+    keptHunks.set(key, existing);
+    console.log(`  keep hunk:${key} → ${existing.file} (not recorded this run)`);
+    continue;
+  }
   take("hunk", key, `hunk-${short}-${n}.md`);
 }
-if ((byKind.hunk ?? []).length !== HUNKS.length) {
-  fail(`hunk: ${(byKind.hunk ?? []).length} captures for ${HUNKS.length} demo hunks (extras: ${JSON.stringify((byKind.hunk ?? []).map((e) => e.key))})`);
-}
+const extraHunks = (byKind.hunk ?? []).map((e) => e.key).filter((k) => !HUNKS.includes(k) && !(k ?? "").startsWith("scratch-"));
+if (extraHunks.length > 0) fail(`hunk: captures for unknown keys: ${JSON.stringify(extraHunks)}`);
 
 // --- manifest: keep what the run did not record, replace every demo slot ---
-const old = JSON.parse(fs.readFileSync(path.join(FIX, "manifest.json"), "utf8"));
 const keepEntry = (e) =>
   (e.kind === "reader" && e.key !== undefined) || // scratch-app + shape-repair readers (#417, #430)
   (e.kind === "hunk" && (e.key ?? "").startsWith("scratch-")) || // scratch hunk summaries (#417)
@@ -159,6 +192,10 @@ push({ kind: "reader", file: "reader.md" });
 push({ kind: "critic", file: "critic.md" });
 for (const slug of plan.slugs) push({ kind: "concept-page", key: slug.toLowerCase(), file: `concept-${slugFile(slug)}.md` });
 for (const key of HUNKS) {
+  if (keptHunks.has(key)) {
+    push(keptHunks.get(key));
+    continue;
+  }
   const [short, n] = key.split(":");
   push({ kind: "hunk", key, file: `hunk-${short}-${n}.md` });
 }
@@ -169,7 +206,7 @@ for (const cardId of plan.pendingIds) {
 for (const cardId of plan.examples) push({ kind: "examples", key: cardId, file: `examples-${cardId}.md` });
 for (const cardId of plan.diagram) push({ kind: "diagram", key: cardId, file: `diagram-${cardId}.md` });
 for (const p of plan.persona) push({ kind: "persona", key: `${p.card}:${p.personaId}`, file: `persona-${p.card}-${p.personaId}.md` });
-for (const key of plan.slowerExpected) push({ kind: "slower", key, file: slowerFile(key) });
+for (const key of keptSlowerKeys) push({ kind: "slower", key, file: slowerFile(key) });
 for (const e of plan.explain) {
   if (["reused", "deduplicated"].includes(firedStatus(`explain:${e.key}`))) continue;
   push({ kind: "explain", key: e.key, pattern: esc(e.quote.slice(0, 48)), file: `explain-${e.key}.md` });

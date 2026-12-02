@@ -1,7 +1,11 @@
-The central claim holds, but I checked it against the code line by line. urllib3 now unfolds every split header back into one line, in both copies of the headers. [[diff:conn:91-110]]
+The card accurately describes the normal CRLF obs-fold path: changed values are collected into `header_items`, the `HTTPMessage` is rebuilt from that list only when a value differs, and `HTTPHeaderDict` is then built from the same list. [[diff:src-urllib3-connection.py:91-110]] [[diff:src-urllib3-connection.py:647-651]]
 
-The rewrite deletes headers by name, so it scans the message each time — worth a second look at scale, though folded responses are rare enough that the cost stays theoretical. [[diff:conn:102]]
+The claim “values without a line break” take the early return is too broad. The fast path checks only for `"\r\n"`, so values containing a bare LF or lone CR return unchanged; the pattern also only matches CRLF followed by whitespace. The supplied tests exercise CRLF folds and tab-only ordinary values, not those other break forms. [[diff:src-urllib3-connection.py:80-88]] [[diff:test-test_connection.py:214-224]]
+
+Likewise, “neither copy keeps a raw line break” holds for the CRLF obs-fold cases covered by the implementation and socket test, rather than for every possible raw line-break value. The socket test confirms that both holders expose the unfolded cookie values after a CRLF fold, and checks that the tested response’s `HTTPHeaderDict` values contain neither CR nor LF. [[diff:test-with_dummyserver-test_socketlevel.py:124-146]]
+
+The worked cookie example is supported: the fixture sends the continuation line with four leading spaces, and the assertions require the resulting single-space value in both `HTTPHeaderDict` and `HTTPMessage`. [[diff:test-with_dummyserver-test_socketlevel.py:99-127]] [[diff:test-with_dummyserver-test_socketlevel.py:139-146]]
 
 ```json
-{}
+{"secondOpinion":{"verdict":"partly","reasoning":"The card correctly explains the CRLF obs-fold path and synchronisation, but it overstates the fast path and no-raw-line-break guarantee because the implementation only recognises CRLF.","missed":"Bare LF and lone CR values bypass both the fast-path check and the substitution pattern."},"contribute":{"facts":[{"statement":"The unfolding helper returns unchanged unless a value contains CRLF, and its regular expression matches CRLF only.","citations":["diff:src-urllib3-connection.py:80-88"]}]}} 
 ```
