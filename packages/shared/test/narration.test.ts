@@ -56,3 +56,16 @@ describe("stripLeadingNarration", () => {
     expect(stripLeadingNarration(body)).toBe(body);
   });
 });
+
+describe("status-line openers (#441)", () => {
+  it("flags the openers seen in the spark re-record", () => {
+    expect(hasLeadingNarration("Ready to output the finished card — first re-fetching the cited hunks.\n\nBody.")).toBe(true);
+    expect(hasLeadingNarration("Critic pass — probing the fold handling for gaps.\n\nBody.")).toBe(true);
+    expect(hasLeadingNarration("Now checking the callers — one moment…\n\nBody.")).toBe(true);
+  });
+  it("leaves real sentences alone", () => {
+    expect(hasLeadingNarration("Ready-made helpers already exist for this, so the change adds none.")).toBe(false);
+    expect(hasLeadingNarration("Now the parser keeps the value — so both views carry the break.")).toBe(false);
+    expect(hasLeadingNarration("Ready to merge once the tests pass; nothing else blocks it.")).toBe(false);
+  });
+});

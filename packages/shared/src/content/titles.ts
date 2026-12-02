@@ -172,6 +172,9 @@ export function cleanCardTitle(title: string | null | undefined): string | null 
     const t = toks[i];
     out = out.slice(0, t.start) + (t.label ?? "") + out.slice(t.end);
   }
+  // Issue #441: markdown heading anchors ("Evidence {#f1-evidence}")
+  // are syntax, not title text.
+  out = out.replace(/\s*\{#[\w.:-]+\}/g, "");
   const collapsed = out.replace(/\s+/g, " ").trim();
   return collapsed === "" ? null : collapsed;
 }
