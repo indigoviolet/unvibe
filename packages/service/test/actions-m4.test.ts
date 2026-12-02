@@ -241,8 +241,11 @@ describe("M4 actions on the demo review (replay)", () => {
       expect(card.error).toBeNull();
       expect(card.sessionId).toBeTruthy();
       const sessionId = card.sessionId!;
+      // Issue #432: the re-recorded answer opens with narration, so the
+      // pipeline's narration repair (#434) fires a second prompt on the
+      // same session before the answer lands.
       const promptsOnSession = agents.prompts.filter((p) => p.sessionId === sessionId).length;
-      expect(promptsOnSession).toBe(1);
+      expect(promptsOnSession).toBe(2);
       const sessionsBefore = agents.sessions.size;
 
       // Follow-up reply goes on the SAME conversation session, with the
@@ -255,10 +258,16 @@ describe("M4 actions on the demo review (replay)", () => {
       expect((after.replies ?? []).length).toBe(2);
       expect(after.replies![1].blocks.length).toBeGreaterThan(0);
       expect(agents.sessions.size).toBe(sessionsBefore);
-      expect(agents.prompts.filter((p) => p.sessionId === sessionId).length).toBe(promptsOnSession + 1);
-      const lastPrompt = agents.prompts.filter((p) => p.sessionId === sessionId).at(-1)!;
-      expect(lastPrompt.text).toContain("# Ask follow-up");
-      expect(lastPrompt.text).not.toContain("## Selected text");
+      // The follow-up's recording opens with narration too, so its
+      // repair adds the second prompt on the same session.
+      expect(agents.prompts.filter((p) => p.sessionId === sessionId).length).toBe(promptsOnSession + 2);
+      const sessionPrompts = agents.prompts.filter((p) => p.sessionId === sessionId);
+      // The follow-up itself is the short prompt (no resend of the
+      // anchor, card and history); the narration repair follows it.
+      const followUp = sessionPrompts.at(-2)!;
+      expect(followUp.text).toContain("# Ask follow-up");
+      expect(followUp.text).not.toContain("## Selected text");
+      expect(sessionPrompts.at(-1)!.text).toContain("opened with narration");
     } finally {
       await app.close();
     }
@@ -338,7 +347,7 @@ describe("M4 actions on the demo review (replay)", () => {
       await waitForJob(ctx, second.json.jobId as string);
       expect(agents.prompts.length).toBeGreaterThan(promptsAfterFirst);
       // The second prompt carries the first rewrite.
-      expect(agents.prompts[agents.prompts.length - 1].text).toContain("swaps each match it finds for a single space");
+      expect(agents.prompts[agents.prompts.length - 1].text).toContain("Slowing the central card");
       const afterSecond = centralText();
       expect(afterSecond).not.toBe(afterFirst);
       const central = ctx.reviews.getSnapshot(id)!.pages.find((p) => p.id === "root")!.cards.find((c) => c.id === centralId)!;
@@ -550,12 +559,12 @@ describe("M4 actions on the demo review (replay)", () => {
       expect(newCard.scope).toEqual({ scope: "global" });
 
       // Slower rewrite via agent → `slower-rewrite`, card scope.
-      const slower = await postAction(app, id, { kind: "slower", cardId: "g-regex" });
+      const slower = await postAction(app, id, { kind: "slower", cardId: "g-pattern" });
       expect(slower.status).toBe(200);
       if (slower.json.jobId) await waitForJob(ctx, slower.json.jobId as string);
       await waitFor(() => myEntries().some((e) => e.kind === "slower-rewrite"));
       const rewrite = myEntries().find((e) => e.kind === "slower-rewrite")!;
-      expect(rewrite.scope).toEqual({ scope: "card", cardId: "g-regex" });
+      expect(rewrite.scope).toEqual({ scope: "card", cardId: "g-pattern" });
 
       // Examples → `example`, card scope.
       const examples = await postAction(app, id, { kind: "examples", cardId: "central" });
@@ -1101,14 +1110,14 @@ describe("M4 actions under UNVIBE_AGENT=none", () => {
 
       // Card rewrites needing generation fail fast with the message in
       // the response; the card is unchanged.
-      const gRegexBefore = ctx.reviews.getSnapshot(id)!.pages.find((p) => p.id === "root")!.cards.find((c) => c.id === "g-regex")!.revision;
-      const slower = await postAction(app, id, { kind: "slower", cardId: "g-regex" });
+      const gPatternBefore = ctx.reviews.getSnapshot(id)!.pages.find((p) => p.id === "root")!.cards.find((c) => c.id === "g-pattern")!.revision;
+      const slower = await postAction(app, id, { kind: "slower", cardId: "g-pattern" });
       expect(slower.status).toBe(500);
       expect(String(slower.json.error)).toContain("no agent configured");
       expect(slower.json.code).toBe("no-agent");
       expect(
-        ctx.reviews.getSnapshot(id)!.pages.find((p) => p.id === "root")!.cards.find((c) => c.id === "g-regex")!.revision,
-      ).toBe(gRegexBefore);
+        ctx.reviews.getSnapshot(id)!.pages.find((p) => p.id === "root")!.cards.find((c) => c.id === "g-pattern")!.revision,
+      ).toBe(gPatternBefore);
 
       const examples = await postAction(app, id, { kind: "examples", cardId: "central" });
       expect(examples.status).toBe(500);
