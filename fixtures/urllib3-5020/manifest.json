@@ -7,6 +7,14 @@
   "recordings": [
     {
       "kind": "reader",
+      "file": "reader.md"
+    },
+    {
+      "kind": "critic",
+      "file": "critic.md"
+    },
+    {
+      "kind": "reader",
       "key": "scratch-app",
       "pattern": "src-app\\.py|def alpha",
       "file": "reader-scratch-app.md"
@@ -50,14 +58,6 @@
       "key": "scratch-beta",
       "pattern": "h:src-app\\.py:d05efa00b6269df8",
       "file": "hunk-scratch-beta.md"
-    },
-    {
-      "kind": "reader",
-      "file": "reader.md"
-    },
-    {
-      "kind": "critic",
-      "file": "critic.md"
     },
     {
       "kind": "concept-page",
