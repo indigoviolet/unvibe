@@ -159,8 +159,8 @@ describe("critic repair-then-degrade (#440)", () => {
       expect(root.cards.map((c) => c.id)).toEqual(expect.arrayContaining(["problem", "central"]));
       // The review is not failed: the critic stage is done (not error),
       // and no job errored.
-      expect(ctx.reviews.getSnapshot(id)!.pipeline.stages.critic).toBe("done");
-      expect(ctx.reviews.getSnapshot(id)!.pipeline.errors?.critic).toBeUndefined();
+      expect(ctx.reviews.getSnapshot(id)!.pipeline!.stages.critic).toBe("done");
+      expect(ctx.reviews.getSnapshot(id)!.pipeline!.errors?.critic).toBeUndefined();
       expect(ctx.jobs.listByReview(id).filter((j) => j.state === "error")).toHaveLength(0);
     } finally {
       await app.close();
