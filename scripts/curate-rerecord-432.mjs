@@ -186,10 +186,16 @@ for (const e of kept) {
   if (!fs.existsSync(path.join(REC, e.file))) fail(`kept entry ${e.kind}:${e.key ?? ""} missing recordings/${e.file}`);
 }
 
-const manifest = { recordings: [...kept] };
+// The kind-only fallback (`entries.find(e => e.kind === kind)` in
+// replay-match.ts) resolves to the FIRST entry of that kind, so the
+// keyless demo reader/critic must stay first: a kept keyed reader
+// (scratch-app, #417) ahead of them would hijack every demo reader
+// prompt via the kind-only marker. Journey-only entries follow.
+const manifest = { recordings: [] };
 const push = (entry) => manifest.recordings.push(entry);
 push({ kind: "reader", file: "reader.md" });
 push({ kind: "critic", file: "critic.md" });
+for (const e of kept) push(e);
 for (const slug of plan.slugs) push({ kind: "concept-page", key: slug.toLowerCase(), file: `concept-${slugFile(slug)}.md` });
 for (const key of HUNKS) {
   if (keptHunks.has(key)) {
