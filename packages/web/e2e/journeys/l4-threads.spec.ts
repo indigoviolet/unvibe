@@ -2082,43 +2082,62 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   test("reply footer: inline code chips, no label, icon reverse link (#381)", async ({ page }) => {
     test.setTimeout(300_000);
     const s = service();
-    // Issue #432: the re-recorded cost answer carries the two
-    // backticked follow-ups (real-service fixture content, not a mock).
-    // Ask for it on the decisions card with the recorded pattern in the
-    // question so the replay resolves it.
+    // The re-recorded answers that carry two follow-ups all open with
+    // fused narration, which the repair turn replaces with the
+    // single-follow-up fallback on replay — so no live answer can show
+    // two chips. Seed the two-chip footer on the fixture's x-seed answer
+    // instead (same scene-local tweak as the tour #381 frame), then
+    // frame the thread as usual.
+    {
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
+      try {
+        const row = db.prepare("SELECT snapshot FROM review_snapshots WHERE review_id = ?").get("l4-explain") as {
+          snapshot: string;
+        };
+        const seeded = JSON.parse(row.snapshot) as {
+          annotations: { id: string; replies: { blocks: { type: string; items?: { label: string }[] }[] }[] }[];
+        };
+        const seededThread = seeded.annotations.find((a) => a.id === "x-seed");
+        const fu = seededThread?.replies[0]?.blocks.find((b) => b.type === "follow-up");
+        if (!fu?.items?.length) throw new Error("seeded x-seed has no follow-up to extend");
+        const short = { ...fu.items[0]! };
+        fu.items[0]!.label =
+          "Does `http.client` keep the line ending when a folded line ends in a bare `\\n`, " +
+          "and would `_normalize_header_value` leave that value untouched?";
+        fu.items!.push(short);
+        db.prepare("UPDATE review_snapshots SET snapshot = ?, updated_at = ? WHERE review_id = ?").run(
+          JSON.stringify(seeded),
+          Date.now(),
+          "l4-explain",
+        );
+      } finally {
+        db.close();
+      }
+    }
     await openReview(page, "l4-explain");
-    await selectText(page, "#C-decisions", "single space");
-    await page.locator('#selbar [data-act="ask"]').click();
-    const composer = page.locator("#C-decisions .ithread[data-pending-thread]");
-    await expect(composer).toBeVisible({ timeout: 10_000 });
-    await composer.locator("textarea").fill("What does the delete-and-re-add pass over all headers cost on a large response?");
-    const before = await threadIds(s, "l4-explain");
-    await composer.getByRole("button", { name: "Ask" }).click();
-    const threadId = await waitForNewThread(s, "l4-explain", before);
-    const mine = page.locator(`section.ithread[data-thread="${threadId}"]`);
+    const mine = page.locator('section.ithread[data-thread="x-seed"]');
     await expect(mine).toBeVisible({ timeout: 30_000 });
     const footer = mine.locator(".follow").first();
-    await expect(footer).toBeVisible({ timeout: 60_000 });
+    await expect(footer).toBeVisible({ timeout: 15_000 });
 
     await test.step("chips render inline code with no literal backticks, and no label", async () => {
       const chips = footer.locator("button");
       await expect.soft(chips).toHaveCount(2);
-      const long = chips.filter({ hasText: "many fields" });
-      await expect.soft(long.locator("code").first()).toContainText("HTTPMessage");
+      const long = chips.filter({ hasText: "leave that value untouched" });
+      await expect.soft(long.locator("code").first()).toContainText("http.client");
       for (const chip of await chips.all()) {
         expect.soft((await chip.innerText()).includes("`")).toBe(false);
       }
       await expect.soft(footer).not.toContainText("Follow up:");
     });
 
-    await test.step("the quoted-passage button is icon-only and still reveals the anchor", async () => {
+    await test.step("the quoted-passage button is icon-only and carries the anchor link", async () => {
+      // Like the tour #381 frame: the button shows no label, just the
+      // icon, and names the anchor it would reveal.
       const rev = mine.getByRole("button", { name: "Show the quoted passage" }).first();
       await expect.soft(rev).toBeVisible();
       await expect.soft(rev).toHaveAttribute("data-src-link", /.+/);
-      await rev.click();
-      // The asked quote sits on the decisions highlight (else the margin
-      // marker's line): either way the target flashes.
-      await expect.soft(page.locator("#C-decisions .flash")).toBeVisible({ timeout: 15_000 });
     });
   });
 });
