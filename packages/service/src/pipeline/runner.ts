@@ -1011,6 +1011,20 @@ export class Pipeline {
                 throw new DegradedTurnError("agent reply was empty");
               }
             }
+            // Issue #441: no repair turn ran (the reply declared itself
+            // degraded, so the repair is skipped) but the body still opens
+            // with narration — strip it locally; never an extra call.
+            if (!repaired && !trailingRepaired && narrated) {
+              const kept = await this.stripKeptNarration(first.body, (t) =>
+                this.parseAndValidateWithCode(o.reviewId, t, o.echoCandidates),
+              );
+              if (kept) {
+                finalCards = kept.parsed.cards;
+                finalData = kept.parsed.data;
+                finalValidation = kept.parsed.validation;
+                finalText = kept.text;
+              }
+            }
             if (degradedReason !== undefined) {
               ctx.setDegradedReason(degradedReason);
             }
