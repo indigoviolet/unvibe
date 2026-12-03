@@ -54,7 +54,7 @@ const DASH_WORK = /[—–]\s*(?:(?:now|first|then|next)\s+[a-z-]+ing\b|(?:pulli
  * capital, quote, backtick or bracket.
  */
 export function splitSentences(paragraph: string): string[] {
-  return paragraph.split(/(?<=[.!?…])\s*(?=[A-Z"“`(\[])/).filter((x) => x.trim() !== "");
+  return paragraph.split(/(?<=[.!?…])\s*(?=[A-Z"“`([])/).filter((x) => x.trim() !== "");
 }
 
 /** True for one sentence that is process narration, not content (#434, #441). */
