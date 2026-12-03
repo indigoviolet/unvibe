@@ -346,6 +346,42 @@ let svc: RunningService | null = null;
 test.beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-polish-tour-data-"));
+  // Issue #432: the re-recorded guide has no list blocks, so the
+  // cited-list frame seeds its own card here (same pattern as l3's
+  // j314 seed): a tight list whose items carry real diff citations.
+  createSeededDemoReview(dataDir, "polish-lists");
+  const { parseBlocks } = await import("@unvibe/shared");
+  const { DatabaseSync } = await import("node:sqlite");
+  const { stampDataFormat } = await import("../journeys/journey-helpers.js");
+  const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
+  try {
+    const row = db.prepare("SELECT snapshot FROM review_snapshots WHERE review_id = ?").get("polish-lists") as {
+      snapshot: string;
+    };
+    const snapshot = JSON.parse(row.snapshot) as {
+      pages: { id: string; cards: unknown[] }[];
+    };
+    const root = snapshot.pages.find((p) => p.id === "root");
+    if (!root) throw new Error("seeded snapshot has no root page");
+    root.cards.push({
+      id: "cited-lists",
+      pageId: "root",
+      title: "Cited list",
+      blocks: parseBlocks(
+        "- keeps message and headers in sync [[diff:src-urllib3-connection.py:91-110]]\n- turns each fold into one space [[diff:src-urllib3-connection.py:80-88]]\n",
+      ),
+      revision: 1,
+      undoStack: [],
+      collapsed: false,
+    });
+    db.prepare("UPDATE review_snapshots SET snapshot = ? WHERE review_id = ?").run(
+      JSON.stringify(snapshot),
+      "polish-lists",
+    );
+    stampDataFormat(db);
+  } finally {
+    db.close();
+  }
   svc = await startService(dataDir, { agent: "replay" });
 });
 
@@ -499,14 +535,15 @@ for (const combo of [{ name: "1440-light", width: 1440, dark: false }] as const)
     await shot(page, "polish-marks-rest", suffix);
 
     // Glossary preview open (label + compact chip, #302/#304). Hover a
-    // term outside the thread mark: on the #341 recording the quote starts
-    // at the paragraph's first term, and a mark's own preview wins there.
+    // term outside any thread mark: the picked paragraph's own terms may
+    // all sit inside its mark on the re-recorded guide, so search page
+    // wide (a mark's own preview wins inside one).
     await page.evaluate(() => {
-      const terms = [...document.querySelectorAll('p.sel[data-polish-para="1"] a.gx[data-glossary]')];
+      const terms = [...document.querySelectorAll('#page a.gx[data-glossary]')];
       const free = terms.find((a) => !a.closest("mark.anc") && !a.querySelector("mark.anc")) ?? terms[0];
       free?.setAttribute("data-polish-gx", "1");
     });
-    const gx = page.locator('p.sel[data-polish-para="1"] a.gx[data-polish-gx="1"]');
+    const gx = page.locator('#page a.gx[data-polish-gx="1"]');
     await gx.hover();
     await expect(page.locator("#pop .pv-label", { hasText: "Glossary" })).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("#pop button.lk[data-src]")).toHaveCount(1);
@@ -571,8 +608,10 @@ for (const combo of [{ name: "1440-light", width: 1440, dark: false }] as const)
     await shot(page, "polish-comment-thread", suffix);
 
     // A card with a cited list: chips inside items, no row below (#305).
-    // The guide stays mounted beside the diff pane; scroll the list chip
-    // into view there.
+    // The re-recorded guide has no list blocks, so this frame uses the
+    // seeded cited-list review (same card as l3's j314 seed).
+    await page.goto(`${svc.origin}/review/polish-lists?token=${svc.token}`);
+    await expect(page.locator("#C-cited-lists")).toBeVisible({ timeout: 30_000 });
     const chip = page.locator('#page .blk ul.lst li button.lk, #page .blk ol.lst li button.lk').first();
     await expect(chip).toBeVisible({ timeout: 30_000 });
     await chip.scrollIntoViewIfNeeded();
