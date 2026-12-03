@@ -70,7 +70,10 @@ for (const combo of [{ name: "1440-light", width: 1440, dark: false }] as const)
     // default), then tour the first mention on it.
     const flow = page.locator("#C-g-sync");
     await flow.scrollIntoViewIfNeeded();
-    await flow.getByRole("button", { name: "Generate" }).click();
+    // An earlier scene in this file may already have generated the card.
+    if ((await flow.getByRole("button", { name: "Generate" }).count()) > 0) {
+      await flow.getByRole("button", { name: "Generate" }).click();
+    }
     await expect
       .poll(async () => {
         const snap = ((await apiJson(svc!, "GET", `/api/reviews/${reviewId}`)).json as {
@@ -179,7 +182,9 @@ test("Explain terms picking with two terms in the tray (1440-light)", async ({ p
   // card names no glossary terms. Generate it first (pending by default).
   const flow = page.locator("#C-g-sync");
   await flow.scrollIntoViewIfNeeded();
-  await flow.getByRole("button", { name: "Generate" }).click();
+  if ((await flow.getByRole("button", { name: "Generate" }).count()) > 0) {
+    await flow.getByRole("button", { name: "Generate" }).click();
+  }
   await expect
     .poll(async () => {
       const snap = ((await apiJson(svc!, "GET", `/api/reviews/${reviewId}`)).json as {
