@@ -684,6 +684,38 @@ test.describe("L5 ask-thread outbox, markers and polish (replay)", () => {
   test.beforeAll(async () => {
     dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l5demo-data-"));
     createSeededDemoReview(dataDir, "l5-markers");
+    // Issue #432: the re-recorded guide has no list blocks, so the
+    // cited-list polish step seeds its own card here (same pattern as
+    // l3's j314 seed).
+    const { DatabaseSync } = await import("node:sqlite");
+    const { parseBlocks } = await import("@unvibe/shared");
+    const { stampDataFormat } = await import("./journey-helpers.js");
+    const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
+    try {
+      const row = db.prepare("SELECT snapshot FROM review_snapshots WHERE review_id = ?").get("l5-markers") as {
+        snapshot: string;
+      };
+      const snapshot = JSON.parse(row.snapshot) as {
+        pages: { id: string; cards: unknown[] }[];
+      };
+      const root = snapshot.pages.find((p) => p.id === "root");
+      if (!root) throw new Error("seeded snapshot has no root page");
+      root.cards.push({
+        id: "cited-lists",
+        pageId: "root",
+        title: "Cited list",
+        blocks: parseBlocks(
+          "- keeps message and headers in sync [[diff:src-urllib3-connection.py:91-110]]\n- turns each fold into one space [[diff:src-urllib3-connection.py:80-88]]\n",
+        ),
+        revision: 1,
+        undoStack: [],
+        collapsed: false,
+      });
+      db.prepare("UPDATE review_snapshots SET snapshot = ? WHERE review_id = ?").run(JSON.stringify(snapshot), "l5-markers");
+      stampDataFormat(db);
+    } finally {
+      db.close();
+    }
     svc = await startService(dataDir, { agent: "replay", label: "l5demo" });
   });
   test.afterAll(async () => {
@@ -1143,9 +1175,11 @@ test.describe("L5 ask-thread outbox, markers and polish (replay)", () => {
       const comment = page.locator('#right section.ithread[data-thread]', { hasText: "Tour comment probe." }).first();
       await expect.soft(comment).toBeVisible({ timeout: 30_000 });
       // A card with a cited list: chips inside items, no row below (#305).
-      // The guide stays mounted beside the diff pane; scroll the list chip
-      // into view there.
-      const chip = page.locator('#page .blk ul.lst li button.lk, #page .blk ol.lst li button.lk').first();
+      // The re-recorded guide has no list blocks, so frame the seeded
+      // cited-list card (same seed as l3's j314) instead of the live guide.
+      await page.goto(`${s.origin}/review/l5-markers?token=${s.token}`);
+      await expect(page.locator("#C-cited-lists")).toBeVisible({ timeout: 30_000 });
+      const chip = page.locator('#C-cited-lists .blk ul.lst li button.lk, #C-cited-lists .blk ol.lst li button.lk').first();
       await expect.soft(chip).toBeVisible({ timeout: 30_000 });
     });
   });
