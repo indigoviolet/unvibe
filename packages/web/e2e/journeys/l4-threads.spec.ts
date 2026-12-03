@@ -1894,19 +1894,21 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await expect.soft(pill).toHaveText(countBefore, { timeout: 10_000 });
     });
 
-    await test.step("a list block gets the same unclipped margin pill, no bubble (#374)", async () => {
+    await test.step("a decisions paragraph gets the same unclipped margin pill, no bubble (#374)", async () => {
       const snapRes = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
       const snap = snapRes.json as {
         pages?: { id: string; cards: { id: string; blocks: { id: string }[] }[] }[];
       };
-      // Issue #405 drops the buildup card; the decisions card's first
-      // list block takes its place as the list-margin carrier.
+      // Issue #432: the re-recorded decisions card is paragraphs and
+      // headings (no list blocks), so the margin carrier is its b2
+      // paragraph. List-margin rendering is covered by l3's list-mark
+      // steps on the seeded loose list and the description list.
       const decisions = snap.pages?.find((p) => p.id === "root")?.cards.find((c) => c.id === "decisions");
       const listBlock = decisions?.blocks.find((b) => b.id === "b2");
-      if (!decisions || !listBlock) throw new Error("no decisions list block");
+      if (!decisions || !listBlock) throw new Error("no decisions b2 block");
       const made = await apiJson(s, "POST", `/api/reviews/${reviewId}/comments`, {
         anchor: { where: "block", blockId: `${decisions.id}#${listBlock.id}` },
-        quote: "Rewrite by delete and re-add.",
+        quote: "Replacing each fold with a single space",
         text: "List note",
       });
       expect(made.status).toBe(201);
