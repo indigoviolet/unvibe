@@ -1886,9 +1886,9 @@ test.describe("L3 demo guide reading", () => {
       // and its highlight must then stay put.
       const mk2 = await apiJson(s, "POST", `/api/reviews/j206-seed/actions`, {
         kind: "explain",
-        // Issue #341: "helper" is gone with the re-record; anchor on a
-        // word the re-recorded central#b1 still carries.
-        quote: "unfolds",
+        // Issue #432: "helper" is gone with the re-record; anchor on a
+        // word the re-recorded central#b1 still carries ("folded").
+        quote: "folded",
         anchor: { where: "block", blockId: "central#b1" },
       });
       const placedId = (mk2.json as { annotationId: string }).annotationId;
@@ -2279,18 +2279,19 @@ test.describe("L3 demo guide reading", () => {
       // Escape clears too.
       await openUnderstandMenu("problem");
       await page.locator('[data-understand-menu-list="problem"]').getByRole("menuitem", { name: "Explain terms…" }).click();
-      await selectText(page, "#C-problem", "obs-fold", 0, undefined, { waitForBar: false });
+      // Issue #432: pick the glossary term the re-recorded problem
+      // card still names (in a code span inside its glossary link).
+      await selectText(page, "#C-problem", "HTTPMessage", 0, undefined, { waitForBar: false });
       await expect(page.getByTestId("explain-term")).toHaveCount(1);
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("explain-tray")).toBeHidden();
       await expect(page.locator("mark[data-explain-term]")).toHaveCount(0);
 
       // Selecting text in another card still shows the normal toolbar
-      // (plain prose — the first "obs-fold" sits inside a glossary
-      // link, which keeps the popover instead of the toolbar).
+      // ("cleaned" is plain prose, not a glossary term).
       await openUnderstandMenu("problem");
       await page.locator('[data-understand-menu-list="problem"]').getByRole("menuitem", { name: "Explain terms…" }).click();
-      await selectText(page, "#C-central", "unfolds");
+      await selectText(page, "#C-central", "cleaned");
       await expect(page.locator("#selbar")).toBeVisible({ timeout: 15_000 });
       await expect(page.getByTestId("explain-term")).toHaveCount(0);
       await page.keyboard.press("Escape");

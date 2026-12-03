@@ -360,7 +360,17 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await test.step("in-thread Explain appends a reply in the same thread, with a source link", async () => {
       const threadId = explainId;
       const exp = page.locator(`#C-central section.ithread[data-thread="${threadId}"]`).first();
-      const word = await exp.locator(".exp-b").first().evaluate((el) => (el.textContent ?? "").match(/[A-Za-z]{4,}/)?.[0] ?? "");
+      // First plain word outside links and code: the answer opens with
+      // a code span whose text would swallow the toolbar.
+      const word = await exp.locator(".exp-b").first().evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if ((node as Text).parentElement?.closest?.("button, a, code")) continue;
+          const m = (node as Text).data.match(/[A-Za-z]{4,}/);
+          if (m) return m[0];
+        }
+        return "";
+      });
       expect(word).not.toBe("");
       await selectText(page, `#C-central section.ithread[data-thread="${threadId}"] .exp-b`, word);
       await page.locator('#selbar [data-act="explain"]').click();
@@ -448,7 +458,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await expect(page.locator("#C-problem")).toBeVisible({ timeout: 30_000 });
 
     const para = page.locator("#C-central .blk p.prose").first();
-    const neighbour = page.locator("#C-problem .blk p.prose").first();
+    // Issue #432: the problem card opens with an inset aside, so measure
+    // its first plain paragraph (b3), not the aside text.
+    const neighbour = page.locator('#C-problem p.prose[data-top="b3"]').first();
     await expect(para).toBeVisible({ timeout: 15_000 });
     await expect(neighbour).toBeVisible({ timeout: 15_000 });
     const before = await para.boundingBox();
@@ -715,7 +727,17 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       const parent = page.locator(`#C-central section.ithread[data-thread="${parentId}"]`).first();
       await expect.soft(parent).toBeVisible({ timeout: 15_000 });
       await expect.soft(parent.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
-      const word = await parent.locator(".exp-b").first().evaluate((el) => (el.textContent ?? "").match(/[A-Za-z]{4,}/)?.[0] ?? "");
+      // First plain word outside links and code (the answer opens with
+      // a code span whose text would swallow the toolbar).
+      const word = await parent.locator(".exp-b").first().evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if ((node as Text).parentElement?.closest?.("button, a, code")) continue;
+          const m = (node as Text).data.match(/[A-Za-z]{4,}/);
+          if (m) return m[0];
+        }
+        return "";
+      });
       expect(word).not.toBe("");
       await selectText(page, `#C-central section.ithread[data-thread="${parentId}"] .exp-b`, word);
       // …and Explain appends a reply in the same thread (flat, never nested).
@@ -773,11 +795,28 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       // .first(): the card's own controls precede the nested thread's.
       const centralCard = page.locator("#C-central");
       await centralCard.getByRole("button", { name: "Use examples" }).first().click();
-      const guideAside = centralCard.locator(".gen-aside").first();
+      // The reader's own Example aside (central#b3) shares the .gen-aside
+      // class, so scope to the generated ids (b-ex-*): the re-recorded
+      // examples insert one new aside (the cleaned-list example duplicates
+      // the reader's and is skipped).
+      const guideAside = centralCard.locator('.gen-aside[id^="B-b-ex-"]').first();
       await expect.soft(guideAside).toBeVisible({ timeout: 60_000 });
-      await expect.soft(guideAside).toContainText(/mixed SP\/HTAB|one fold/i, { timeout: 10_000 });
-      await centralCard.getByRole("button", { name: "Undo" }).first().click();
-      await expect.soft(centralCard.locator(".gen-aside")).toHaveCount(0, { timeout: 10_000 });
+      // Issue #432: the re-recorded examples contrast the cleaned list
+      // with the early-return passthrough.
+      await expect.soft(guideAside).toContainText(/pass through untouched|both holders/i, { timeout: 10_000 });
+      // Let the examples job settle before undoing.
+      await expect.soft.poll(
+        async () => {
+          const snap = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
+          const jobs = (snap.json as { jobs?: { state?: string }[] }).jobs ?? [];
+          return jobs.filter((j) => ["queued", "running", "backing-off"].includes(j.state ?? "")).length;
+        },
+        { timeout: 120_000 },
+      ).toBe(0);
+      const undoCard = (): Locator =>
+        centralCard.locator("> .chead .ctl").getByRole("button", { name: "Undo" });
+      await undoCard().click();
+      await expect.soft(centralCard.locator('.gen-aside[id^="B-b-ex-"]')).toHaveCount(0, { timeout: 30_000 });
       // Undo reverts the second press: the first rewrite returns.
       await clickReplyControl(exp.locator("[data-reply]").first(), "Undo");
       await expect.soft.poll(async () => expBody.innerText(), { timeout: 30_000 }).toBe(slowedOnce);
