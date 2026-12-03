@@ -1820,6 +1820,15 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
 
     await test.step("a collapsed card shows one pill with the card total (#374)", async () => {
+      // Issue #432: the re-recorded pipeline suggests only on diff
+      // lines, so the card carries just our thread; add a second note
+      // so the collapse aggregates more than one.
+      const extra = await apiJson(s, "POST", `/api/reviews/${reviewId}/comments`, {
+        anchor: { where: "block", blockId: "problem#b3" },
+        quote: "split one header value across lines",
+        text: "Second note for the pill total.",
+      });
+      expect(extra.status).toBe(201);
       const expandedTotal = await page.evaluate(() => {
         const pills = document.querySelectorAll("#C-problem [data-thr-margin]");
         return [...pills].reduce(
@@ -1851,7 +1860,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         // Plain-text quote that spans no inline markup: one text node,
         // so the pass owes exactly one mark (multi-node quotes wrap one
         // mark per node by design).
-        quote: "servers may still send obsolete",
+        quote: "copies that mapping into its own headers view",
         text: "Idempotence note",
       });
       expect(made.status).toBe(201);
