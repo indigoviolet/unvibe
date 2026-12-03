@@ -802,7 +802,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
 
     await test.step("Ask with citations; the citation reveals the diff", async () => {
-      await selectText(page, "#C-problem", "re-emit raw CRLF");
+      await selectText(page, "#C-problem", "re-emit the raw line break");
       await page.locator('#selbar [data-act="ask"]').click();
       const composer = page.locator("#C-problem .ithread[data-pending-thread]");
       await expect.soft(composer).toBeVisible({ timeout: 10_000 });
@@ -1131,7 +1131,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await test.step("a lone reviewer comment shows no chips, no mark, no reply count", async () => {
       // Issue #442: select and click atomically — a late scroll on a
       // slow runner can dismiss the bar between the two.
-      await selectAndClick(page, "#C-problem", "whitespace", '[data-act="note"]');
+      await selectAndClick(page, "#C-problem", "obsolete", '[data-act="note"]');
       const composer = page.locator("#C-problem .ithread[data-pending-thread]");
       await expect.soft(composer).toBeVisible({ timeout: 10_000 });
       const loneText =
