@@ -767,34 +767,35 @@ test.describe("L3 guide mock shell", () => {
           { timeout: 10_000 },
         )
         .toBeGreaterThan(open.dgW + 50);
-      const closed = await page.evaluate(() => {
-        const blk = document.querySelector("#C-g-pattern #B-b-demo-diagram-central") as HTMLElement;
-        const dg = blk.querySelector(".dg") as HTMLElement;
-        const svg = blk.querySelector(".dg-svg > svg") as SVGSVGElement;
-        const cap = blk.querySelector(".dg-cap") as HTMLElement;
-        const pane = document.querySelector("#page") as HTMLElement;
-        const pcs = getComputedStyle(pane);
-        const padR = Number.parseFloat(pcs.paddingRight) || 0;
-        const paneRect = pane.getBoundingClientRect();
-        const svgRect = svg.getBoundingClientRect();
-        return {
-          dgW: dg.getBoundingClientRect().width,
-          blkW: blk.getBoundingClientRect().width,
-          capW: cap ? cap.getBoundingClientRect().width : 0,
-          // The whole svg stays inside the pane: not clipped…
-          clipped: svgRect.right - (paneRect.right - padR),
-          // …and the pane never scrolls sideways.
-          paneScroll: pane.scrollWidth - pane.clientWidth,
-        };
-      });
-      // Meaningfully wider than with the source open, and past the column…
-      expect.soft(closed.dgW).toBeGreaterThan(open.dgW + 50);
-      expect.soft(closed.dgW).toBeGreaterThan(closed.blkW + 10);
-      // …but not clipped, with no sideways scroll, and the caption (like the
-      // text) stays column-aligned.
-      expect.soft(closed.clipped).toBeLessThanOrEqual(1);
-      expect.soft(closed.paneScroll).toBeLessThanOrEqual(1);
-      expect.soft(Math.abs(closed.capW - closed.blkW)).toBeLessThanOrEqual(2);
+      // Meaningfully wider than with the source open, and past the
+      // column — and settled inside the pane (the #380 nudge-back
+      // lands off the same ResizeObserver as the widening, so poll
+      // the whole shape, not just the width).
+      const need = open.dgW + 50;
+      await expect
+        .poll(
+          () =>
+            page.evaluate((needW) => {
+              const blk = document.querySelector("#C-g-pattern #B-b-demo-diagram-central") as HTMLElement;
+              const dg = blk.querySelector(".dg") as HTMLElement;
+              const svg = blk.querySelector(".dg-svg > svg") as SVGSVGElement;
+              const pane = document.querySelector("#page") as HTMLElement;
+              const pcs = getComputedStyle(pane);
+              const padR = Number.parseFloat(pcs.paddingRight) || 0;
+              const dgW = dg.getBoundingClientRect().width;
+              const blkW = blk.getBoundingClientRect().width;
+              const clipped = svg.getBoundingClientRect().right - (pane.getBoundingClientRect().right - padR);
+              return dgW > needW && dgW > blkW + 10 && clipped <= 1 && pane.scrollWidth - pane.clientWidth <= 1;
+            }, need),
+          { timeout: 10_000 },
+        )
+        .toBe(true);
+      // (poll throws on timeout, so reaching here means settled)
+      // Issue #432: the re-recorded on-demand diagram carries no
+      // `Caption:` line, so no caption renders and there is nothing to
+      // align with the column. Fail loudly if one appears, so the
+      // alignment check comes back with it.
+      expect.soft(page.locator("#C-g-pattern #B-b-demo-diagram-central .dg-cap")).toHaveCount(0);
     });
   });
 
