@@ -1131,6 +1131,20 @@ test.describe("L3 demo guide reading", () => {
           undoStack: [],
           collapsed: false,
         });
+        // Issue #432: the re-recorded guide has no list blocks, so the
+        // cited-list chip layout (#305) seeds its own card here — a
+        // tight list whose items carry real diff citations.
+        root.cards.push({
+          id: "cited-lists",
+          pageId: "root",
+          title: "Cited list",
+          blocks: parseBlocks(
+            "- keeps message and headers in sync [[diff:src-urllib3-connection.py:91-110]]\n- turns each fold into one space [[diff:src-urllib3-connection.py:80-88]]\n",
+          ),
+          revision: 1,
+          undoStack: [],
+          collapsed: false,
+        });
         db.prepare("UPDATE review_snapshots SET snapshot = ? WHERE review_id = ?").run(
           JSON.stringify(snapshot),
           "j314-seed",
@@ -1373,8 +1387,11 @@ test.describe("L3 demo guide reading", () => {
     });
 
     await test.step("cited lists keep their chips inside items, with no row below the list (#305)", async () => {
-      await openReview(page, readReview);
-      await expect.soft(page.locator("#page .doc h1.title")).toBeVisible({ timeout: 60_000 });
+      // Issue #432: the re-recorded guide has no list blocks, so this
+      // runs on the seeded cited-list card (same j314 seed as the loose
+      // list below), not the demo review.
+      await page.goto(`${s.origin}/review/j314-seed?token=${s.token}`);
+      await expect.soft(page.locator("#C-cited-lists")).toBeVisible({ timeout: 60_000 });
       // Every list block: no citation row of its own below the list …
       const lists = page.locator("#page .blk:has(ul.lst, ol.lst)");
       const n = await lists.count();
