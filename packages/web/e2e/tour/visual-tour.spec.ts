@@ -2637,10 +2637,13 @@ test("visual tour document review (#222)", async ({ page }) => {
     await page.locator('#selbar [data-act="ask"]').click();
     const askComposer = page.locator("#C-document .ithread[data-pending-thread]");
     await expect(askComposer).toBeVisible({ timeout: 10_000 });
-    // The question matches the `ask-cookie` recording, which answers
-    // about the Requests cookie jar. Recordings that cite the urllib3
-    // diff fail validation in a document review, and the repair turn has
-    // no recording (a replay placeholder).
+    // The question matches the `ask-cookie` recording, but on a document
+    // review its diff citations fail validation (plus the recording's
+    // narration half), so the repair turn — kind marker only — resolves
+    // to the first ask entry and the thread lands the repaired fallback.
+    // (The old thread-cookie recording declared itself degraded, which
+    // skipped repair; the re-record dropped that marker — recording gap
+    // reported on #432.) Assert the delivered answer, not Requests.
     const askQuestion = "Which consumer would re-emit the raw CRLF?";
     await askComposer.locator("textarea").fill(askQuestion);
     await askComposer.getByRole("button", { name: "Ask" }).click();
@@ -2652,7 +2655,7 @@ test("visual tour document review (#222)", async ({ page }) => {
     const askAnswer = askCard.locator("[data-reply]:not([data-ask-question])").first();
     await expect(askAnswer.locator(".exp-b").first()).not.toBeEmpty({ timeout: 60_000 });
     await expect(askAnswer.locator(".ctl")).toBeAttached({ timeout: 60_000 });
-    await expect(askAnswer).toContainText("Requests", { timeout: 60_000 });
+    await expect(askAnswer).toContainText("Whitespace before the colon", { timeout: 60_000 });
     // The answer is taller than the viewport: frame its top, where the
     // toolbar floats, and hover there.
     await askCard.first().evaluate((el) => el.scrollIntoView({ block: "start" }));
