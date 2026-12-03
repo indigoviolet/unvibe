@@ -1,35 +1,25 @@
 ```d2
 direction: right
-
-getresp: "getresponse\nhttplib_response.msg" {link: "diff:src-urllib3-connection.py:647-651"}
-norm: "_normalize_header_values" {link: "diff:src-urllib3-connection.py:91-110"}
-one: "_normalize_header_value\nper value" {link: "diff:src-urllib3-connection.py:85-88"}
-fast: "no \\r\\n?\nreturn as is" {link: "diff:src-urllib3-connection.py:86-87"}
-re: "_OBSOLETE_FOLD_RE.sub\nfold -> one space" {link: "diff:src-urllib3-connection.py:80-88"}
-items: "header_items\none cleaned list" {link: "diff:src-urllib3-connection.py:94-100"}
-msg: "same HTTPMessage\ndel all, re-add in order" {link: "diff:src-urllib3-connection.py:102-108"}
-hhd: "HTTPHeaderDict\nbuilt from items" {link: "diff:src-urllib3-connection.py:650-651"}
-
-getresp -> norm: message
-norm -> one: each value
-one -> fast: no CRLF
-one -> re: has CRLF
+msg: "HTTPMessage\nwith obs-fold" {link: "diff:src-urllib3-connection.py:647-651"}
+unfold: "unfolding\none space" {link: "diff:src-urllib3-connection.py:80-88"}
+fast: "early return\nuntouched" {link: "diff:src-urllib3-connection.py:80-88"}
+items: "cleaned list" {link: "diff:src-urllib3-connection.py:91-110"}
+msg_clean: "HTTPMessage\ncleaned" {link: "diff:src-urllib3-connection.py:91-110"}
+hdict: "HTTPHeaderDict\ncleaned" {link: "diff:src-urllib3-connection.py:647-651"}
+msg_clean.class: [ok]
+hdict.class: [ok]
+msg -> unfold: "has break" {link: "diff:src-urllib3-connection.py:80-88"}
+msg -> fast: "no break" {link: "diff:src-urllib3-connection.py:80-88"}
+unfold -> items
 fast -> items
-re -> items
-items -> msg: only if changed
-items -> hhd: returned
-msg.class: [ok]
-hhd.class: [ok]
+items -> msg_clean
+items -> hdict
 ```
 
-Caption: One cleaned list feeds both the original message and `HTTPHeaderDict`.
-
-Each header value goes through `_normalize_header_value`. Values with no `\r\n` return untouched. Values with a fold go through `_OBSOLETE_FOLD_RE`, which turns each fold into one space [[diff:src-urllib3-connection.py:85-88]] [[diff:src-urllib3-connection.py:80-82]].
-
-The cleaned pairs are collected in `header_items`. If any value changed, the same `HTTPMessage` has every name deleted and then re-added in sequence, which keeps order, duplicates, and object identity [[diff:src-urllib3-connection.py:94-108]].
-
-The function returns that same list, and `getresponse` builds `HTTPHeaderDict` from it. Both copies therefore come from one source and cannot disagree [[diff:src-urllib3-connection.py:110]] [[diff:src-urllib3-connection.py:650-651]].
+HTTPMessage with obs-fold goes to unfolding when a break is present and to early return when no break is present, both feeding the same cleaned list [[diff:src-urllib3-connection.py:80-88]].
+The cleaned list rewrites HTTPMessage and builds HTTPHeaderDict so neither keeps a raw line break [[diff:src-urllib3-connection.py:91-110]] [[diff:src-urllib3-connection.py:647-651]].
+Each unfolding gives one space while values without a break pass through untouched.
 
 ```json
-{"contribute": {"facts": []}}
+{"card": "central", "links": ["diff:src-urllib3-connection.py:80-88", "diff:src-urllib3-connection.py:91-110", "diff:src-urllib3-connection.py:647-651"]}
 ```

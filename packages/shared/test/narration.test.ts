@@ -3,7 +3,7 @@
  * body, in both directions.
  */
 import { describe, expect, it } from "vitest";
-import { hasLeadingNarration, stripLeadingNarration } from "../src/narration.js";
+import { hasLeadingNarration, stripLeadingNarration, unfuseFirstHeading } from "../src/narration.js";
 
 describe("hasLeadingNarration", () => {
   it("flags the #434 go-deeper openers", () => {
@@ -69,7 +69,23 @@ describe("status-line openers (#441)", () => {
     expect(hasLeadingNarration("Ready to merge once the tests pass; nothing else blocks it.")).toBe(false);
   });
 });
-
+describe("unfuseFirstHeading", () => {
+  it("starts a fused first heading on its own line, keeping the narration separate", () => {
+    expect(unfuseFirstHeading("Rooting the fix — mapping the path.## The problem\n\nBody.")).toBe(
+      "Rooting the fix — mapping the path.\n\n## The problem\n\nBody.",
+    );
+    expect(unfuseFirstHeading("Critic pass — probing gaps.Confirmed.## Evidence {#x}\n\nBody.")).toBe(
+      "Critic pass — probing gaps.Confirmed.\n\n## Evidence {#x}\n\nBody.",
+    );
+  });
+  it("leaves clean bodies alone", () => {
+    expect(unfuseFirstHeading("## The problem\n\nBody.")).toBe("## The problem\n\nBody.");
+    expect(unfuseFirstHeading("The helper normalizes folds.\n\n## Next\n\nBody.")).toBe(
+      "The helper normalizes folds.\n\n## Next\n\nBody.",
+    );
+    expect(unfuseFirstHeading("No headings here at all.")).toBe("No headings here at all.");
+  });
+});
 describe("fused status sentences (#441)", () => {
   const fused =
     "Answering which consumer re-emits the fold — pulling the code to ground the fix.That listing missed — trying the worktree root to locate the context.Found the layout — now fetching the fix hunks to answer precisely.Got the unfolding pattern — now checking where it's wired into the response.I have the fix details — now drafting the answer on the re-emitting consumer.A cookie jar such as Requests reading HTTPMessage directly, rather than HTTPHeaderDict.\n\nSecond paragraph.";

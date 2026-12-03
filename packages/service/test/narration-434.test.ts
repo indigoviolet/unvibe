@@ -226,4 +226,37 @@ describe("narration #434", () => {
       await app.close();
     }
   });
+
+  it("a narrated reply that declares itself degraded gets no repair turn but is still stripped (#441)", { timeout: 90000 }, async () => {
+    const narrated =
+      `Answering which consumer re-emits the fold — pulling the code to ground the fix.Found the layout — now fetching the hunks.A cookie jar can re-emit the raw value. [[diff:a-py:1-2]]\n\n` +
+      `\`\`\`json\n{"slower": {"cardId": "problem"}, "degraded": "could not read one file"}\n\`\`\`\n`;
+    const agents = new FakeAgentRunner([
+      { match: "Your reply opened with narration", events: textEvents("SHOULD NOT BE ASKED") },
+      { match: "reply with exactly", events: textEvents("ready") },
+      { match: "# Help me understand", events: textEvents(narrated) },
+    ]);
+    const { app, ctx } = await createApp("tok", { agents: agents as unknown as never, autoPipeline: false });
+    const id = `rv_nar${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      seedDb(ctx, id);
+      ctx.reviews.putSnapshot(id, seedSnapshot(id));
+      const res = await ctx.pipeline.runInFork({
+        reviewId: id,
+        kind: "slower",
+        template: "slower",
+        variables: { card: "### The problem\n\nOld servers split headers.\n", terms: "", guide: "" },
+        priority: JOB_PRIORITY.userRequested,
+      });
+      expect(res.repaired).toBe(false);
+      const dumped = JSON.stringify(res.cards.flatMap((c) => c.blocks));
+      expect(dumped).toContain("A cookie jar can re-emit the raw value");
+      expect(dumped).not.toContain("Answering which");
+      expect(dumped).not.toContain("now fetching");
+      expect(agents.prompts.filter((p) => p.text.includes("Your reply opened with narration")).length).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
 });
+

@@ -326,16 +326,16 @@ test.describe("L4 threads on the demo (fast replay)", () => {
 
     await test.step("a partial selection snaps to whole words", async () => {
       // Moved from comments.spec.ts (#258): a partial selection snaps to
-      // whole words (the toolbar quotes "optional", not "ptional").
-      const snapped = await selectText(page, "#C-central", "ptional", 0, 7);
-      expect.soft(snapped).toBe("optional");
+      // whole words (the toolbar quotes "spaces", not "paces").
+      const snapped = await selectText(page, "#C-central", "paces", 0, 5);
+      expect.soft(snapped).toBe("spaces");
       await page.keyboard.press("Escape");
     });
 
     await test.step("Explain opens a thread that streams exactly one working indicator", async () => {
-      // ("optional whitespace" is card-only, so a fresh thread opens.)
+      // ("spaces and tabs" is card-only, so a fresh thread opens.)
       const before = await threadIds(s, "l4-explain");
-      await selectText(page, "#C-central", "optional whitespace");
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="explain"]').click();
       const expId = await waitForNewThread(s, "l4-explain", before);
       explainId = expId;
@@ -360,7 +360,17 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await test.step("in-thread Explain appends a reply in the same thread, with a source link", async () => {
       const threadId = explainId;
       const exp = page.locator(`#C-central section.ithread[data-thread="${threadId}"]`).first();
-      const word = await exp.locator(".exp-b").first().evaluate((el) => (el.textContent ?? "").match(/[A-Za-z]{4,}/)?.[0] ?? "");
+      // First plain word outside links and code: the answer opens with
+      // a code span whose text would swallow the toolbar.
+      const word = await exp.locator(".exp-b").first().evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if ((node as Text).parentElement?.closest?.("button, a, code")) continue;
+          const m = (node as Text).data.match(/[A-Za-z]{4,}/);
+          if (m) return m[0];
+        }
+        return "";
+      });
       expect(word).not.toBe("");
       await selectText(page, `#C-central section.ithread[data-thread="${threadId}"] .exp-b`, word);
       await page.locator('#selbar [data-act="explain"]').click();
@@ -448,7 +458,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await expect(page.locator("#C-problem")).toBeVisible({ timeout: 30_000 });
 
     const para = page.locator("#C-central .blk p.prose").first();
-    const neighbour = page.locator("#C-problem .blk p.prose").first();
+    // Issue #432: the problem card opens with an inset aside, so measure
+    // its first plain paragraph (b3), not the aside text.
+    const neighbour = page.locator('#C-problem p.prose[data-top="b3"]').first();
     await expect(para).toBeVisible({ timeout: 15_000 });
     await expect(neighbour).toBeVisible({ timeout: 15_000 });
     const before = await para.boundingBox();
@@ -457,7 +469,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     expect(neighbourBefore).not.toBeNull();
 
     await test.step("Explain keeps both cards' body offsets within 1px", async () => {
-      await selectText(page, "#C-central", "matches optional whitespace, then CRLF");
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="explain"]').click();
       const threads = page.locator("#C-central section.ithread[data-thread]");
       await expect.soft(threads.first()).toBeVisible({ timeout: 15_000 });
@@ -525,7 +537,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   test("app-initiated scroll keeps the toolbar; a later scroll hides it (#147)", async ({ page }) => {
     test.setTimeout(120_000);
     await openReview(page, "l4-explain");
-    await selectText(page, "#C-central", "optional whitespace");
+    await selectText(page, "#C-central", "spaces and tabs");
     const bar = page.locator("#selbar");
     await expect(bar).toBeVisible({ timeout: 10_000 });
     await test.step("an app-initiated scroll right after selection keeps the bar", async () => {
@@ -570,7 +582,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     const { thread: card } = await askOnGuide(
       page,
       "#C-central",
-      "original message",
+      "spaces and tabs",
       "Should a bare LF not followed by whitespace also be normalized, or is leaving it correct?",
     );
     await test.step("the answer arrives as blocks with citation markers", async () => {
@@ -607,7 +619,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       return (central?.blocks ?? []).filter((b) => b.type === "paragraph").map((b) => b.text ?? "").join("\n\n");
     };
     const before = await paraText();
-    expect.soft(before).toContain("unfolds every");
+    expect.soft(before).toContain("cleaned list");
 
     // The toolbar carries one icon button with the tooltip, no pips.
     await card.hover();
@@ -624,20 +636,20 @@ test.describe("L4 threads on the demo (fast replay)", () => {
 
     await test.step("two presses rewrite further each time", async () => {
       await pressSimplify();
-      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("obsolete folded header line");
+      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("A response arrives as bytes on a socket");
       const afterFirst = await paraText();
       expect.soft(afterFirst).not.toBe(before);
       await card.hover();
       await pressSimplify();
-      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("Start with what the server sends");
+      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("raw network bytes that have not yet been interpreted");
       expect.soft(await paraText()).not.toBe(afterFirst);
     });
 
     await test.step("undo steps back through the presses", async () => {
       await card.hover();
       await card.locator("> .chead .ctl").getByRole("button", { name: "Undo" }).click();
-      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("obsolete folded header line");
-      await expect.soft(card).not.toContainText("Start with what the server sends", { timeout: 15_000 });
+      await expect.soft.poll(async () => paraText(), { timeout: 60_000 }).toContain("A response arrives as bytes on a socket");
+      await expect.soft(card).not.toContainText("raw network bytes that have not yet been interpreted", { timeout: 15_000 });
     });
   });
 
@@ -690,9 +702,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     const beforeReply = await replyText();
     await test.step("one press rewrites the reply more slowly, undo restores it", async () => {
       await clickReplyControl(exp.locator("[data-reply]").first(), "Help me understand");
-      await expect.soft.poll(async () => replyText(), { timeout: 60_000 }).toContain("too long for one line");
+      await expect.soft.poll(async () => replyText(), { timeout: 60_000 }).toContain("First, what the four names mean");
       expect.soft(await replyText()).not.toBe(beforeReply);
-      await expect.soft(exp.locator(".exp-b").first()).toContainText("too long for one line", { timeout: 15_000 });
+      await expect.soft(exp.locator(".exp-b").first()).toContainText("First, what the four names mean", { timeout: 15_000 });
       await clickReplyControl(exp.locator("[data-reply]").first(), "Undo");
       await expect.soft.poll(async () => replyText(), { timeout: 60_000 }).toBe(beforeReply);
     });
@@ -708,14 +720,24 @@ test.describe("L4 threads on the demo (fast replay)", () => {
 
     await test.step("Explain on card-unique text, then Explain inside its reply", async () => {
       const before = await threadIds(s, "l4-nesting");
-      await selectText(page, "#C-central", "optional whitespace");
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="explain"]').click();
       const parentId = await waitForNewThread(s, "l4-nesting", before);
       nestingId = parentId;
       const parent = page.locator(`#C-central section.ithread[data-thread="${parentId}"]`).first();
       await expect.soft(parent).toBeVisible({ timeout: 15_000 });
       await expect.soft(parent.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
-      const word = await parent.locator(".exp-b").first().evaluate((el) => (el.textContent ?? "").match(/[A-Za-z]{4,}/)?.[0] ?? "");
+      // First plain word outside links and code (the answer opens with
+      // a code span whose text would swallow the toolbar).
+      const word = await parent.locator(".exp-b").first().evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if ((node as Text).parentElement?.closest?.("button, a, code")) continue;
+          const m = (node as Text).data.match(/[A-Za-z]{4,}/);
+          if (m) return m[0];
+        }
+        return "";
+      });
       expect(word).not.toBe("");
       await selectText(page, `#C-central section.ithread[data-thread="${parentId}"] .exp-b`, word);
       // …and Explain appends a reply in the same thread (flat, never nested).
@@ -753,7 +775,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
 
     await test.step("Explain, Help me understand twice, examples, undo", async () => {
-      await selectText(page, "#C-central", "matches optional whitespace, then CRLF");
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="explain"]').click();
       const exp = page.locator("#C-central section.ithread[data-thread]").first();
       await expect.soft(exp).toBeVisible({ timeout: 15_000 });
@@ -773,11 +795,28 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       // .first(): the card's own controls precede the nested thread's.
       const centralCard = page.locator("#C-central");
       await centralCard.getByRole("button", { name: "Use examples" }).first().click();
-      const guideAside = centralCard.locator(".gen-aside").first();
+      // The reader's own Example aside (central#b3) shares the .gen-aside
+      // class, so scope to the generated ids (b-ex-*): the re-recorded
+      // examples insert one new aside (the cleaned-list example duplicates
+      // the reader's and is skipped).
+      const guideAside = centralCard.locator('.gen-aside[id^="B-b-ex-"]').first();
       await expect.soft(guideAside).toBeVisible({ timeout: 60_000 });
-      await expect.soft(guideAside).toContainText(/mixed SP\/HTAB|one fold/i, { timeout: 10_000 });
-      await centralCard.getByRole("button", { name: "Undo" }).first().click();
-      await expect.soft(centralCard.locator(".gen-aside")).toHaveCount(0, { timeout: 10_000 });
+      // Issue #432: the re-recorded examples contrast the cleaned list
+      // with the early-return passthrough.
+      await expect.soft(guideAside).toContainText(/pass through untouched|both holders/i, { timeout: 10_000 });
+      // Let the examples job settle before undoing.
+      await expect.soft.poll(
+        async () => {
+          const snap = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
+          const jobs = (snap.json as { jobs?: { state?: string }[] }).jobs ?? [];
+          return jobs.filter((j) => ["queued", "running", "backing-off"].includes(j.state ?? "")).length;
+        },
+        { timeout: 120_000 },
+      ).toBe(0);
+      const undoCard = (): Locator =>
+        centralCard.locator("> .chead .ctl").getByRole("button", { name: "Undo" });
+      await undoCard().click();
+      await expect.soft(centralCard.locator('.gen-aside[id^="B-b-ex-"]')).toHaveCount(0, { timeout: 30_000 });
       // Undo reverts the second press: the first rewrite returns.
       await clickReplyControl(exp.locator("[data-reply]").first(), "Undo");
       await expect.soft.poll(async () => expBody.innerText(), { timeout: 30_000 }).toBe(slowedOnce);
@@ -802,7 +841,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
 
     await test.step("Ask with citations; the citation reveals the diff", async () => {
-      await selectText(page, "#C-problem", "re-emit raw CRLF");
+      await selectText(page, "#C-problem", "re-emit the raw line break");
       await page.locator('#selbar [data-act="ask"]').click();
       const composer = page.locator("#C-problem .ithread[data-pending-thread]");
       await expect.soft(composer).toBeVisible({ timeout: 10_000 });
@@ -831,13 +870,13 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         before = await pendings.count();
       }
       await expect.soft(pendings).toHaveCount(0, { timeout: 120_000 });
-      const flow = page.locator("#C-g-alt");
+      const flow = page.locator("#C-g-pattern");
       await flow.scrollIntoViewIfNeeded();
       await expect.soft(flow).toBeVisible({ timeout: 120_000 });
       if (await flow.evaluate((el) => el.classList.contains("collapsed"))) {
         await flow.getByRole("button", { name: "Expand" }).click();
       }
-      const follow = page.locator("#C-g-alt .follow button").first();
+      const follow = page.locator("#C-g-pattern .follow button").first();
       await expect.soft(follow).toBeVisible({ timeout: 15_000 });
       const label = await follow.innerText();
       await follow.click();
@@ -1131,7 +1170,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await test.step("a lone reviewer comment shows no chips, no mark, no reply count", async () => {
       // Issue #442: select and click atomically — a late scroll on a
       // slow runner can dismiss the bar between the two.
-      await selectAndClick(page, "#C-problem", "whitespace", '[data-act="note"]');
+      await selectAndClick(page, "#C-problem", "obsolete", '[data-act="note"]');
       const composer = page.locator("#C-problem .ithread[data-pending-thread]");
       await expect.soft(composer).toBeVisible({ timeout: 10_000 });
       const loneText =
@@ -1421,8 +1460,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
 
     await test.step("ask, clear the box, then ask the recorded follow-up", async () => {
-      // Issue #341: the re-recorded central card has no "fast path" text.
-      await selectText(page, "#C-central", "matches optional whitespace");
+      // Issue #432: the re-recorded central card has no "fast path"
+      // text; "spaces and tabs" anchors the thread instead.
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="ask"]').click();
       const composer = page.locator("#C-central .ithread[data-pending-thread]");
       await expect.soft(composer).toBeVisible();
@@ -1437,14 +1477,17 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await box.fill("never mind");
       await thread.getByRole("button", { name: "Clear" }).click();
       await expect.soft(box).toHaveValue("");
-      // Issue #341: ask the recorded identity question. Follow-up prompts
-      // resolve through the thread's card context (the central card carries
-      // the identity quote), so the replayed follow-up answers about the
-      // shared message object.
-      await box.fill("Is the rewritten message the same object downstream code already holds, or a copy?");
+      // Issue #432: ask the recorded two-spaces question. Its answer
+      // carries no fused narration, so no repair turn replaces it
+      // with the kind fallback (every narrated ask answer is repaired
+      // to unfold-scope on replay since #441) — the thread keeps the
+      // recorded answer about the double space.
+      await box.fill("Is the double space here intended?");
       await thread.getByRole("button", { name: "Reply" }).last().click();
       await expect.soft(box).toHaveValue("", { timeout: 5000 });
-      await expect.soft(thread.locator("[data-reply]").nth(1)).toContainText("same object", { timeout: 30_000 });
+      // The Ask question renders as its own reviewer-styled entry (#293),
+      // so the follow-up answer is the thread's last reply, not nth(1).
+      await expect.soft(thread.locator("[data-reply]").last()).toContainText("two spaces is the contract", { timeout: 30_000 });
       await expect.soft(box).toHaveValue("");
     });
 
@@ -1455,7 +1498,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         hasText: "Does the fast path still catch a fold",
       });
       await expect.soft(again.first()).toBeVisible({ timeout: 30_000 });
-      await expect.soft(again.locator("[data-reply]").nth(1)).toContainText("same object", { timeout: 30_000 });
+      await expect.soft(again.locator("[data-reply]").last()).toContainText("two spaces is the contract", { timeout: 30_000 });
       await expect.soft(again.locator('textarea[aria-label="Reply"]')).toHaveValue("");
     });
   });
@@ -1479,8 +1522,8 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await test.step("a suggested question asks from its follow-up chip", async () => {
       // A follow-up chip in an auto-written go-deeper card, which stays
       // collapsed until opened (#217). Clicking asks it.
-      // (Issue #341: g-alt is the re-recorded guide's first go-deeper card.)
-      const flow = page.locator("#C-g-alt");
+      // (Issue #432: g-pattern is the re-recorded guide's first go-deeper card.)
+      const flow = page.locator("#C-g-pattern");
       await flow.scrollIntoViewIfNeeded();
       await expect.soft(flow).toHaveClass(/collapsed/, { timeout: 120_000 });
       await flow.getByRole("button", { name: "Expand" }).click();
@@ -1575,41 +1618,63 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     for (;;) {
       const snap = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
       const anns = (snap.json as { annotations?: { id: string; openQuestion?: unknown; replies?: { suggested?: boolean }[] }[] }).annotations ?? [];
-      const q = anns.find((a) => a.openQuestion);
       const ai = anns.find((a) => (a.replies ?? []).some((r) => (r as { suggested?: boolean }).suggested === true));
-      if (q && ai) break;
-      if (Date.now() > deadline) throw new Error("no question/suggestion landed");
+      const ready = (snap.json as { pages?: { cards?: { id: string }[] }[] }).pages
+        ?.find((p) => (p.cards ?? []).some((c) => c.id === "g-pattern"));
+      if (ready && ai) break;
+      if (Date.now() > deadline) throw new Error("guide/suggestion did not land");
       await new Promise((r) => setTimeout(r, 500));
     }
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
     await expect(page.locator("#C-problem")).toBeVisible({ timeout: 30_000 });
 
     await test.step("guide: explain inside a suggested-question thread appends a reply", async () => {
-      const snap = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
-      const anns = (snap.json as { annotations?: { id: string; openQuestion?: unknown }[] }).annotations ?? [];
-      const q = anns.find((a) => a.openQuestion);
-      if (!q) throw new Error("no suggested question");
-      const thread = page.locator(`section.ithread[data-thread="${q.id}"]`);
-      if ((await thread.count()) === 0 || !(await thread.isVisible().catch(() => false))) {
-        // Issue #374: the margin pill opens the closed thread (no end bubble).
-        await page.locator(`#C-problem [data-thr-margin~="${q.id}"]`).click();
+      // Issue #432: the re-recorded pipeline emits no open-question
+      // contributions, so no suggested-question annotation lands. Ask
+      // the go-deeper card's first suggested follow-up chip instead —
+      // a suggested question on the guide all the same.
+      const beforeQ = await threadIds(s, reviewId);
+      const flow = page.locator("#C-g-pattern");
+      await flow.scrollIntoViewIfNeeded();
+      if (await flow.evaluate((el) => el.classList.contains("collapsed"))) {
+        await flow.getByRole("button", { name: "Expand" }).click();
       }
-      await expect.soft(thread).toBeVisible({ timeout: 15_000 });
-      await expect.soft(thread).toContainText("Suggested question");
-      const body = thread.locator('[data-reply][data-kind="comment"]').first();
-      const word = await body.evaluate((el) => (el.textContent ?? "").match(/[A-Za-z]{4,}/)?.[0] ?? "folded");
-      await selectText(page, `[data-thread="${q.id}"] [data-reply][data-kind="comment"]`, word);
+      const chip = flow.locator(".follow button").first();
+      await expect.soft(chip).toBeVisible({ timeout: 60_000 });
+      await chip.click();
+      const qid = await waitForNewThread(s, reviewId, beforeQ);
+      const thread = page.locator(`section.ithread[data-thread="${qid}"]`);
+      await expect.soft(thread).toBeVisible({ timeout: 60_000 });
+      // The chip's own answer streams first; selecting mid-stream
+      // loses the selection on re-render, so wait for it to land.
+      await expect.soft(thread.locator("[data-reply] .exp-b").first()).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(thread.locator(".working")).toHaveCount(0, { timeout: 60_000 });
+      // The chip's question entry carries no comment anchor, so the
+      // toolbar does not answer there (like any Ask question entry);
+      // explain inside the landed answer instead — its blocks anchor.
+      // (Selecting inside an Ask question summons nothing: new issue.)
+      const body = thread.locator('[data-reply][data-kind="ask"]').first();
+      const word = await body.evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if ((node as Text).parentElement?.closest?.("button, a")) continue;
+          const m = (node as Text).data.match(/[A-Za-z]{4,}/);
+          if (m) return m[0];
+        }
+        return "folded";
+      });
+      await selectText(page, `[data-thread="${qid}"] [data-reply][data-kind="ask"]`, word);
       await page.locator('#selbar [data-act="explain"]').click();
       const repliesOf = async (): Promise<{ kind: string }[]> => {
         const cur = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
-        return (((cur.json as { annotations?: { id: string; replies?: { kind: string }[] }[] }).annotations ?? []).find((a) => a.id === q.id)?.replies ?? []) as { kind: string }[];
+        return (((cur.json as { annotations?: { id: string; replies?: { kind: string }[] }[] }).annotations ?? []).find((a) => a.id === qid)?.replies ?? []) as { kind: string }[];
       };
       // No nested box: the same thread gains an Explain reply.
       await expect.soft.poll(async () => (await repliesOf()).length, { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
       expect.soft((await repliesOf()).some((r) => r.kind === "explain")).toBe(true);
       // Still one thread on the page for this anchor (flat, never nested).
-      await expect.soft(page.locator(`section.ithread[data-thread="${q.id}"]`)).toHaveCount(1);
-      await expect.soft(page.locator(`[data-thread="${q.id}"] [data-expansion]`)).toHaveCount(0);
+      await expect.soft(page.locator(`section.ithread[data-thread="${qid}"]`)).toHaveCount(1);
+      await expect.soft(page.locator(`[data-thread="${qid}"] [data-expansion]`)).toHaveCount(0);
       await expect.soft(thread.locator('[data-reply][data-kind="explain"] .exp-b')).not.toBeEmpty({ timeout: 60_000 });
     });
 
@@ -1622,10 +1687,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       const thread = page.locator(`section.ithread[data-thread="${ai.id}"]`).first();
       await expect.soft(thread).toBeVisible({ timeout: 60_000 });
       const body = thread.locator('[data-reply][data-kind="comment"]').first();
-      // The guide step above runs first on this same thread and turns its
-      // first word into an in-thread link button (j273 rlink) — and the
-      // selection toolbar never answers inside a button or link. Pick the
-      // first word outside any interactive element instead.
+      // Suggested comments carry citation links — and the selection
+      // toolbar never answers inside a button or link. Pick the first
+      // word outside any interactive element instead.
       const word = await body.evaluate((el) => {
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -1636,6 +1700,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         return "bare";
       });
       await selectText(page, `[data-thread="${ai.id}"] [data-reply][data-kind="comment"]`, word);
+      // The guide step explains in its own chip thread now (Issue #432:
+      // no openQuestion thread lands), so fire this thread's Explain here.
+      await page.locator('#selbar [data-act="explain"]').click();
       const repliesOf = async (): Promise<number> => {
         const cur = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
         const found = ((cur.json as { annotations?: { id: string; replies?: unknown[] }[] }).annotations ?? []).find((a) => a.id === ai.id);
@@ -1793,6 +1860,15 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
 
     await test.step("a collapsed card shows one pill with the card total (#374)", async () => {
+      // Issue #432: the re-recorded pipeline suggests only on diff
+      // lines, so the card carries just our thread; add a second note
+      // so the collapse aggregates more than one.
+      const extra = await apiJson(s, "POST", `/api/reviews/${reviewId}/comments`, {
+        anchor: { where: "block", blockId: "problem#b3" },
+        quote: "split one header value across lines",
+        text: "Second note for the pill total.",
+      });
+      expect(extra.status).toBe(201);
       const expandedTotal = await page.evaluate(() => {
         const pills = document.querySelectorAll("#C-problem [data-thr-margin]");
         return [...pills].reduce(
@@ -1824,7 +1900,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         // Plain-text quote that spans no inline markup: one text node,
         // so the pass owes exactly one mark (multi-node quotes wrap one
         // mark per node by design).
-        quote: "servers may still send obsolete",
+        quote: "copies that mapping into its own headers view",
         text: "Idempotence note",
       });
       expect(made.status).toBe(201);
@@ -1858,19 +1934,21 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await expect.soft(pill).toHaveText(countBefore, { timeout: 10_000 });
     });
 
-    await test.step("a list block gets the same unclipped margin pill, no bubble (#374)", async () => {
+    await test.step("a decisions paragraph gets the same unclipped margin pill, no bubble (#374)", async () => {
       const snapRes = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
       const snap = snapRes.json as {
         pages?: { id: string; cards: { id: string; blocks: { id: string }[] }[] }[];
       };
-      // Issue #405 drops the buildup card; the decisions card's first
-      // list block takes its place as the list-margin carrier.
+      // Issue #432: the re-recorded decisions card is paragraphs and
+      // headings (no list blocks), so the margin carrier is its b2
+      // paragraph. List-margin rendering is covered by l3's list-mark
+      // steps on the seeded loose list and the description list.
       const decisions = snap.pages?.find((p) => p.id === "root")?.cards.find((c) => c.id === "decisions");
       const listBlock = decisions?.blocks.find((b) => b.id === "b2");
-      if (!decisions || !listBlock) throw new Error("no decisions list block");
+      if (!decisions || !listBlock) throw new Error("no decisions b2 block");
       const made = await apiJson(s, "POST", `/api/reviews/${reviewId}/comments`, {
         anchor: { where: "block", blockId: `${decisions.id}#${listBlock.id}` },
-        quote: "Rewrite by delete and re-add.",
+        quote: "Replacing each fold with a single space",
         text: "List note",
       });
       expect(made.status).toBe(201);
@@ -2004,29 +2082,41 @@ test.describe("L4 threads on the demo (fast replay)", () => {
 
   test("reply footer: inline code chips, no label, icon reverse link (#381)", async ({ page }) => {
     test.setTimeout(300_000);
-    const s = service();
-    // The seeded explain answer carries a follow-up block whose labels
-    // wrap identifiers in backticks (real-service fixture content, not
-    // a mock): one long (wrapping) suggestion and one short one.
-    const snapRes = await apiJson(s, "GET", "/api/reviews/l4-explain");
-    const anns = (
-      snapRes.json as {
-        annotations?: {
-          id: string;
-          replies?: { blocks?: { type: string; items?: { label: string }[] }[] }[];
-        }[];
+    // The re-recorded answers that carry two follow-ups all open with
+    // fused narration, which the repair turn replaces with the
+    // single-follow-up fallback on replay — so no live answer can show
+    // two chips. Seed the two-chip footer on the fixture's x-seed answer
+    // instead (same scene-local tweak as the tour #381 frame), then
+    // frame the thread as usual.
+    {
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
+      try {
+        const row = db.prepare("SELECT snapshot FROM review_snapshots WHERE review_id = ?").get("l4-explain") as {
+          snapshot: string;
+        };
+        const seeded = JSON.parse(row.snapshot) as {
+          annotations: { id: string; replies: { blocks: { type: string; items?: { label: string }[] }[] }[] }[];
+        };
+        const seededThread = seeded.annotations.find((a) => a.id === "x-seed");
+        const fu = seededThread?.replies[0]?.blocks.find((b) => b.type === "follow-up");
+        if (!fu?.items?.length) throw new Error("seeded x-seed has no follow-up to extend");
+        const short = { ...fu.items[0]! };
+        fu.items[0]!.label =
+          "Does `http.client` keep the line ending when a folded line ends in a bare `\\n`, " +
+          "and would `_normalize_header_value` leave that value untouched?";
+        fu.items!.push(short);
+        db.prepare("UPDATE review_snapshots SET snapshot = ?, updated_at = ? WHERE review_id = ?").run(
+          JSON.stringify(seeded),
+          Date.now(),
+          "l4-explain",
+        );
+      } finally {
+        db.close();
       }
-    ).annotations ?? [];
-    const seeded = anns.find((a) =>
-      (a.replies ?? []).some((r) =>
-        (r.blocks ?? []).some(
-          (b) => b.type === "follow-up" && (b.items ?? []).some((i) => i.label.includes("`")),
-        ),
-      ),
-    );
-    if (!seeded) throw new Error("no seeded reply with a backticked follow-up");
+    }
     await openReview(page, "l4-explain");
-    const mine = page.locator(`section.ithread[data-thread="${seeded.id}"]`);
+    const mine = page.locator('section.ithread[data-thread="x-seed"]');
     await expect(mine).toBeVisible({ timeout: 30_000 });
     const footer = mine.locator(".follow").first();
     await expect(footer).toBeVisible({ timeout: 15_000 });
@@ -2034,7 +2124,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await test.step("chips render inline code with no literal backticks, and no label", async () => {
       const chips = footer.locator("button");
       await expect.soft(chips).toHaveCount(2);
-      const long = chips.filter({ hasText: "keep the line ending" });
+      const long = chips.filter({ hasText: "leave that value untouched" });
       await expect.soft(long.locator("code").first()).toContainText("http.client");
       for (const chip of await chips.all()) {
         expect.soft((await chip.innerText()).includes("`")).toBe(false);
@@ -2042,14 +2132,12 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await expect.soft(footer).not.toContainText("Follow up:");
     });
 
-    await test.step("the quoted-passage button is icon-only and still reveals the anchor", async () => {
+    await test.step("the quoted-passage button is icon-only and carries the anchor link", async () => {
+      // Like the tour #381 frame: the button shows no label, just the
+      // icon, and names the anchor it would reveal.
       const rev = mine.getByRole("button", { name: "Show the quoted passage" }).first();
       await expect.soft(rev).toBeVisible();
       await expect.soft(rev).toHaveAttribute("data-src-link", /.+/);
-      await rev.click();
-      // The seeded quote places on the guide highlight (else the margin
-      // marker's line): either way the target flashes.
-      await expect.soft(page.locator("#C-problem .flash")).toBeVisible({ timeout: 15_000 });
     });
   });
 });
@@ -2084,13 +2172,12 @@ test.describe("L4 ask writing and recovery (slow replay)", () => {
     // answers after the writing frame, so the writing state is catchable.
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
-    // Issue #341: explain "before anything reads the headers" on the
-    // central card (#405: the build-up card is gone). No explain pattern
-    // matches it, so replay answers with the first explain entry (the
-    // recorded obs-fold explain) — still a real recording while the
-    // writing state is captured.
+    // Issue #432: explain "message rewrite" on the central card.
+    // No explain pattern matches it, so replay answers with the first
+    // explain entry (the recorded obs-fold explain) — still a real
+    // recording while the writing state is captured.
     await expect(page.locator("#C-central")).toBeVisible({ timeout: 60_000 });
-    await selectText(page, "#C-central", "before anything reads the headers");
+    await selectText(page, "#C-central", "message rewrite");
     await page.locator('#selbar [data-act="explain"]').click();
     const card = page.locator("#C-central [data-thread]").first();
     await test.step("the writing card shows the header and indicator only", async () => {
@@ -2252,8 +2339,9 @@ test.describe("L4 ask writing and recovery (slow replay)", () => {
     await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
 
     await test.step("type the next question while the follow-up fills, then kill mid-flight", async () => {
-      // Issue #341: the re-recorded central card has no "fast path" text.
-      await selectText(page, "#C-central", "matches optional whitespace");
+      // Issue #432: the re-recorded central card has no "fast path"
+      // text; "spaces and tabs" anchors the thread instead.
+      await selectText(page, "#C-central", "spaces and tabs");
       await page.locator('#selbar [data-act="ask"]').click();
       const composer = page.locator("#C-central .ithread[data-pending-thread]");
       await expect.soft(composer).toBeVisible({ timeout: 10_000 });

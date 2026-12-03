@@ -1,45 +1,45 @@
-## Evidence
+Critic pass — probing the fold handling for gaps.Confirmed the pattern and sync logic — now stress-testing duplicate handling and bare breaks.## Evidence {#f1-evidence}
 
-The description says adjacent folds collapse to one space. The unit test expects two. The regex is `(?:(?<![ \t])[ \t]+)?\r\n[ \t]+`, and the lookbehind only lets the optional leading whitespace match at the start of a whitespace run. [[diff:src-urllib3-connection.py:80-82]]
+The fast path returns early unless the value contains CRLF, so a value with a lone LF or CR never reaches the substitution. [[diff:src-urllib3-connection.py:80-88]]
 
-For `"one\r\n \r\n\tthree"`, the first match is `\r\n ` and becomes one space. The second fold then starts right after that match, where the preceding character is the space the first match just consumed. Because of the lookbehind, the second match cannot absorb that space. It matches only `\r\n\t` and becomes a second space.
+The pattern itself can only match CRLF, with required trailing SP/HTAB. [[diff:src-urllib3-connection.py:80-88]]
 
-The test pins the result as `"one  three"`, with two spaces. [[diff:test-test_connection.py:220]]
+It therefore cannot match an LF-only fold of the form `\n ` / `\n\t`, nor a lone `\r` / `\n` inside the value.
 
-The description and the guide state a different behavior, "adjacent folds collapse to one space, not zero". That is not what the code does. [[desc:d-p6]] [[desc:d-p3]]
+The socket payload exercises only CRLF folds in every SP/HTAB combination. [[diff:test-with_dummyserver-test_socketlevel.py:99-118]]
 
-The socket test has no adjacent-fold case. Its mixed case, `one \t\r\n\t  two\t \r\n \tthree`, has non-whitespace between the folds. [[diff:test-with_dummyserver-test_socketlevel.py:112-114]]
+The socket assertion that no value contains `\r` or `\n` is checked only on that CRLF-only payload. [[diff:test-with_dummyserver-test_socketlevel.py:135-137]]
 
-## Assessment
+The unit parametrize likewise covers only CRLF folds and one tab-without-break passthrough. [[diff:test-test_connection.py:214-224]]
 
-This is a description/code mismatch, not a functional bug. RFC 9112 allows replacing each obs-fold with one or more SP, so two spaces is acceptable.
+## Assessment {#f1-assessment}
 
-It still matters for two reasons:
-- The checklist item "adjacent folds collapse to one space" would fail if someone ran it.
-- The result depends on an asymmetry: whitespace before a fold is absorbed, but whitespace after a previous fold is not. A reader will not expect that.
+If `http.client` preserves an LF-only fold verbatim, the raw `\n` survives in both the `HTTPHeaderDict` and the `HTTPMessage`, re-emitting the exact bug this change claims to fix for CRLF.
 
-To close it, either fix the description and test name to say "one space per fold", or change the regex so adjacent folds collapse to one space. A short comment on the test case would also help.
+I did not execute the parser locally, so this depends on the unchecked behaviour of whether `http.client` accepts single-LF line endings and preserves `\n ` inside a value — RFC 9112 permits recipients to recognize a single LF, and Python's parser is historically tolerant.
 
-## Evidence
+Severity is medium: it needs a non-compliant or attacker-controlled origin, but that is precisely the cookie-re-emission threat model. Close it by widening the pattern/fast-path to `\r\n|\n|\r` or by explicitly handling bare breaks, plus one test sending `Set-Cookie: a=1\n two` and asserting no `\n` in either holder.
 
-The fast path and the regex both key on `"\r\n"`. [[diff:src-urllib3-connection.py:86-88]] A fold that ends in a bare `\n` is not matched.
+## Evidence {#f2-evidence}
 
-I read this from `http.client`'s parser behaviour and did not run it here. `http.client` splits header lines on `\n`, so a line terminated only by `\n` is still read as a line. The email parser then joins a continuation line into the value with whatever terminator that line had. For a bare-LF server, the value would contain `\n ` and urllib3 would leave it untouched.
+When any value changes, the code deletes every field and re-adds every field to keep identity. [[diff:src-urllib3-connection.py:102-108]]
 
-The changelog says the fix prevents "raw CRLF sequences", and the description says `HTTPMessage` "no longer carries a raw CRLF after unfolding". Both claims are scoped to CRLF, so the bare-LF case is outside them. [[diff:changelog-1362.bugfix.rst:1-3]] [[desc:d-p6]]
+Each `del message[name]` scans the message header list, so `n` headers costs `O(n²)` deletes plus rebuild, even if one header folded.
 
-The socket test sends only `\r\n` terminators. Its final assertion, that no value contains `\r` or `\n`, is therefore only established for CRLF input. [[diff:test-with_dummyserver-test_socketlevel.py:99-137]]
+Correctness of the loop with duplicates depends on `__delitem__` deleting exactly one occurrence per call.
 
-Nothing tests a lone `\n`, a lone `\r`, or a `\r\n` not followed by whitespace.
+The only duplicate coverage is one unit case with two identical-case `Set-Cookie` fields. [[diff:test-test_connection.py:226-249]]
 
-## Assessment
+There is no case-variant duplicate case, no many-header case, and no long-value case despite the comment claiming linear-time avoidance of quadratic backtracking. [[diff:src-urllib3-connection.py:80-88]]
 
-I did not run the parser here, so the bare-LF behaviour is unverified. Confidence is medium.
+The socket fixture has ~8 headers. [[diff:test-with_dummyserver-test_socketlevel.py:99-118]]
 
-If it holds, the fix covers only one of two line-ending forms that `http.client` accepts. Some real servers send bare-LF folds. Those would still put a raw newline into `Set-Cookie` values, which is the exact symptom this PR targets.
+## Assessment {#f2-assessment}
 
-To close it, run `http.client` on a bare-LF folded response and see what the value contains. If it holds a raw `\n`, either widen the pattern to `\r?\n` (and the fast-path check) or state in the changelog that only CRLF folds are handled. Add one socket test for the chosen behaviour.
+If `EmailMessage.__delitem__` on any supported Python deleted all matches instead of one, the second `del Set-Cookie` would raise `KeyError` and break `getresponse`; even with single-delete semantics the path is needlessly quadratic in attacker-controlled header count.
+
+This is medium confidence because it depends on undocumented `HTTPMessage` delete semantics across versions — which version's behaviour is authoritative was not pinned. Severity is low-medium for availability/correctness, not security. Close it by deleting/replacing only changed indices or by snapshotting unique names, plus a test with case-variant duplicates and a many-header/long-value regression.
 
 ```json
-{"findings": [{"title": "Adjacent folds yield two spaces, contradicting the description", "confidence": "high", "summary": "The lookbehind in _OBSOLETE_FOLD_RE keeps a space left by an earlier fold from being absorbed, so 'one\\r\\n \\r\\n\\tthree' becomes 'one  three'. The description says adjacent folds collapse to one space.", "suggestedComment": {"text": "The test at this line expects two spaces for adjacent folds, but the PR description says adjacent folds collapse to one space. Please align the description or the regex, and explain the lookbehind asymmetry (whitespace before a fold is absorbed, whitespace after a previous fold is not).", "diff": "diff:test-test_connection.py:220"}, "cardIds": ["evidence-adjacent-folds", "assessment-adjacent-folds"]}, {"title": "Bare-LF folds are not unfolded, so raw newlines can still reach Set-Cookie", "confidence": "medium", "summary": "The fast path and regex only handle \\r\\n. http.client accepts \\n-terminated lines, so a bare-LF fold would keep a raw \\n in the value. Untested; the changelog and description claim only CRLF removal.", "suggestedComment": {"text": "http.client accepts lines ending in a bare \\n, so a folded header from such a server would leave '\\n ' in the value and skip both this fast path and the regex. Should the pattern use \\r?\\n? Please add a socket test with bare-LF folds, or state that only CRLF folds are handled.", "diff": "diff:src-urllib3-connection.py:86"}, "cardIds": ["evidence-bare-lf", "assessment-bare-lf"]}]}
+{"findings": [{"title": "Bare LF / lone CR bypass unfolding", "confidence": "medium", "summary": "Fast-path and regex handle only CRLF, leaving LF-only folds with raw newlines in both header holders.", "suggestedComment": {"text": "This only unfolds `\\r\\n` + WS. Should LF-only (`\\n `) or lone `\\r` also unfold/rejected? The `all(\"\\r\"/\"\\n\" not in v)` assertion only covers CRLF payloads — consider broadening the pattern/fast-path and adding an LF-only folded Set-Cookie case.", "diff": "diff:src-urllib3-connection.py:86"}, "cardIds": ["f1-evidence", "f1-assessment"]}, {"title": "Message resync is quadratic and relies on single-delete semantics", "confidence": "medium", "summary": "Delete-all/re-add-all touches every header and assumes del removes one occurrence; O(n^2) with no many-header/long-value test.", "suggestedComment": {"text": "This deletes + re-adds every field when one folds, relying on `del` removing a single duplicate. Could we replace only changed entries in place? At minimum please add case-variant duplicate and many-header coverage.", "diff": "diff:src-urllib3-connection.py:105"}, "cardIds": ["f2-evidence", "f2-assessment"]}]}
 ```

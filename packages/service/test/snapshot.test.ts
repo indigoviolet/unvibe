@@ -18,24 +18,21 @@ const fixturesDir = path.resolve(
 describe("snapshot build", () => {
   it("builds urllib3#5020 with zero unverified citations", () => {
     const { snapshot, counts } = buildSnapshot(fixturesDir);
-    // reader 1 + critic 1 + hunk 10 (8 demo + 2 scratch-app, #417)
-    // + go-deeper 4 + concept-page 4
-    // + examples 4 + diagram 1 (central) + explain 8 + ask 12
-    // (incl. 2 thread) + persona 1 (#349 step 2: central
-    // second-opinion; #423 removes the central Clarity recording) + slower 18 (3 central
-    // presses, 2 expansion, 1 g-regex, 1 persona-central, 11
-    // hand-authored terms rewrites keyed `<card>:terms:1` per guide
-    // card (#388), 1 hand-authored press-3 on central with a list and
-    // an example (#398)). The depth recordings are gone (issue #387:
-    // slower rewrites run on demand, which the builder does not
-    // consume); the cost ask was dropped (#341: Sonnet cited stdlib
-    // files outside the review). Issue #405 drops the buildup card and
-    // the Teach persona: the buildup reader card, its diagram and
-    // terms rewrite, and the Teach persona recording are gone.
-    // Journey-only manifest entries (the #351 update-pass reply, the
-    // #417 scratch-app reader reply) are not
+    // #432 re-record on pi muse-spark: reader 1 + critic 1 + hunk 10
+    // (5 fresh + 3 carried tconn:0/tconn:1/log:0 + 2 scratch-app, #417)
+    // + go-deeper 4 (pattern/sync/checks/scope) + concept-page 4
+    // (obs-fold/HTTPMessage/HTTPHeaderDict/unfolding)
+    // + examples 4 (problem/central/g-pattern/g-sync) + diagram 1
+    // (central) + explain 8 + ask 10 + persona 1 (central
+    // second-opinion) + slower 16 (3 central presses, 2 expansion,
+    // 1 g-pattern, 1 persona-central, 9 terms presses — the 3
+    // live-only finding cards f-critic-2/3/4 have no fixture card
+    // and are skipped by curation). The depth recordings are gone
+    // (issue #387: slower rewrites run on demand, which the builder
+    // does not consume). Journey-only manifest entries (the #413
+    // explain-pass reply, the keyed #417/#430 reader replies) are not
     // demo content and are skipped by the builder.
-    expect(counts).toHaveLength(64);
+    expect(counts).toHaveLength(60);
     expect(snapshot.files.map((f) => [f.fileKey, f.hunks.length])).toEqual([
       ["src-urllib3-connection.py", 2],
       ["test-test_connection.py", 3],
@@ -51,15 +48,15 @@ describe("snapshot build", () => {
       "problem",
       "central",
       "decisions",
-      "g-alt",
-      "g-regex",
-      "g-tests",
-      "g-reach",
+      "g-pattern",
+      "g-sync",
+      "g-checks",
+      "g-scope",
     ]);
     const finding = snapshot.pages.find((p) => p.id === "f-critic")!;
-    expect(finding.confidence).toBe("high");
+    expect(finding.confidence).toBe("medium");
     expect(snapshot.annotations.map((a) => a.id).sort()).toEqual(
-      ["t-diff", "t-seed", "t-sgperf", "t-sglf", "x-seed"].sort(),
+      ["t-diff", "t-seed", "t-sglf", "t-resync", "x-seed"].sort(),
     );
 
     // Seed state survived: tconn hunk 3 reviewed+folded (hunk notes are
@@ -86,12 +83,7 @@ describe("snapshot build", () => {
         "d-p5": "x",
         "d-p6": "x",
       },
-      concepts: [
-        "obs-fold",
-        "_normalize_header_value",
-        "_normalize_header_values",
-        "HTTPHeaderDict",
-      ],
+      concepts: ["obs-fold", "HTTPMessage", "HTTPHeaderDict", "unfolding"],
     });
     for (const page of snapshot.pages) {
       for (const card of page.cards) {

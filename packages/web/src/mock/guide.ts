@@ -40,8 +40,8 @@ function clone<T>(value: T): T {
 function addMockConceptLinks(pages: Page[]): Page[] {
   if (STATIC_DEMO) return pages;
   const links: [string, string][] = [
-    ["obsolete folded header lines", '<a class="cx" data-link="concept:obs-fold">obsolete folded header lines</a>'],
-    ["built the headers with", 'built the <a class="cx" data-link="concept:http-headers">headers</a> with'],
+    ["an obsolete fold", 'an <a class="cx" data-link="concept:obs-fold">obsolete fold</a>'],
+    ["split one header value across lines", 'split <a class="cx" data-link="concept:http-headers">one header value across lines</a>']
   ];
   const problem = pages.find((p) => p.id === "root")?.cards.find((c) => c.id === "problem");
   for (const block of problem?.blocks ?? []) {

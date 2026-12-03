@@ -24,7 +24,8 @@ import type {
   ReviewFile,
   ReviewSnapshot,
 } from "@unvibe/shared";
-import { GUIDE_PERSONA_ID, canonicalizeTarget, normalizeGlossary, parseId, parseReply, collectTargets, diagramHash, D2_MIN_VERSION, DEFAULT_REVIEW_VIEW_PREFS } from "@unvibe/shared";
+import { GUIDE_PERSONA_ID, canonicalizeTarget, cleanCardTitle, normalizeGlossary, parseId, parseReply, collectTargets, diagramHash, D2_MIN_VERSION, DEFAULT_REVIEW_VIEW_PREFS, stripLeadingNarration, unfuseFirstHeading } from "@unvibe/shared";
+import { dropReaderPreamble, isNarrationCard, readerCardId } from "../pipeline/apply.js";
 import { classifyFile, fileKeyForPath } from "../ingest/classify.js";
 import { renderMarkdownBlocks } from "../ingest/description.js";
 import { parseUnifiedDiff } from "../ingest/diff.js";
@@ -129,6 +130,19 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
   );
 
   const textOf = (file: string): string => read(path.join("recordings", file));
+  // Issue #441: page-building parses run the recording text through
+  // the unfuse + strip the live pipeline's fallback uses, so a
+  // repaired-but-still-narrating reply lands in the fixture already
+  // stripped and the static demo agrees with a stripped live review.
+  // No-op when clean.
+  const strippedOf = (file: string): string => stripLeadingNarration(unfuseFirstHeading(textOf(file)));
+  // Issue #441: drop the critic's untitled working-narration cards before
+  // grouping, exactly like criticApplyAll in pipeline/apply.ts.
+  const dropNarrationCards = <C extends { title: string | null; blocks: Block[] }>(cards: C[]): C[] => {
+    let out = cards;
+    while (out.length > 0 && isNarrationCard(out[0])) out = out.slice(1);
+    return out;
+  };
 
   // --- canonical targets -----------------------------------------------
   // Stored citations use canonical file keys (like the live pipeline);
@@ -174,22 +188,20 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
     });
 
   // --- pages -----------------------------------------------------------
-  const reader = parseReply(textOf("reader.md"));
+  // The live run clears pre-heading narration when the first tool call
+  // lands, so a fused heading ("…breaks.## Evidence") starts its own
+  // section here exactly as it effectively did live (`unfuseFirstHeading`
+  // runs before the strip). An untitled first section left over is the
+  // pipeline's own preamble drop (`dropReaderPreamble` below).
+  const reader = parseReply(strippedOf("reader.md"));
   const readerCardIds = (reader.data?.cardIds as string[] | undefined) ?? [];
-  // Card ids mirror the live pipeline (`readerCardId` in
-  // `pipeline/apply.ts`: explicit ids, then title match, then index).
-  // The current prompts emit no card ids, so titles decide.
-  const titleCardId = (title: string | null, i: number): string => {
-    if (readerCardIds[i]) return readerCardIds[i];
-    const t = (title ?? "").trim().toLowerCase();
-    if (t === "the problem") return "problem";
-    if (t === "the central idea" || t === "the central change") return "central";
-    if (t === "decisions and questions") return "decisions";
-    if (t === "names") return "names";
-    return `reader-${i}`;
-  };
-  const rootCards: Card[] = reader.cards.map((c, i) =>
-    mkCard(titleCardId(c.title, i), "root", c.title, canonBlocks(c.blocks)),
+  // Card ids mirror the live pipeline exactly (`readerCardId` in
+  // `pipeline/apply.ts`: explicit ids, then title match, then the index
+  // fallback). The current prompts emit no card ids, so titles then
+  // position decide.
+  const readerCards = dropReaderPreamble(reader.cards);
+  const rootCards: Card[] = readerCards.map((c, i) =>
+    mkCard(readerCardId(i, readerCardIds, c.title), "root", cleanCardTitle(c.title), canonBlocks(c.blocks)),
   );
 
   // Issue #252: the reader's glossary rides the snapshot (shared term list).
@@ -216,7 +228,7 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
   for (const key of goDeeperKeys) {
     const entry = manifest.recordings.find((e) => e.kind === "go-deeper" && e.key === key);
     if (!entry) throw new Error(`go-deeper recording missing for pending direction "${key}" (manifest)`);
-    const parsed = parseReply(textOf(entry.file));
+    const parsed = parseReply(strippedOf(entry.file));
     const cardId = (parsed.data?.cardId as string | undefined) ?? `g-${key}`;
     const title = (parsed.data?.title as string | undefined) ?? null;
     rootCards.push(mkCard(cardId, "root", title, canonBlocks(parsed.blocks)));
@@ -237,7 +249,8 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
   ];
 
   for (const entry of manifest.recordings.filter((e) => e.kind === "critic")) {
-    const parsed = parseReply(textOf(entry.file));
+    const parsed = parseReply(strippedOf(entry.file));
+    const cards = dropNarrationCards(parsed.cards);
     // #215: one critic recording carries 1-3 findings (findings array).
     const findings = (parsed.data?.findings as { id?: string; title?: string; confidence?: string; summary?: string; cardIds?: string[] }[] | undefined) ?? null;
     if (findings) {
@@ -254,7 +267,7 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
         usedIds.add(pageId);
         const cardIds = f.cardIds ?? [];
         const take = cardIds.length > 0 ? cardIds.length : 2;
-        const slice = parsed.cards.slice(cursor, cursor + take);
+        const slice = cards.slice(cursor, cursor + take);
         cursor += take;
         pages.push({
           id: pageId,
@@ -263,7 +276,7 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
           parent: "root",
           ...(f.confidence ? { confidence: f.confidence } : {}),
           ...(f.summary ? { summary: f.summary } : {}),
-          cards: slice.map((c, i) => mkCard(cardIds[i] ?? `${pageId}-${i}`, pageId, c.title, canonBlocks(c.blocks))),
+          cards: slice.map((c, i) => mkCard(cardIds[i] ?? `${pageId}-${i}`, pageId, cleanCardTitle(c.title), canonBlocks(c.blocks))),
         });
       }
       continue;
@@ -281,20 +294,19 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
       parent: "root",
       ...(finding.confidence ? { confidence: finding.confidence } : {}),
       ...(finding.summary ? { summary: finding.summary } : {}),
-      cards: parsed.cards.map((c, i) =>
-        mkCard(cardIds[i] ?? `${entry.key}-${i}`, entry.key!, c.title, canonBlocks(c.blocks)),
+      cards: cards.map((c, i) =>
+        mkCard(cardIds[i] ?? `${entry.key}-${i}`, entry.key!, cleanCardTitle(c.title), canonBlocks(c.blocks)),
       ),
     });
   }
 
   // Finding → suggested-comment links (PRD §4.9): the seed threads below
   // exist with fixed ids, so the finding pages link them directly.
-  // Issue #341: page ids mirror the live pipeline (f-critic, f-critic-2).
-  // The critic lists adjacent-folds first (finding 0 → t-sgperf) and
-  // bare-LF second (finding 1 → t-sglf).
+  // Issue #432: each re-recorded finding page links its own finding's
+  // suggested thread (bare-LF → t-sglf, resync → t-resync).
   const findingComment: Record<string, { thread: string; diff: string }> = {
-    "f-critic": { thread: "t-sgperf", diff: `diff:${keyAliases["tconn"]}:220` },
-    "f-critic-2": { thread: "t-sglf", diff: `diff:${keyAliases["conn"]}:86` },
+    "f-critic": { thread: "t-sglf", diff: `diff:${keyAliases["conn"]}:86` },
+    "f-critic-2": { thread: "t-resync", diff: `diff:${keyAliases["conn"]}:105` },
   };
   for (const page of pages) {
     if (page.kind !== "finding") continue;
@@ -323,7 +335,7 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
   // pipeline stores it.
   const connKey = meta.keyAliases["conn"];
   const tconnKey = meta.keyAliases["tconn"];
-  const explainSeed = parseReply(textOf("explain-obsfold.md"));
+  const explainSeed = parseReply(textOf("explain-obs-fold.md"));
   const mkCommentReply = (who: "you" | "agent", text: string, suggested = false): import("@unvibe/shared").Reply => {
     const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     return {
@@ -359,10 +371,12 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
       id: "x-seed",
       type: "thread",
       anchor: {
+        // Re-anchored to the re-recorded guide (#432): problem#b1
+        // names HTTPMessage verbatim exactly once.
         host: { kind: "block", blockId: "problem#b1" },
-        quotedText: "obs-fold",
-        prefix: "header lines ( ",
-        suffix: " ), where a",
+        quotedText: "HTTPMessage",
+        prefix: "into a mapping called ",
+        suffix: ", and urllib3's connection then copies that mapping",
         position: 0,
         version: 1,
       },
@@ -387,10 +401,12 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
       id: "t-seed",
       type: "thread",
       anchor: {
+        // Re-anchored to the re-recorded guide (#432): central#b2 no
+        // longer mentions the original message; the rewrite sentence does.
         host: { kind: "block", blockId: "central#b2" },
-        quotedText: "the original message",
-        prefix: "headers on ",
-        suffix: ", so the",
+        quotedText: "the message rewrite only runs when at least one value actually changed",
+        prefix: "pass through untouched, and ",
+        suffix: "",
         position: 0,
         version: 1,
       },
@@ -417,15 +433,18 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
       },
       open: true,
       pinned: false,
-      replies: [mkCommentReply("agent", suggestedText(1), true)],
+      // First finding's suggestion (#432: bare-LF is findings[0] now).
+      replies: [mkCommentReply("agent", suggestedText(0), true)],
       post: false,
     },
     {
-      id: "t-sgperf",
+      // Second finding's suggestion (#432: the re-recorded critic finds
+      // bare-LF plus resync, no adjacent-folds; t-sgperf is gone).
+      id: "t-resync",
       type: "thread",
       anchor: {
-        host: { kind: "diff-line", fileKey: tconnKey, line: 220 },
-        quotedText: "one  three",
+        host: { kind: "diff-line", fileKey: connKey, line: 105 },
+        quotedText: "for name, _ in header_items:",
         prefix: "",
         suffix: "",
         position: 0,
@@ -433,7 +452,7 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
       },
       open: true,
       pinned: false,
-      replies: [mkCommentReply("agent", suggestedText(0), true)],
+      replies: [mkCommentReply("agent", suggestedText(1), true)],
       post: false,
     },
     {
@@ -533,7 +552,11 @@ export function buildSnapshot(fixturesDir: string): BuiltSnapshot {
       failures.push({ file: entry.file, detail: `trailing JSON ${parsed.splitError.kind}: ${parsed.splitError.message}` });
       continue;
     }
-    if (parsed.splitError?.kind === "missing") {
+    // Slower replies apply without a trailing JSON block (the live jobs
+    // finished without one), so the fixture does not require it — but
+    // their citations and links are still validated below like the
+    // pipeline's own citation pass. Every other kind refuses here.
+    if (parsed.splitError?.kind === "missing" && entry.kind !== "slower") {
       failures.push({ file: entry.file, detail: `missing trailing JSON block` });
       continue;
     }

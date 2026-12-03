@@ -1,20 +1,22 @@
-The rewrite has no other way to put a header back in a given position, so the order of the re-added headers is the order of the final `_headers` list. `message[name] = value` only appends, as I know `email.message.Message` from the stdlib (not re-read here). `del message[name]` removes every field with that name. Neither can replace one field in place. The loop is therefore delete everything, then replay `header_items` in sequence, and replaying is the only thing that sets the final order. [[diff:src-urllib3-connection.py:105-108]]
+Pulling the duplicate-ordering code and tests to check if one case is enough.That lookup missed — I'll gather the implementation and test evidence directly.No — it shows the rebuild preserves order for that shape, but it is the only same-case interleaving checked.
 
-**What would break otherwise.** Take `X-First`, `Set-Cookie` (folded), `X-Second`, `Set-Cookie`. If the code fixed each name separately (delete `Set-Cookie`, re-add the cleaned value), the `Set-Cookie` fields would move to the end, and both would be gone from between `X-First` and `X-Second`. Deleting all names first leaves an empty message. Replaying `header_items` then rebuilds the original interleaving. The unit test pins exactly this with `message.items() == expected` and `get_all("Set-Cookie") == ["a=1 two", "b=2"]`. [[diff:test-test_connection.py:226-249]]
+The implementation deletes every field from `HTTPMessage` and re-adds the unfolded list in order when any value changed [[diff:src-urllib3-connection.py:91-110]]. That delete-all plus re-add is what has to preserve names, order and duplicates while keeping `HTTPMessage` and `HTTPHeaderDict` in agreement for cookie consumers.
 
-**What the replay also assumes.**
-- `__setitem__` neither merges, replaces nor rejects a second field with the same name. I believe `compat32` has no duplicate limit, so it just appends. I haven't confirmed that here.
-- Names come from `message.items()`, so each field is re-added with the casing it had. Case-insensitive `del` would mean differently-cased duplicates are removed together, but the replay restores them in order. That case is untested. [[diff:src-urllib3-connection.py:94-100]]
+The unit test pins that path for one shape: `X-First`, folded `Set-Cookie`, `X-Second`, plain `Set-Cookie`, then checks the returned list, `HTTPMessage.items()`, `get_all("Set-Cookie")`, payload, policy and defects identity [[diff:test-test_connection.py:226-249]]. If `del message[name]` removed all matches instead of one, the second `del Set-Cookie` would fail, so the test does lock single-delete semantics on the tested Python.
 
-**Why it matters for the contract.** Cookie consumers read `get_all("Set-Cookie")` in order, and for cookies with the same name the order can decide which value wins. The rewrite has to leave `_original_response.msg` exactly as the server sent it, except for the unfolding. `HTTPHeaderDict` doesn't depend on this, because it is built from the returned `header_items` list, which already has the right order. Only the in-place message does. [[diff:src-urllib3-connection.py:110]] [[diff:src-urllib3-connection.py:650-651]]
+What it does not cover:
 
-**The cost.** Order preservation is a property of the whole loop, not of any one line. Someone could "simplify" it into a per-name rewrite and still pass the single-name checks. Only the interleaved case in the unit test would catch that. The delete step is also quadratic in the number of headers, though bounded by `http.client`'s header cap (I recall `_MAXHEADERS = 100`, unverified).
+* case-variant duplicates — no `Set-Cookie` vs `set-cookie` case;
+* both duplicates containing `obs-fold`, or the second duplicate folded;
+* many-header behaviour — each `del` scans, so `n` headers pays `O(n²)` deletes.
+
+The socket test adds a second duplicate check through the real parser, with a folded first `Set-Cookie` and agreement required in both `HTTPHeaderDict` and `HTTPMessage` [[diff:test-with_dummyserver-test_socketlevel.py:99-103]] [[diff:test-with_dummyserver-test_socketlevel.py:124-146]]. Trust the ordering for the common interleaved same-case case; add a case-variant and both-folded unit case plus a many-header regression to close the gap.
 
 ### Follow-ups
 
-- Does the replay keep each name's original casing when fields differ only in case? | ask: If a response has "Set-Cookie" and "set-cookie" as separate fields, what does `_normalize_header_values` leave in the message and in `HTTPHeaderDict`?
-- Which test fails if the loop re-adds per name instead of replaying `header_items`? | ask: If `_normalize_header_values` deleted and re-added one name at a time, which assertion in `test_normalize_header_values_preserves_message` would fail first?
+* Hold `HTTPMessage` across `unfolding` with case-variant duplicate `Set-Cookie` where both contain `obs-fold`: do `HTTPMessage` and `HTTPHeaderDict` keep order and duplicates?
+* Drive that same response with 500 ordinary fields plus one fold: does time stay linear and do `HTTPMessage` and `HTTPHeaderDict` still agree?
 
 ```json
-{"anchor": {"quote": "so duplicate names keep their order", "hostBlock": "card:g-alt"}, "contribute": {"open_questions": ["Does compat32 Message.__setitem__ always append without a duplicate check, and does re-adding preserve the original name casing when two fields differ only in case?"]}}
+{"anchor": {"quote": "interleaved duplicates", "block": "card:decisions#b6"}}
 ```

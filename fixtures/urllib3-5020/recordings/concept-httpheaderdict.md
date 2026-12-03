@@ -1,61 +1,54 @@
-## HTTPHeaderDict
+`HTTPHeaderDict` is what urllib3 builds from the parsed response for callers to read.
 
-`HTTPHeaderDict` is urllib3's response header mapping. It is a case-insensitive mapping that can hold several values for one name, such as two `Set-Cookie` fields. `getresponse` builds it from the header items of the `http.client` response message. The PR does not change the class. It changes what goes into it. [[diff:src-urllib3-connection.py:647-651]]
+In the `getresponse` path, the code first runs `unfolding` over `HTTPMessage` to get a cleaned name-value list, then builds `HTTPHeaderDict` from that list:
 
-The mapping is one of two copies of the headers on a response. The other is the original `http.client.HTTPMessage`, which stays on the response as `_original_response.msg`. Before this change, `getresponse` copied `httplib_response.msg.items()` into `HTTPHeaderDict` unchanged. A value with an `obs-fold` therefore kept its raw `\r\n` in both copies. [[diff:src-urllib3-connection.py:647-651]] [[desc:d-p1]]
+```python
+header_items = _normalize_header_values(httplib_response.msg)
+headers = HTTPHeaderDict(header_items)
+```
+[[diff:src-urllib3-connection.py:647-651]]
 
-### Why it matters here
+That construction keeps `HTTPHeaderDict` and `HTTPMessage` synchronized [[desc:d-p2]]. `HTTPMessage` is the parser mapping that holds response headers as first read from the socket; `HTTPHeaderDict` is derived from it, but downstream cookie consumers can read either copy.
 
-The fix has to leave the two copies in agreement. The description says that keeping `HTTPHeaderDict` and the original `HTTPMessage` synchronized is what stops cookie consumers such as Requests from re-emitting raw CRLF. [[desc:d-p2]]
+`obs-fold` is a header value split across lines by a line break followed by spaces or a tab. `unfolding` is replacing each folded line break and its surrounding whitespace with one space. The `unfolding` scan substitutes one space for the whole run [[diff:src-urllib3-connection.py:80-88]], and the `HTTPMessage` rewrite preserves names, ordering, duplicate fields, and parser state [[diff:src-urllib3-connection.py:91-110]].
 
-The change achieves this by making `_normalize_header_values` the single source for both copies. It unfolds each value, writes the changed values back into the message, and returns the cleaned items. `getresponse` then builds `HTTPHeaderDict` from those returned items rather than reading `msg` a second time. [[diff:src-urllib3-connection.py:91-110]] [[diff:src-urllib3-connection.py:650-651]]
+Why `HTTPHeaderDict` matters here is that it is only one of two holders of the same header fields. Python's `http.client` parser preserves `obs-fold` verbatim inside `HTTPMessage` [[desc:d-p1]], so without extra work both `HTTPMessage` and the `HTTPHeaderDict` built from it would still contain a raw CRLF.
 
-One alternative was to clean only the `HTTPHeaderDict` copy. That would make `r.headers` look correct while `_original_response.msg` kept the CRLF, so the bug would remain for consumers that read the message. The description gives this as the reason for syncing both. [[desc:d-p2]]
+The decision in this change is to do `unfolding` once in the connection layer just before `HTTPHeaderDict` is built, and to rewrite `HTTPMessage` in place to match, rather than putting the logic inside `HTTPHeaderDict` itself or in each consumer [[diff:src-urllib3-connection.py:91-110]] [[diff:src-urllib3-connection.py:647-651]]. The reason for centralizing there is inferred, not stated: every response flowing through that `getresponse` path is then handled once, but any code that reads `HTTPMessage` through a different path would not be covered.
 
-Another alternative was to unfold inside `HTTPHeaderDict` itself. That would put `http.client`-specific cleanup into a general container. I infer this was not chosen, because the PR does not touch the class and keeps the helpers private to `connection.py`. The author does not state the reason.
+The alternative that was not chosen would be to build a cleaned `HTTPHeaderDict` while leaving `HTTPMessage` untouched. That would leave raw CRLF in `HTTPMessage`, so a cookie consumer such as Requests reading `HTTPMessage` directly could re-emit the raw line break on a later request instead of seeing one unfolded value [[desc:d-p2]]. The chosen rebuild deletes every field from `HTTPMessage` and re-inserts the cleaned pairs in order, preserving identity while synchronizing contents with `HTTPHeaderDict`, at the cost of touching every field when any one field contains `obs-fold`.
 
-The class also keeps duplicates. The returned items are a list of `(name, value)` pairs, so two `Set-Cookie` entries stay two entries and keep their order. [[diff:test-test_connection.py:238-246]]
-
-### Example
-
-The socket test sends a folded `Set-Cookie` and checks both copies:
-
-- Wire: `Set-Cookie: ___utmvbtouVBFmB=gZg\r\n    XbNOjalT: Lte; path=/; Max-Age=900`, then `Set-Cookie: ordinary=1; Path=/`.
-- `HTTPHeaderDict`: `r.headers.getlist("set-cookie")` gives `["___utmvbtouVBFmB=gZg XbNOjalT: Lte; path=/; Max-Age=900", "ordinary=1; Path=/"]`.
-- Message: `r._original_response.msg.get_all("set-cookie")` gives the same list.
-- Every value in `r.headers` is free of `\r` and `\n`.
-
-[[diff:test-with_dummyserver-test_socketlevel.py:99-103]] [[diff:test-with_dummyserver-test_socketlevel.py:124-137]] [[diff:test-with_dummyserver-test_socketlevel.py:142-145]]
+The invariant after the step is that no value in either `HTTPHeaderDict` or `HTTPMessage` contains a raw carriage return or line feed introduced by `obs-fold`, and the two agree on each name-value pair including duplicates and order. The socket test enforces agreement on `Set-Cookie` pairs and checks that `HTTPMessage` observed through the stored response matches `HTTPHeaderDict` [[diff:test-with_dummyserver-test_socketlevel.py:124-146]], and the unit test enforces agreement on order, duplicates, payload, policy, and defects [[diff:test-test_connection.py:236-249]].
 
 ```d2
 direction: right
-
-msg: "HTTPMessage\n(folded values)"
-norm: "_normalize_header_values" {
+msg_dirty: "HTTPMessage\nwith obs-fold" {
   link: "diff:src-urllib3-connection.py:91-110"
 }
-back: "msg rewritten\nin place" {
-  link: "diff:src-urllib3-connection.py:102-108"
+unfold: "unfolding" {
+  link: "diff:src-urllib3-connection.py:80-88"
 }
-items: "cleaned items" {
-  link: "diff:src-urllib3-connection.py:110"
+dict_clean: "HTTPHeaderDict\nno raw CRLF" {
+  link: "diff:src-urllib3-connection.py:647-651"
 }
-hd: "HTTPHeaderDict" {
-  link: "diff:src-urllib3-connection.py:650-651"
-}
-msg -> norm
-norm -> back
-norm -> items
-items -> hd
+msg_dirty -> unfold -> dict_clean
+msg_dirty.class: [bad]
+dict_clean.class: [ok]
 ```
 
-Caption: Both the message and `HTTPHeaderDict` are fed from one pass over the values.
+Concrete trace from the socket test:
+
+- Wire bytes: `Set-Cookie: ___utmvbtouVBFmB=gZg\r\n    XbNOjalT: Lte; path=/; Max-Age=900` [[diff:test-with_dummyserver-test_socketlevel.py:99-118]]
+- `HTTPMessage` initially stores one value containing the embedded break plus surrounding spaces.
+- `unfolding` replaces that whole break-and-whitespace run with a single space.
+- Both `HTTPHeaderDict` and `HTTPMessage` then expose `___utmvbtouVBFmB=gZg XbNOjalT: Lte; path=/; Max-Age=900` [[diff:test-with_dummyserver-test_socketlevel.py:124-127]] [[diff:test-with_dummyserver-test_socketlevel.py:139-146]]
+- The general rule is one space per `obs-fold`, no matter how many spaces or tabs surrounded the break [[diff:test-test_connection.py:214-224]].
 
 ### Follow-ups
 
-- Does `HTTPHeaderDict` merge duplicate `Set-Cookie` fields, and does that change what the tests see? | ask: How does HTTPHeaderDict store duplicate Set-Cookie entries built from the list of tuples that _normalize_header_values returns, and why does getlist still give two items?
-- Could the returned items and `msg` ever disagree? | ask: Can the items returned by _normalize_header_values differ from the rewritten HTTPMessage, for example when two headers differ only in name casing?
-- Why build `HTTPHeaderDict` from the return value rather than from `msg`? | ask: What would change if getresponse built HTTPHeaderDict from httplib_response.msg.items() after _normalize_header_values ran?
+- Send `Set-Cookie: a=1\r\n two` through a live socket and compare `HTTPHeaderDict` against `HTTPMessage`: do both show `a=1 two` with no `\r` or `\n`, and what would it prove if only `HTTPHeaderDict` did?
+- After `unfolding` rewrites `HTTPMessage` by delete and re-insert, does `.items()` on that same `HTTPMessage` object still return duplicate `Set-Cookie` entries in original order — how would you check with three duplicates in mixed case?
+- If a response reaches a caller without passing through the `getresponse` `unfolding` step, what does `HTTPHeaderDict` contain for an `obs-fold` value, and where would you add an assertion to catch it?
 
 ```json
 {"title": "HTTPHeaderDict"}

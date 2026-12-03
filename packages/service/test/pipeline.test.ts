@@ -135,15 +135,15 @@ describe("pipeline demo e2e (replay)", () => {
         expect(a.type).toBe("thread");
       }
       // threads.ts assigns `ann_` ids (not the fixture seed ids); match
-      // the bare-LF draft by its suggested text instead (Sonnet re-record
-      // wording, #341: "a socket test with bare-LF folds").
+      // the bare-LF draft by its suggested text instead (spark re-record
+      // wording, #432: "Should LF-only ...").
       const replyText = (r: { blocks?: { type: string }[] }): string =>
         ((r.blocks ?? []) as { type: string; text?: string }[])
           .filter((b) => b.type === "paragraph")
           .map((b) => b.text ?? "")
           .join(" ");
       const tlf = snap.annotations.find((a) =>
-        a.replies.some((r) => r.kind === "comment" && r.suggested && replyText(r).includes("bare-LF folds")),
+        a.replies.some((r) => r.kind === "comment" && r.suggested && replyText(r).includes("LF-only")),
       );
       expect(tlf).toBeDefined();
       expect(tlf?.anchor.host).toMatchObject({ kind: "diff-line" });

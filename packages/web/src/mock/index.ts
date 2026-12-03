@@ -191,13 +191,9 @@ function seedHunkStates(): Map<string, HunkState> {
               : f.path === "changelog/1362.bugfix.rst"
                 ? "routine"
                 : "mechanical";
-      if (f.path === "src/urllib3/connection.py") plotlines[h.contentHash] = "unfold";
-      else if (f.path === "test/test_connection.py") plotlines[h.contentHash] = "unfold-tests";
-      else if (f.path === "test/with_dummyserver/test_socketlevel.py" && i === 1) {
-        plotlines[h.contentHash] = "unfold-tests";
-      }
-      // The socket-level import and the changelog entry stay unassigned:
-      // they read as "other" in the filter.
+      // Issue #432: the re-recorded guide claims every hunk for its
+      // single plotline, so there is no "other" row.
+      plotlines[h.contentHash] = "unfold-obs-fold";
     });
   }
   for (const f of MOCK_FILES) {
@@ -228,20 +224,16 @@ function seedHunkStates(): Map<string, HunkState> {
 
 /**
  * Issue #169: the demo's plotlines — what the reader would name for the
- * bundled change. The socket-level import and the changelog entry stay
- * unassigned, so they read as "other".
+ * bundled change. Issue #432: the re-recorded reader names one plotline
+ * ("Unfold obsolete folded response headers", 8/8); every hunk is
+ * assigned, so there is no "other" row.
  */
 const MOCK_PLOTLINES: Plotline[] = [
   {
-    id: "unfold",
-    name: "Unfold folded values",
-    description: "Normalize obsolete folds before reading headers.",
-  },
-  {
-    id: "unfold-tests",
-    name: "Prove the unfolding works",
-    description: "Unit and socket-level coverage for the new behaviour.",
-    buildsOn: "unfold",
+    id: "unfold-obs-fold",
+    name: "Unfold obsolete folded response headers",
+    description:
+      "Replace each folded line break with one space and keep both header holders in sync, with socket and unit coverage.",
   },
 ];
 
@@ -798,19 +790,20 @@ let mockPages: import("@unvibe/shared").Page[] = JSON.parse(
 ) as import("@unvibe/shared").Page[];
 
 /**
- * Seed mock D2 cases into the first go-deeper card (issue #341: the
- * re-recorded reader's pending cards replaced g-flow with g-inplace, and
- * no page embeds a diagram anymore). The fixture's own recorded
- * on-demand diagram block (rendered fixture SVGs served by `diagramSvg`
- * below) covers the ok path; the seeds add an unverified-anchor block,
- * an unavailable block (no binary), a failed-compile block (plain
- * fallback + retry, #130) and a multi-line-label block, so mock-mode
- * tests exercise those branches without touching the fixture.
+ * Seed mock D2 cases into the first go-deeper card (issue #432: the
+ * re-recorded reader's pending cards are g-pattern/g-sync/g-checks/
+ * g-scope, and no page embeds a diagram anymore). The fixture's own
+ * recorded on-demand diagram block (rendered fixture SVGs served by
+ * `diagramSvg` below) covers the ok path; the seeds add an
+ * unverified-anchor block, an unavailable block (no binary), a
+ * failed-compile block (plain fallback + retry, #130) and a
+ * multi-line-label block, so mock-mode tests exercise those branches
+ * without touching the fixture.
  */
 function seedMockD2Diagrams(pages: import("@unvibe/shared").Page[]): void {
   const card = pages
     .find((p) => p.id === "root")
-    ?.cards.find((c) => c.id === "g-alt");
+    ?.cards.find((c) => c.id === "g-pattern");
   if (!card || card.blocks.some((b) => b.id === "b-mock-d2-edge")) return;
   const real = demoRealDiagramBlock();
   card.blocks = [
@@ -1248,7 +1241,7 @@ function seedReviewList(): ReviewSummary[] {
       repoId: "urllib3",
       repoOwner: "urllib3",
       repoName: "urllib3",
-      title: "Unfold obsolete folded response header values",
+      title: "Unfold obsolete folded response headers",
       branch: "fix-obs-fold",
       prNumber: 5020,
       createdAt: NOW - 3600000,
@@ -2286,7 +2279,7 @@ export const mockApi = {
     const authoring: RepoChange[] = [
       {
         kind: "pr",
-        title: "Unfold obsolete folded response header values",
+        title: "Unfold obsolete folded response headers",
         prNumber: 5020,
         branch: "fix-obs-fold",
         author: "you",

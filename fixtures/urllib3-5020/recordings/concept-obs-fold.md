@@ -1,49 +1,59 @@
-An `obs-fold` is the obsolete HTTP/1.x way to continue a header field value on the next line: a CRLF followed by at least one SP or HTAB inside the value. RFC 9112 tells a recipient to replace each one with SP before it interprets the value. The description states it this way: each "OWS CRLF RWS sequence" becomes a single space. [[desc:d-p1]]
+# obs-fold
 
-In this change the concept shows up in three places:
+## What obs-fold is here
 
-- **The pattern.** `_OBSOLETE_FOLD_RE` is `(?:(?<![ \t])[ \t]+)?\r\n[ \t]+`. The optional leading group is the OWS before the CRLF. The required CRLF and trailing whitespace are the RWS that marks a continuation. [[diff:src-urllib3-connection.py:80-82]]
-- **The single-value rule.** `_normalize_header_value` returns the value unchanged if it has no `\r\n`. Otherwise it replaces every match with one space. [[diff:src-urllib3-connection.py:85-88]]
-- **The message-level rule.** `_normalize_header_values` applies that rule to every `HTTPMessage` item. [[diff:src-urllib3-connection.py:91-110]]
+As this change uses it, `obs-fold` is a header value split across lines by a line break followed by spaces or a tab.
 
-## Why it matters here
+Python's `http.client` preserves `obs-fold` in `HTTPMessage` values [[desc:d-p1]]. This change treats each RFC 9112 OWS CRLF RWS sequence as `obs-fold` for `unfolding` before `HTTPHeaderDict` or downstream consumers interpret the value [[desc:d-p1]].
 
-Python's `http.client` does not unfold. It keeps the raw CRLF inside the `HTTPMessage` values. Before the change, `getresponse` copied those values straight into `HTTPHeaderDict`. A folded `Set-Cookie` therefore reached consumers with `\r\n` embedded in it. [[desc:d-p1]] [[diff:src-urllib3-connection.py:647-651]]
+In code, `obs-fold` is the pattern `_OBSOLETE_FOLD_RE` matches: an optional run of spaces and tabs before the break plus required spaces or tab after the break [[diff:src-urllib3-connection.py:80-88]]:
 
-The `obs-fold` has to be removed from two places. One is `HTTPHeaderDict`. The other is the original `HTTPMessage`, because the description says cookie consumers such as Requests read the message and could re-emit the raw CRLF. [[desc:d-p2]]
+```python
+_OBSOLETE_FOLD_RE = re.compile(r"(?:(?<![ \t])[ \t]+)?\r\n[ \t]+")
+```
 
-The alternative would be to clean only the `HTTPHeaderDict` copy. That would leave the fold in the message, which is the part Requests reads. The change instead writes the cleaned values back into the same `HTTPMessage` object. [[diff:src-urllib3-connection.py:102-108]]
+`unfolding` is replacing each folded line break and its surrounding whitespace with one space [[desc:d-p1]]. Values without `\r\n` take an early return and pass through untouched [[diff:src-urllib3-connection.py:80-88]]. The `HTTPMessage` rewrite only runs when at least one value actually changed [[diff:src-urllib3-connection.py:91-110]].
 
-Two details of the unfolding rule are easy to get wrong:
+## Why obs-fold matters here
 
-- **Whitespace around the CRLF is absorbed.** `"before \t\r\n\t  after"` becomes `"before after"`, not `"before \t after"`. [[diff:test-test_connection.py:218]]
-- **Each fold becomes exactly one space.** `"one\r\n \r\n\tthree"` becomes `"one  three"` with two spaces. The lookbehind stops the second match from absorbing the space the first fold produced. This differs from the description's "adjacent folds collapse to one space". [[diff:test-test_connection.py:220]] [[desc:d-p6]]
+`HTTPMessage` preserves `obs-fold` verbatim, so the stored string still contains a raw carriage-return line-feed [[desc:d-p1]] [[diff:test-with_dummyserver-test_socketlevel.py:99-118]]. That raw line break then leaked into visible behaviour: `obs-fold` in `Set-Cookie` stayed present in both `HTTPHeaderDict` and `HTTPMessage`, so a cookie consumer such as Requests could re-emit the raw line break on a later request instead of seeing one value produced by `unfolding` [[desc:d-p2]].
 
-A bare `\r\n` that is not followed by SP or HTAB is not an `obs-fold` under this pattern, so it is left alone. The tests never exercise that case. [[diff:src-urllib3-connection.py:82]]
+The central mechanism is `unfolding` once at the point where the response is built, and handing the resulting list to both `HTTPMessage` and `HTTPHeaderDict` so neither holder of the headers keeps a raw line break [[desc:d-p1]] [[desc:d-p2]] [[diff:src-urllib3-connection.py:647-651]].
+
+The change embodies three decisions about `obs-fold`:
+
+Replacing each `obs-fold` with a single space follows the `unfolding` rule attributed to the current header standard, rather than deleting the break or keeping the surrounding whitespace verbatim [[desc:d-p1]] [[diff:src-urllib3-connection.py:80-88]]. The inferred reason is that deletion would join two tokens with no separator while keeping the raw whitespace would preserve alignment spaces that were never part of the value.
+
+Matching an optional run before the break only when that run does not start at the beginning of a whitespace run trades a harder-to-read pattern for linear-time behaviour on long values. That reason is stated in the code comment, which says starting the optional match at the beginning of a whitespace run avoids quadratic backtracking [[diff:src-urllib3-connection.py:80-88]].
+
+Placing responsibility in the connection layer, called just before `HTTPHeaderDict` is built, means every response flowing through that `getresponse` path receives `unfolding` once. The reason is inferred from placement, not stated. Any code reading `HTTPMessage` through a different path would not be covered [[diff:src-urllib3-connection.py:91-110]] [[diff:src-urllib3-connection.py:647-651]].
+
+When any value changes, the code deletes every field from `HTTPMessage` and re-inserts the result of `unfolding` in order, preserving the identity of `HTTPMessage` while synchronising its contents with `HTTPHeaderDict` [[desc:d-p2]] [[diff:src-urllib3-connection.py:91-110]]. An alternative that only replaced changed fields in place would avoid rebuilding untouched fields but would need to handle duplicate names and ordering explicitly. The chosen rebuild keeps names, ordering, duplicate fields, payload, policy, and defects, at the cost of touching every field when any one field contains `obs-fold` [[diff:test-test_connection.py:226-249]].
 
 ## Example
 
-This is the socket test's folded `Set-Cookie`. The server sends the cookie over two lines:
+Response bytes carry:
 
+```http
+Set-Cookie: ___utmvbtouVBFmB=gZg
+    XbNOjalT: Lte; path=/; Max-Age=900
 ```
-Set-Cookie: ___utmvbtouVBFmB=gZg\r\n
-    XbNOjalT: Lte; path=/; Max-Age=900\r\n
+
+`HTTPMessage` stores the two physical lines as one value containing the embedded break plus surrounding spaces [[diff:test-with_dummyserver-test_socketlevel.py:99-118]]. `unfolding` replaces that whole break-and-whitespace run with a single space, so both `HTTPHeaderDict` and `HTTPMessage` expose:
+
+```http
+___utmvbtouVBFmB=gZg XbNOjalT: Lte; path=/; Max-Age=900
 ```
 
-[[diff:test-with_dummyserver-test_socketlevel.py:101-102]]
+[[diff:test-with_dummyserver-test_socketlevel.py:99-127]] [[diff:test-with_dummyserver-test_socketlevel.py:139-146]]
 
-| | Value |
-|---|---|
-| Before (`http.client` message) | `___utmvbtouVBFmB=gZg\r\n    XbNOjalT: Lte; path=/; Max-Age=900` |
-| After (`HTTPHeaderDict` and `msg`) | `___utmvbtouVBFmB=gZg XbNOjalT: Lte; path=/; Max-Age=900` |
-
-The CRLF and the four spaces after it are one match, so they become a single space. The test then checks both `r.headers.getlist("set-cookie")` and `_original_response.msg.get_all("set-cookie")` against the unfolded value. [[diff:test-with_dummyserver-test_socketlevel.py:124-146]]
+The general rule is one space per `obs-fold`, no matter how many spaces or tabs surrounded the break: `before \r\n after`, `before \r\n\tafter`, `before\t\r\n after`, and `before\t\r\n\tafter` all become `before after` through `unfolding`, while `one\t two` with no line break passes through unchanged [[diff:test-test_connection.py:214-224]] [[diff:test-with_dummyserver-test_socketlevel.py:104-133]].
 
 ### Follow-ups
 
-- Does an `obs-fold` with only a lone `\n` get unfolded? | ask: If a server ends a folded header line with a bare LF instead of CRLF, what value does `http.client` produce, and does `_normalize_header_value` change it?
-- Why does RFC 9112 say to replace an `obs-fold` with SP rather than reject the message? | ask: What does RFC 9112 allow a recipient to do with an `obs-fold`, and why did this change choose replacement with a single space for each fold?
-- Is a long run of whitespace around an `obs-fold` handled in linear time? | ask: Walk through how the lookbehind in `_OBSOLETE_FOLD_RE` keeps matching linear for a value with a long whitespace run and one CRLF.
+- If `HTTPMessage` preserves an LF-only `obs-fold` verbatim, does `unfolding` leave a raw `\n` in both `HTTPMessage` and `HTTPHeaderDict`? Try sending `Set-Cookie: a=1\n two` through a socket test and checking both holders for `\n`.
+- Does the delete-and-reinsert of `HTTPMessage` preserve case-variant duplicates and ordering on every supported Python version? Try two `Set-Cookie` fields differing only in case plus a many-header response and compare `HTTPMessage` items with `HTTPHeaderDict` pairs.
+- Does `unfolding` before validation mask a field that stricter header-name handling should reject? Try `obs-fold` combined with whitespace before the colon and decide whether the value should go through `unfolding` or be rejected.
 
 ```json
 {"title": "obs-fold"}

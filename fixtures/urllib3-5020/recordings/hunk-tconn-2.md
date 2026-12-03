@@ -1,5 +1,4 @@
-Adds tests for header-value normalization, folding CRLF/whitespace runs and preserving the HTTPMessage's order, duplicates, payload, defects and policy.
-
+Adds tests for header value normalization and message preservation.
 ```json
-{"hunk": {"summary": "Adds tests for header-value normalization, folding CRLF/whitespace runs and preserving the HTTPMessage's order, duplicates, payload, defects and policy.", "hiddenReason": null, "score": "routine"}}
+{"hunk": {"summary": "Adds tests for header value normalization and message preservation.", "hiddenReason": null, "score": "routine"}}
 ```

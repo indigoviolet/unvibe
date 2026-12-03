@@ -1106,7 +1106,7 @@ test.describe("L6 demo diff work", () => {
           const snap = JSON.parse(row.snapshot) as {
             plotlines: { id: string; name: string; description: string; buildsOn?: string }[];
           };
-          const first = snap.plotlines.find((p) => p.id === "obs-fold-unfolding") ?? snap.plotlines[0];
+          const first = snap.plotlines.find((p) => p.id === "unfold-obs-fold") ?? snap.plotlines[0];
           if (!first) throw new Error("replay snapshot has no plotlines to rename");
           first.name = J353_LONG_NAME;
           first.description = J353_LONG_DESC;
@@ -1173,7 +1173,7 @@ test.describe("L6 demo diff work", () => {
 
       // Plotline filter: the re-recorded reader has one plotline covering
       // every hunk, so filtering by it keeps every file visible.
-      await page.locator('[data-plotpick="obs-fold-unfolding"]').first().click();
+      await page.locator('[data-plotpick="unfold-obs-fold"]').first().click();
       await expect.soft(page.locator('[data-filterchip="plotline"]')).toContainText("Plotline: Unfold obsolete folded response headers", { timeout: 15_000 });
       await expect.soft(connFileLoc).toBeVisible();
       await expect.soft(page.locator(`[id="F-${TCONN}"]`)).toBeVisible({ timeout: 15_000 });
@@ -1245,7 +1245,7 @@ test.describe("L6 demo diff work", () => {
       await expect.soft(connFileLoc).toBeVisible();
 
       // Plotline on top: the conn file stays, the test files stay hidden.
-      await page.locator('[data-plotpick="obs-fold-unfolding"]').first().click();
+      await page.locator('[data-plotpick="unfold-obs-fold"]').first().click();
       await expect.soft(page.locator('[data-filterchip="plotline"]')).toContainText("Plotline: Unfold obsolete folded response headers", { timeout: 15_000 });
       await expect.soft(connFileLoc).toBeVisible();
       await expect.soft(page.locator(`[id="F-${TCONN}"]`)).toHaveCount(0);
@@ -1518,7 +1518,7 @@ test.describe("L6 demo diff work", () => {
       await expect.soft(box.locator(".plshare-seg")).toHaveCount(shares.length);
       // No builds-on: the single plotline builds on nothing.
       await expect.soft(box.locator(".plbuilds")).toHaveCount(0);
-      const chip = box.locator('[data-plotpick="obs-fold-unfolding"]');
+      const chip = box.locator('[data-plotpick="unfold-obs-fold"]');
       await expect.soft(chip).toBeVisible();
 
       // Titles show in full: nothing is ellipsized, long titles wrap.
@@ -1549,7 +1549,7 @@ test.describe("L6 demo diff work", () => {
       await openReview(page, plotReview);
       const box = page.locator(".plotlines");
       await expect.soft(box).toBeVisible({ timeout: 15_000 });
-      const unfold = box.locator('[data-plotreviewed="obs-fold-unfolding"]');
+      const unfold = box.locator('[data-plotreviewed="unfold-obs-fold"]');
 
       // The previous step leaves the diff filtered to a plotline; clear
       // it so the file headers below render every hunk.
@@ -1580,7 +1580,7 @@ test.describe("L6 demo diff work", () => {
       await expect.soft(unfold).toBeChecked({ timeout: 15_000 });
       await expect.soft(unfold).toHaveAttribute("aria-label", "Mark plotline unreviewed");
       await expect
-        .poll(async () => (await statesOf("obs-fold-unfolding")).filter((h) => h.reviewed && h.folded).length, {
+        .poll(async () => (await statesOf("unfold-obs-fold")).filter((h) => h.reviewed && h.folded).length, {
           timeout: 30_000,
         })
         .toBe(8);
@@ -1591,7 +1591,7 @@ test.describe("L6 demo diff work", () => {
       await expect.soft(page.getByRole("progressbar")).toHaveAttribute("aria-label", "8 of 8 hunks reviewed");
 
       // Unmarking one hunk by hand drops the row back to partial.
-      const oneHash = (await statesOf("obs-fold-unfolding"))[0]!.contentHash;
+      const oneHash = (await statesOf("unfold-obs-fold"))[0]!.contentHash;
       await apiJson(s, "PATCH", `/api/reviews/${plotReview}/hunks/${oneHash}`, { reviewed: false, folded: false });
       await expect.soft(unfold).not.toBeChecked({ timeout: 15_000 });
       // The partial flag is set in a post-paint effect, so poll for it.
@@ -1614,7 +1614,7 @@ test.describe("L6 demo diff work", () => {
       await unfold.click();
       await expect.soft(unfold).not.toBeChecked({ timeout: 15_000 });
       await expect
-        .poll(async () => (await statesOf("obs-fold-unfolding")).filter((h) => !h.reviewed && !h.folded).length, {
+        .poll(async () => (await statesOf("unfold-obs-fold")).filter((h) => !h.reviewed && !h.folded).length, {
           timeout: 30_000,
         })
         .toBe(8);

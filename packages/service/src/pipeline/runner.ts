@@ -29,7 +29,7 @@ import type {
   ReviewSnapshot,
   TokenUsage,
 } from "@unvibe/shared";
-import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt } from "@unvibe/shared";
+import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt, unfuseFirstHeading } from "@unvibe/shared";
 import { postureFor } from "@unvibe/shared";
 import { hasLeadingNarration, stripLeadingNarration } from "@unvibe/shared";
 import { GUIDE_PERSONA_ID } from "@unvibe/shared";
@@ -1009,6 +1009,20 @@ export class Pipeline {
                 ctx.reportUsage(usage);
                 await this.recordUsage(o.reviewId, usage);
                 throw new DegradedTurnError("agent reply was empty");
+              }
+            }
+            // Issue #441: no repair turn ran (the reply declared itself
+            // degraded, so the repair is skipped) but the body still opens
+            // with narration — strip it locally; never an extra call.
+            if (!repaired && !trailingRepaired && narrated) {
+              const kept = await this.stripKeptNarration(first.body, (t) =>
+                this.parseAndValidateWithCode(o.reviewId, t, o.echoCandidates),
+              );
+              if (kept) {
+                finalCards = kept.parsed.cards;
+                finalData = kept.parsed.data;
+                finalValidation = kept.parsed.validation;
+                finalText = kept.text;
               }
             }
             if (degradedReason !== undefined) {
@@ -2443,6 +2457,11 @@ export class Pipeline {
             // Issue #213: a malformed / non-object trailing data block never
             // discards the guide. Keep the cards parsed from the body and
             // run one data-block repair turn below (same session).
+            // Fused pre-heading narration hides the first section boundary;
+            // the tool-call wipe above only clears it when a tool call lands
+            // first. Normalize deterministically instead, so live and replay
+            // agree on the problem card no matter the tool timing.
+            buffer = unfuseFirstHeading(buffer);
             let brokenDataError: string | undefined;
             let firstParsed: Awaited<ReturnType<typeof this.parseAndValidateWithCode>>;
             try {
@@ -3000,6 +3019,10 @@ export class Pipeline {
           turnHooks(ctx));
           ctx.reportUsage(usage);
           await this.recordUsage(reviewId, usage);
+          // Fused pre-heading narration hides the first finding boundary
+          // the same way it hides the reader's problem card; normalize
+          // deterministically (no-op when clean).
+          const unfusedText = unfuseFirstHeading(text);
           // Issue #440: a broken or wrong-shaped trailing block gets ONE
           // repair turn in the same session (the #433 machinery: the repair
           // names the expected findings shape and the parse error, combined
@@ -3011,7 +3034,7 @@ export class Pipeline {
           let first: ReturnType<Pipeline["parseAndValidate"]> | null = null;
           let broken: string | null = null;
           try {
-            first = this.parseAndValidate(reviewId, text, []);
+            first = this.parseAndValidate(reviewId, unfusedText, []);
           } catch (err) {
             const detail = trailingShapeErrorOf(err);
             if (detail === null) throw err;
@@ -3025,7 +3048,7 @@ export class Pipeline {
             // The first reply's usable text, validated without the dropped
             // block (no re-split: the body's own fences are content, never
             // a trailer).
-            const kept = this.validateBody(reviewId, splitReply(text).body, null, []);
+            const kept = this.validateBody(reviewId, splitReply(unfusedText).body, null, []);
             const narrated = hasLeadingNarration(kept.body);
             const shapePart = trailingRepairPrompt(broken, "critic");
             const citationPart = kept.validation.needsRepairTurn
