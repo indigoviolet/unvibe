@@ -123,11 +123,12 @@ test("citation hover previews real cited lines", async ({ page }) => {
   const violations = await sameOriginOnly(page);
   await gotoDemo(page);
   await closeSeedCard(page);
-  await hoverFresh(page, page.locator("#C-central .lk[data-refs]").first());
+  await hoverFresh(page, page.locator('#C-central .lk[data-refs*="80-88"]').first());
   await expect(page.locator("#pop")).toBeVisible({ timeout: 3000 });
   await expect(page.locator("#pop .cite .loc").first()).toContainText("connection.py:");
-  // Issue #341: the first central citation is the 80-88 regex hunk now
-  // (was the message-rewrite lines), so the popover previews that code.
+  // Issue #432: the first central citations are description paragraphs
+  // now (the problem framing cites desc:d-p1/d-p2), so scope the hover
+  // to the 80-88 regex hunk; the popover previews that code.
   await expect(page.locator("#pop")).toContainText("_OBSOLETE_FOLD_RE");
   expect(violations).toEqual([]);
 });
@@ -147,16 +148,23 @@ test("one version, only the head commit: no Explain row or menu (#413, #421)", a
   expect(violations).toEqual([]);
 });
 
-test("Explain on a recorded passage replays the recording", async ({ page }) => {
+test("Ask on a recorded question replays the recording", async ({ page }) => {
   const violations = await sameOriginOnly(page);
   await gotoDemo(page);
   await closeSeedCard(page);
-  await selectText(page, "#C-central", "spaces and tabs");
-  await page.locator('#selbar [data-act="explain"]').click();
+  // Issue #432: no rendered guide quote matches an explain pattern
+  // (the new patterns are anchor phrases, not card text), so the
+  // static demo honestly answers installs to every explain. Ask
+  // matches on the typed question instead — the cost pattern resolves
+  // to the recorded answer, the same one the service replays.
+  await selectText(page, "#C-central", "cleaned list");
+  await page.locator('#selbar [data-act="ask"]').click();
+  const composer = page.locator("#C-central .ithread[data-pending-thread]");
+  await expect(composer).toBeVisible({ timeout: 10_000 });
+  await composer.locator("textarea").fill("What does the delete-and-re-add pass over all headers cost on a large response?");
+  await composer.getByRole("button", { name: "Ask" }).click();
   const thread = page.locator('#C-central section.ithread[data-thread] .exp-b');
-  // Passage-scoped matching (quote + host block): the card unfolds, so the
-  // obs-fold recording answers — the same one the service replays.
-  await expect(thread.first()).toContainText(/obs-fold|RFC 9112/i, { timeout: 30_000 });
+  await expect(thread.first()).toContainText(/linear/i, { timeout: 30_000 });
   await expect(thread.first()).not.toContainText("The demo only has recorded answers");
   await expect(page.locator("#C-central .working")).toHaveCount(0, { timeout: 30_000 });
   expect(violations).toEqual([]);
@@ -194,7 +202,7 @@ test("comments persist across reload; Reset demo clears them", async ({ page }) 
   const violations = await sameOriginOnly(page);
   await gotoDemo(page);
   await closeSeedCard(page);
-  await selectText(page, "#C-central", "optional");
+  await selectText(page, "#C-central", "response");
   await page.locator('#selbar [data-act="note"]').click();
   const composer = page.locator("#C-central .ithread[data-pending-thread]");
   await expect(composer).toBeVisible({ timeout: 10_000 });
@@ -241,10 +249,10 @@ test("hunk summaries come from the recordings", async ({ page }) => {
   await page.locator('#right [role="tab"]').getByText("Diff").click();
   const connFile = page.locator('[id="F-src-urllib3-connection.py"]');
   await expect(connFile.locator("table.diff").first()).toBeVisible({ timeout: 15_000 });
-  // Issue #341: the first hunk carries the seeded one-liner, so the
+  // Issue #432: the first hunk carries the seeded one-liner, so the
   // first Summarize writes the re-recorded conn:1 text.
   await connFile.getByRole("button", { name: "Summarize" }).first().click();
-  await expect(connFile.locator("p[data-hunksum]", { hasText: "Response headers now pass through" })).toBeVisible({ timeout: 30_000 });
+  await expect(connFile.locator("p[data-hunksum]", { hasText: "Normalizes HTTP response header values in getresponse." })).toBeVisible({ timeout: 30_000 });
   expect(violations).toEqual([]);
 });
 
@@ -510,9 +518,12 @@ test.describe("static-demo sync", () => {
     }
   });
 
-  test("a recorded Explain matches between the static demo and the replay service", async ({ page }) => {
+  test("a recorded Ask matches between the static demo and the replay service", async ({ page }) => {
     test.setTimeout(240_000);
     if (!syncSvc) throw new Error("not started");
+    // Issue #432: explain patterns match nothing in the rendered guide
+    // (see above), so sync on the recorded cost question instead — both
+    // sides resolve the same recording.
     const answers: string[] = [];
     for (const base of [`${syncSvc.origin}/review/${syncReviewId}?token=${syncSvc.token}`, `${origin()}/#/review/demo`]) {
       await page.goto(base);
@@ -520,14 +531,18 @@ test.describe("static-demo sync", () => {
         timeout: 60_000,
       });
       await page.evaluate(() => document.fonts.ready).catch(() => {});
-      await selectText(page, "#C-central", "spaces and tabs");
-      await page.locator('#selbar [data-act="explain"]').click();
+      await selectText(page, "#C-central", "cleaned list");
+      await page.locator('#selbar [data-act="ask"]').click();
+      const composer = page.locator("#C-central .ithread[data-pending-thread]");
+      await expect(composer).toBeVisible({ timeout: 10_000 });
+      await composer.locator("textarea").fill("What does the delete-and-re-add pass over all headers cost on a large response?");
+      await composer.getByRole("button", { name: "Ask" }).click();
       const first = page.locator("#C-central section.ithread[data-thread] .exp-b").first();
-      await expect(first).toContainText(/obs-fold|RFC 9112/i, { timeout: 90_000 });
+      await expect(first).toContainText(/linear/i, { timeout: 90_000 });
       await expect(page.locator("#C-central .working")).toHaveCount(0, { timeout: 60_000 });
       answers.push(norm(await first.innerText()));
     }
-    expect(answers[1], "static demo explain").toBe(answers[0]);
+    expect(answers[1], "static demo ask").toBe(answers[0]);
   });
 
   test("an on-demand hunk summary matches between the static demo and the replay service", async ({ page }) => {
