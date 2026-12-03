@@ -2082,7 +2082,6 @@ test.describe("L4 threads on the demo (fast replay)", () => {
 
   test("reply footer: inline code chips, no label, icon reverse link (#381)", async ({ page }) => {
     test.setTimeout(300_000);
-    const s = service();
     // The re-recorded answers that carry two follow-ups all open with
     // fused narration, which the repair turn replaces with the
     // single-follow-up fallback on replay — so no live answer can show
