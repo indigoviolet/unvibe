@@ -2043,37 +2043,29 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   test("reply footer: inline code chips, no label, icon reverse link (#381)", async ({ page }) => {
     test.setTimeout(300_000);
     const s = service();
-    // The seeded explain answer carries a follow-up block whose labels
-    // wrap identifiers in backticks (real-service fixture content, not
-    // a mock): one long (wrapping) suggestion and one short one.
-    const snapRes = await apiJson(s, "GET", "/api/reviews/l4-explain");
-    const anns = (
-      snapRes.json as {
-        annotations?: {
-          id: string;
-          replies?: { blocks?: { type: string; items?: { label: string }[] }[] }[];
-        }[];
-      }
-    ).annotations ?? [];
-    const seeded = anns.find((a) =>
-      (a.replies ?? []).some((r) =>
-        (r.blocks ?? []).some(
-          (b) => b.type === "follow-up" && (b.items ?? []).some((i) => i.label.includes("`")),
-        ),
-      ),
-    );
-    if (!seeded) throw new Error("no seeded reply with a backticked follow-up");
+    // Issue #432: the re-recorded cost answer carries the two
+    // backticked follow-ups (real-service fixture content, not a mock).
+    // Ask for it on the decisions card with the recorded pattern in the
+    // question so the replay resolves it.
     await openReview(page, "l4-explain");
-    const mine = page.locator(`section.ithread[data-thread="${seeded.id}"]`);
+    await selectText(page, "#C-decisions", "single space");
+    await page.locator('#selbar [data-act="ask"]').click();
+    const composer = page.locator("#C-decisions .ithread[data-pending-thread]");
+    await expect(composer).toBeVisible({ timeout: 10_000 });
+    await composer.locator("textarea").fill("What does the delete-and-re-add pass over all headers cost on a large response?");
+    const before = await threadIds(s, "l4-explain");
+    await composer.getByRole("button", { name: "Ask" }).click();
+    const threadId = await waitForNewThread(s, "l4-explain", before);
+    const mine = page.locator(`section.ithread[data-thread="${threadId}"]`);
     await expect(mine).toBeVisible({ timeout: 30_000 });
     const footer = mine.locator(".follow").first();
-    await expect(footer).toBeVisible({ timeout: 15_000 });
+    await expect(footer).toBeVisible({ timeout: 60_000 });
 
     await test.step("chips render inline code with no literal backticks, and no label", async () => {
       const chips = footer.locator("button");
       await expect.soft(chips).toHaveCount(2);
-      const long = chips.filter({ hasText: "keep the line ending" });
-      await expect.soft(long.locator("code").first()).toContainText("http.client");
+      const long = chips.filter({ hasText: "many fields" });
+      await expect.soft(long.locator("code").first()).toContainText("HTTPMessage");
       for (const chip of await chips.all()) {
         expect.soft((await chip.innerText()).includes("`")).toBe(false);
       }
@@ -2085,9 +2077,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await expect.soft(rev).toBeVisible();
       await expect.soft(rev).toHaveAttribute("data-src-link", /.+/);
       await rev.click();
-      // The seeded quote places on the guide highlight (else the margin
+      // The asked quote sits on the decisions highlight (else the margin
       // marker's line): either way the target flashes.
-      await expect.soft(page.locator("#C-problem .flash")).toBeVisible({ timeout: 15_000 });
+      await expect.soft(page.locator("#C-decisions .flash")).toBeVisible({ timeout: 15_000 });
     });
   });
 });
