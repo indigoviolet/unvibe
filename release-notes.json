@@ -1,0 +1,62 @@
+{
+  "channel": "preview/main-rc",
+  "version": "0.0.23-preview.main-rc.d8eae3e",
+  "previousVersion": "0.0.23",
+  "commit": "d8eae3e8f32435162766d28a58d47d0d9c467290",
+  "previousCommit": "v0.0.23",
+  "dataFormat": 12,
+  "previousDataFormat": 12,
+  "dataResetNeeded": false,
+  "generatedAt": "2026-12-03T05:39:45.226Z",
+  "items": [
+    {
+      "number": 432,
+      "title": "Re-record the bundled demo from current prompts (recorder is out of date)",
+      "summary": "The bundled demo (urllib3#5020, the landing-page demo) is re-recorded from the current prompts on pi muse-spark: the guide (with a Background block and a problem card that names the real code: Python's http.client parser, HTTPMessage, urllib3's headers view), the critic's two findings, hunk summaries, four Go deeper cards, concept pages, examples, a diagram, Explain/Ask answers, Help me understand and Explain terms presses, and the Second opinion persona. Replies no longer open with the model's working narration, titles carry no link syntax, and the static demo's Explain answers from its recordings.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/432",
+      "whatChanged": "The bundled demo (urllib3#5020, the landing-page demo) is re-recorded from the current prompts on pi muse-spark: the guide (with a Background block and a problem card that names the real code: Python's http.client parser, HTTPMessage, urllib3's headers view), the critic's two findings, hunk summaries, four Go deeper cards, concept pages, examples, a diagram, Explain/Ask answers, Help me understand and Explain terms presses, and the Second opinion persona. Replies no longer open with the model's working narration, titles carry no link syntax, and the static demo's Explain answers from its recordings.",
+      "whatToTry": "Open the demo from the start page (or the landing page): read the guide, open a Go deeper card, select a phrase in The problem and Explain it, and Ask a question in a thread.",
+      "caveats": "The new guide names one plotline (the change has one purpose), and the demo no longer shows suggested-question threads (the new run produced none)."
+    },
+    {
+      "number": 441,
+      "title": "Narration guard misses status-line openers and critic cards; {#id} anchors leak into titles",
+      "summary": "Answers and cards no longer start with the model's working narration (\"Ready to output…\", \"Critic pass —\", \"Answering … — pulling the code…\"), even when status lines are run together into the first paragraph or the reply skips its repair turn. The prompts now say to start with the content, and card titles drop heading anchors like {#id}.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/441",
+      "whatChanged": "Answers and cards no longer start with the model's working narration (\"Ready to output…\", \"Critic pass —\", \"Answering … — pulling the code…\"), even when status lines are run together into the first paragraph or the reply skips its repair turn. The prompts now say to start with the content, and card titles drop heading anchors like {#id}.",
+      "whatToTry": "Generate a Go deeper card or Ask in a thread: the reply opens with the content."
+    },
+    {
+      "number": 442,
+      "title": "Scheduled macOS CI: recurring journey flakes (l7 #112 re-anchor, l13 hunk summary sync, l3 mock shell, …)",
+      "summary": "Two refreshes that overlap (the auto-refresh on open plus a Pull) no longer race: refreshes run one at a time per review, so a citation is never re-anchored to the wrong line and the second refresh no longer fails with an error.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/442",
+      "whatChanged": "Two refreshes that overlap (the auto-refresh on open plus a Pull) no longer race: refreshes run one at a time per review, so a citation is never re-anchored to the wrong line and the second refresh no longer fails with an error.",
+      "whatToTry": "Open a review and press Pull right away: it refreshes once, with no error."
+    },
+    {
+      "number": 440,
+      "title": "Critic: repair a broken trailing block once, then degrade instead of failing",
+      "summary": "When the critic's reply ends with a broken data block, Unvibe asks once for a corrected one; if that also fails, the critic finishes as degraded (note on the Debug page) instead of erroring.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/440",
+      "whatChanged": "When the critic's reply ends with a broken data block, Unvibe asks once for a corrected one; if that also fails, the critic finishes as degraded (note on the Debug page) instead of erroring.",
+      "whatToTry": "Nothing to set up."
+    },
+    {
+      "number": 438,
+      "title": "unvibe start/open warn when the login unit points at a removed or different install",
+      "summary": "`unvibe start`, `unvibe open` and `unvibe doctor` say when the login service is set to start Unvibe from an install that is gone or is not this one, and to run `unvibe setup`.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/438",
+      "whatChanged": "`unvibe start`, `unvibe open` and `unvibe doctor` say when the login service is set to start Unvibe from an install that is gone or is not this one, and to run `unvibe setup`.",
+      "whatToTry": "Run `unvibe doctor`."
+    },
+    {
+      "number": 439,
+      "title": "Re-enable the prompt goldens test",
+      "summary": "Test-only: the prompt goldens test runs in check again.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/439",
+      "whatChanged": "Test-only: the prompt goldens test runs in check again.",
+      "whatToTry": "Nothing to try."
+    }
+  ]
+}
