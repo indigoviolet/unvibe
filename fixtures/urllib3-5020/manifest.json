@@ -252,49 +252,49 @@
     {
       "kind": "explain",
       "key": "obs-fold",
-      "pattern": "a line break followed by whitespace",
+      "pattern": "line break followed by spaces or a tab",
       "file": "explain-obs-fold.md"
     },
     {
       "kind": "explain",
       "key": "set-cookie",
-      "pattern": "a folded `Set-Cookie`",
+      "pattern": "a folded Set-Cookie line stayed folded",
       "file": "explain-set-cookie.md"
     },
     {
       "kind": "explain",
       "key": "http-headers",
-      "pattern": "Cookie consumers such as Requests read the messa",
+      "pattern": "cookie consumer such as Requests",
       "file": "explain-http-headers.md"
     },
     {
       "kind": "explain",
       "key": "regex",
-      "pattern": "replaces each match with a single space",
+      "pattern": "substitutes one space for the whole run",
       "file": "explain-regex.md"
     },
     {
       "kind": "explain",
       "key": "message-rewrite",
-      "pattern": "deletes and re-adds all headers on the same mess",
+      "pattern": "the message rewrite only runs",
       "file": "explain-message-rewrite.md"
     },
     {
       "kind": "explain",
       "key": "requests",
-      "pattern": "stated reason is cookie consumers",
+      "pattern": "gives as the reason to keep",
       "file": "explain-requests.md"
     },
     {
       "kind": "explain",
       "key": "order",
-      "pattern": "appending in order",
+      "pattern": "re-inserts the cleaned pairs in order",
       "file": "explain-order.md"
     },
     {
       "kind": "explain",
       "key": "bare-lf",
-      "pattern": "not followed by whitespace is untouched",
+      "pattern": "take an early return",
       "file": "explain-bare-lf.md"
     },
     {

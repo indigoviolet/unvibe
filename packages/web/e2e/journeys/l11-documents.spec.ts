@@ -244,15 +244,18 @@ test.describe("L11 document review", () => {
     await expect(exp.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
 
     // Ask on document text: an Ask thread answers from the context repos.
+    // Issue #432: ask the recorded cookie question so the thread lands
+    // the recorded cookie-consumer answer (its degraded marker keeps it
+    // as written, with no repair turn).
     await selectText(page, "#C-document", "fast path for modern responses");
     await page.locator('#selbar [data-act="ask"]').click();
     const askComposer = page.locator("#C-document .ithread[data-pending-thread]");
     await expect(askComposer).toBeVisible({ timeout: 10_000 });
-    await askComposer.locator("textarea").fill("Why does it keep a fast path?");
+    await askComposer.locator("textarea").fill("Which consumer would re-emit the raw CRLF?");
     await askComposer.getByRole("button", { name: "Ask" }).click();
-    const askCard = page.locator('#C-document section.ithread[data-thread]:has([data-reply][data-kind="ask"])', { hasText: "Why does it keep a fast path?" });
+    const askCard = page.locator('#C-document section.ithread[data-thread]:has([data-reply][data-kind="ask"])', { hasText: "Which consumer would re-emit the raw CRLF?" });
     await expect(askCard.first()).toBeVisible({ timeout: 30_000 });
-    await expect(askCard.locator(".exp-b").first()).not.toBeEmpty({ timeout: 60_000 });
+    await expect(askCard.locator(".exp-b").first()).toContainText(/Requests/i, { timeout: 60_000 });
 
     // Comment on document text: local, marked for the Outbox (post=true).
     // Select the full phrase: the replayed Explain answer also

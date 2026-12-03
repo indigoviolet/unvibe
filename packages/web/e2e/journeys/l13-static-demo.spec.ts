@@ -148,25 +148,19 @@ test("one version, only the head commit: no Explain row or menu (#413, #421)", a
   expect(violations).toEqual([]);
 });
 
-test("Ask on a recorded question replays the recording", async ({ page }) => {
+test("Explain on a recorded passage replays the recording", async ({ page }) => {
   const violations = await sameOriginOnly(page);
   await gotoDemo(page);
   await closeSeedCard(page);
-  // Issue #432: no rendered guide quote matches an explain pattern
-  // (the new patterns are anchor phrases, not card text), so the
-  // static demo honestly answers installs to every explain. Ask
-  // matches on the typed question instead — the cost pattern resolves
-  // to the recorded answer, the same one the service replays.
-  await selectText(page, "#C-central", "cleaned list");
-  await page.locator('#selbar [data-act="ask"]').click();
-  const composer = page.locator("#C-central .ithread[data-pending-thread]");
-  await expect(composer).toBeVisible({ timeout: 10_000 });
-  await composer.locator("textarea").fill("What does the delete-and-re-add pass over all headers cost on a large response?");
-  await composer.getByRole("button", { name: "Ask" }).click();
-  const thread = page.locator('#C-central section.ithread[data-thread] .exp-b');
-  await expect(thread.first()).toContainText(/linear/i, { timeout: 30_000 });
+  // Passage-scoped matching (quote + host block): the re-recorded
+  // explain patterns name rendered card text, so the obs-fold recording
+  // answers — the same one the service replays.
+  await selectText(page, "#C-problem", "line break followed by spaces or a tab");
+  await page.locator('#selbar [data-act="explain"]').click();
+  const thread = page.locator('#C-problem section.ithread[data-thread] .exp-b');
+  await expect(thread.first()).toContainText(/obs-fold|RFC 9112/i, { timeout: 30_000 });
   await expect(thread.first()).not.toContainText("The demo only has recorded answers");
-  await expect(page.locator("#C-central .working")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator("#C-problem .working")).toHaveCount(0, { timeout: 30_000 });
   expect(violations).toEqual([]);
 });
 
@@ -518,12 +512,11 @@ test.describe("static-demo sync", () => {
     }
   });
 
-  test("a recorded Ask matches between the static demo and the replay service", async ({ page }) => {
+  test("a recorded Explain matches between the static demo and the replay service", async ({ page }) => {
     test.setTimeout(240_000);
     if (!syncSvc) throw new Error("not started");
-    // Issue #432: explain patterns match nothing in the rendered guide
-    // (see above), so sync on the recorded cost question instead — both
-    // sides resolve the same recording.
+    // The re-recorded explain patterns name rendered card text, so both
+    // sides resolve the same obs-fold recording.
     const answers: string[] = [];
     for (const base of [`${syncSvc.origin}/review/${syncReviewId}?token=${syncSvc.token}`, `${origin()}/#/review/demo`]) {
       await page.goto(base);
@@ -531,18 +524,14 @@ test.describe("static-demo sync", () => {
         timeout: 60_000,
       });
       await page.evaluate(() => document.fonts.ready).catch(() => {});
-      await selectText(page, "#C-central", "cleaned list");
-      await page.locator('#selbar [data-act="ask"]').click();
-      const composer = page.locator("#C-central .ithread[data-pending-thread]");
-      await expect(composer).toBeVisible({ timeout: 10_000 });
-      await composer.locator("textarea").fill("What does the delete-and-re-add pass over all headers cost on a large response?");
-      await composer.getByRole("button", { name: "Ask" }).click();
-      const first = page.locator("#C-central section.ithread[data-thread] .exp-b").first();
-      await expect(first).toContainText(/linear/i, { timeout: 90_000 });
-      await expect(page.locator("#C-central .working")).toHaveCount(0, { timeout: 60_000 });
+      await selectText(page, "#C-problem", "line break followed by spaces or a tab");
+      await page.locator('#selbar [data-act="explain"]').click();
+      const first = page.locator("#C-problem section.ithread[data-thread] .exp-b").first();
+      await expect(first).toContainText(/obs-fold|RFC 9112/i, { timeout: 90_000 });
+      await expect(page.locator("#C-problem .working")).toHaveCount(0, { timeout: 60_000 });
       answers.push(norm(await first.innerText()));
     }
-    expect(answers[1], "static demo ask").toBe(answers[0]);
+    expect(answers[1], "static demo explain").toBe(answers[0]);
   });
 
   test("an on-demand hunk summary matches between the static demo and the replay service", async ({ page }) => {

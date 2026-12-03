@@ -649,24 +649,19 @@ test.describe("tour static demo frames", () => {
     return violations;
   }
 
-  test("guide and ask frames", async ({ page }) => {
+  test("guide and explain frames", async ({ page }) => {
     const violations = await sameOriginOnly(page);
     await gotoDemo(page);
     await expect(page.locator("#C-central")).toBeVisible();
     await page.screenshot({ path: path.join(SHOTS, "demo-guide-1440-light.png") });
 
     await closeSeedCard(page);
-    // Issue #432: explain patterns match nothing in the rendered guide,
-    // so the static demo honestly answers installs to explains; the
-    // recorded cost question replays the recording instead.
-    await selectText(page, "#C-central", "cleaned list");
-    await page.locator('#selbar [data-act="ask"]').click();
-    const composer = page.locator("#C-central .ithread[data-pending-thread]");
-    await expect(composer).toBeVisible({ timeout: 10_000 });
-    await composer.locator("textarea").fill("What does the delete-and-re-add pass over all headers cost on a large response?");
-    await composer.getByRole("button", { name: "Ask" }).click();
-    const thread = page.locator('#C-central section.ithread[data-thread] .exp-b');
-    await expect(thread.first()).toContainText(/linear/i, { timeout: 30_000 });
+    // The re-recorded explain patterns name rendered card text, so the
+    // obs-fold recording answers here.
+    await selectText(page, "#C-problem", "line break followed by spaces or a tab");
+    await page.locator('#selbar [data-act="explain"]').click();
+    const thread = page.locator('#C-problem section.ithread[data-thread] .exp-b');
+    await expect(thread.first()).toContainText(/obs-fold|RFC 9112/i, { timeout: 30_000 });
     await page.screenshot({ path: path.join(SHOTS, "demo-explain-1440-light.png") });
     expect(violations).toEqual([]);
   });

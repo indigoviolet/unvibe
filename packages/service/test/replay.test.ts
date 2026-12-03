@@ -38,7 +38,7 @@ async function collect(
 
 describe("ReplayAgentRunner", () => {
   it("matches explain prompts by quoted text like the prototype KB regexes", async () => {
-    const events = await collect(runner(), "Explain this: quote: replaces each match with a single space");
+    const events = await collect(runner(), "Explain this: quote: substitutes one space for the whole run");
     const text = events
       .filter((e) => e.type === "text")
       .map((e) => (e.type === "text" ? e.delta : ""))
