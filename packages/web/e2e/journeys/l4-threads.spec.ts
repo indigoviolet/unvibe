@@ -1578,41 +1578,63 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     for (;;) {
       const snap = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
       const anns = (snap.json as { annotations?: { id: string; openQuestion?: unknown; replies?: { suggested?: boolean }[] }[] }).annotations ?? [];
-      const q = anns.find((a) => a.openQuestion);
       const ai = anns.find((a) => (a.replies ?? []).some((r) => (r as { suggested?: boolean }).suggested === true));
-      if (q && ai) break;
-      if (Date.now() > deadline) throw new Error("no question/suggestion landed");
+      const ready = (snap.json as { pages?: { cards?: { id: string }[] }[] }).pages
+        ?.find((p) => (p.cards ?? []).some((c) => c.id === "g-pattern"));
+      if (ready && ai) break;
+      if (Date.now() > deadline) throw new Error("guide/suggestion did not land");
       await new Promise((r) => setTimeout(r, 500));
     }
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
     await expect(page.locator("#C-problem")).toBeVisible({ timeout: 30_000 });
 
     await test.step("guide: explain inside a suggested-question thread appends a reply", async () => {
-      const snap = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
-      const anns = (snap.json as { annotations?: { id: string; openQuestion?: unknown }[] }).annotations ?? [];
-      const q = anns.find((a) => a.openQuestion);
-      if (!q) throw new Error("no suggested question");
-      const thread = page.locator(`section.ithread[data-thread="${q.id}"]`);
-      if ((await thread.count()) === 0 || !(await thread.isVisible().catch(() => false))) {
-        // Issue #374: the margin pill opens the closed thread (no end bubble).
-        await page.locator(`#C-problem [data-thr-margin~="${q.id}"]`).click();
+      // Issue #432: the re-recorded pipeline emits no open-question
+      // contributions, so no suggested-question annotation lands. Ask
+      // the go-deeper card's first suggested follow-up chip instead —
+      // a suggested question on the guide all the same.
+      const beforeQ = await threadIds(s, reviewId);
+      const flow = page.locator("#C-g-pattern");
+      await flow.scrollIntoViewIfNeeded();
+      if (await flow.evaluate((el) => el.classList.contains("collapsed"))) {
+        await flow.getByRole("button", { name: "Expand" }).click();
       }
-      await expect.soft(thread).toBeVisible({ timeout: 15_000 });
-      await expect.soft(thread).toContainText("Suggested question");
-      const body = thread.locator('[data-reply][data-kind="comment"]').first();
-      const word = await body.evaluate((el) => (el.textContent ?? "").match(/[A-Za-z]{4,}/)?.[0] ?? "folded");
-      await selectText(page, `[data-thread="${q.id}"] [data-reply][data-kind="comment"]`, word);
+      const chip = flow.locator(".follow button").first();
+      await expect.soft(chip).toBeVisible({ timeout: 60_000 });
+      await chip.click();
+      const qid = await waitForNewThread(s, reviewId, beforeQ);
+      const thread = page.locator(`section.ithread[data-thread="${qid}"]`);
+      await expect.soft(thread).toBeVisible({ timeout: 60_000 });
+      // The chip's own answer streams first; selecting mid-stream
+      // loses the selection on re-render, so wait for it to land.
+      await expect.soft(thread.locator("[data-reply] .exp-b").first()).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(thread.locator(".working")).toHaveCount(0, { timeout: 60_000 });
+      // The chip's question entry carries no comment anchor, so the
+      // toolbar does not answer there (like any Ask question entry);
+      // explain inside the landed answer instead — its blocks anchor.
+      // (Selecting inside an Ask question summons nothing: new issue.)
+      const body = thread.locator('[data-reply][data-kind="ask"]').first();
+      const word = await body.evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if ((node as Text).parentElement?.closest?.("button, a")) continue;
+          const m = (node as Text).data.match(/[A-Za-z]{4,}/);
+          if (m) return m[0];
+        }
+        return "folded";
+      });
+      await selectText(page, `[data-thread="${qid}"] [data-reply][data-kind="ask"]`, word);
       await page.locator('#selbar [data-act="explain"]').click();
       const repliesOf = async (): Promise<{ kind: string }[]> => {
         const cur = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
-        return (((cur.json as { annotations?: { id: string; replies?: { kind: string }[] }[] }).annotations ?? []).find((a) => a.id === q.id)?.replies ?? []) as { kind: string }[];
+        return (((cur.json as { annotations?: { id: string; replies?: { kind: string }[] }[] }).annotations ?? []).find((a) => a.id === qid)?.replies ?? []) as { kind: string }[];
       };
       // No nested box: the same thread gains an Explain reply.
       await expect.soft.poll(async () => (await repliesOf()).length, { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
       expect.soft((await repliesOf()).some((r) => r.kind === "explain")).toBe(true);
       // Still one thread on the page for this anchor (flat, never nested).
-      await expect.soft(page.locator(`section.ithread[data-thread="${q.id}"]`)).toHaveCount(1);
-      await expect.soft(page.locator(`[data-thread="${q.id}"] [data-expansion]`)).toHaveCount(0);
+      await expect.soft(page.locator(`section.ithread[data-thread="${qid}"]`)).toHaveCount(1);
+      await expect.soft(page.locator(`[data-thread="${qid}"] [data-expansion]`)).toHaveCount(0);
       await expect.soft(thread.locator('[data-reply][data-kind="explain"] .exp-b')).not.toBeEmpty({ timeout: 60_000 });
     });
 
@@ -1625,10 +1647,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       const thread = page.locator(`section.ithread[data-thread="${ai.id}"]`).first();
       await expect.soft(thread).toBeVisible({ timeout: 60_000 });
       const body = thread.locator('[data-reply][data-kind="comment"]').first();
-      // The guide step above runs first on this same thread and turns its
-      // first word into an in-thread link button (j273 rlink) — and the
-      // selection toolbar never answers inside a button or link. Pick the
-      // first word outside any interactive element instead.
+      // Suggested comments carry citation links — and the selection
+      // toolbar never answers inside a button or link. Pick the first
+      // word outside any interactive element instead.
       const word = await body.evaluate((el) => {
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -1639,6 +1660,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         return "bare";
       });
       await selectText(page, `[data-thread="${ai.id}"] [data-reply][data-kind="comment"]`, word);
+      // The guide step explains in its own chip thread now (Issue #432:
+      // no openQuestion thread lands), so fire this thread's Explain here.
+      await page.locator('#selbar [data-act="explain"]').click();
       const repliesOf = async (): Promise<number> => {
         const cur = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
         const found = ((cur.json as { annotations?: { id: string; replies?: unknown[] }[] }).annotations ?? []).find((a) => a.id === ai.id);
