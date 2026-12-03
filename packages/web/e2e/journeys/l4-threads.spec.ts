@@ -1477,16 +1477,17 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await box.fill("never mind");
       await thread.getByRole("button", { name: "Clear" }).click();
       await expect.soft(box).toHaveValue("");
-      // Issue #432: ask the recorded identity question. Its replay
-      // pattern is the anchor quote "the same message object", so the
-      // question names it verbatim; the replayed follow-up answers
-      // about the shared message object.
-      await box.fill("Is the rewritten message the same message object downstream code already holds, or a copy?");
+      // Issue #432: ask the recorded two-spaces question. Its answer
+      // carries no fused narration, so no repair turn replaces it
+      // with the kind fallback (every narrated ask answer is repaired
+      // to unfold-scope on replay since #441) — the thread keeps the
+      // recorded answer about the double space.
+      await box.fill("Is the double space here intended?");
       await thread.getByRole("button", { name: "Reply" }).last().click();
       await expect.soft(box).toHaveValue("", { timeout: 5000 });
       // The Ask question renders as its own reviewer-styled entry (#293),
       // so the follow-up answer is the thread's last reply, not nth(1).
-      await expect.soft(thread.locator("[data-reply]").last()).toContainText("same object", { timeout: 30_000 });
+      await expect.soft(thread.locator("[data-reply]").last()).toContainText("two spaces is the contract", { timeout: 30_000 });
       await expect.soft(box).toHaveValue("");
     });
 
@@ -1497,7 +1498,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         hasText: "Does the fast path still catch a fold",
       });
       await expect.soft(again.first()).toBeVisible({ timeout: 30_000 });
-      await expect.soft(again.locator("[data-reply]").last()).toContainText("same object", { timeout: 30_000 });
+      await expect.soft(again.locator("[data-reply]").last()).toContainText("two spaces is the contract", { timeout: 30_000 });
       await expect.soft(again.locator('textarea[aria-label="Reply"]')).toHaveValue("");
     });
   });
