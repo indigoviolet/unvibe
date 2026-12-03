@@ -25,7 +25,7 @@ const FIRST_PERSON_OPEN = /^\s*(let me|i'll|i will|i'm going to|i've)\b/i;
 
 /** Progressive work verbs that open a status line, not a card. */
 const WORK_VERB_OPEN =
-  /^\s*(writing|building|digging|going deeper|pulling|checking|looking|diving|fetching|reading|reviewing|examining|exploring|tracing|walking|starting|probing|re-fetching|refetching|stress-testing)\b/i;
+  /^\s*(writing|building|digging|going deeper|pulling|checking|looking|diving|fetching|reading|reviewing|examining|exploring|tracing|walking|starting|probing|re-fetching|refetching|stress-testing|answering|drafting|grounding)\b/i;
 
 /**
  * Status-line openers that aren't a work verb (issue #441): "Ready to
@@ -37,6 +37,32 @@ const STATUS_OPEN = /^\s*(ready to\b|critic pass\b|first pass\b|second pass\b|no
 
 /** Status-line signal: an em/en dash or an ellipsis in the paragraph. */
 const STATUS_SIGNAL = /—|–|…|\.\.\./;
+
+/**
+ * Issue #441: a dash followed by a work verb reads as a status line even
+ * after a plain opener ("That listing missed — trying the worktree
+ * root…", "Found the layout — now fetching the hunks…"). The verb list
+ * is specific on purpose, so a content sentence such as "HTTPMessage
+ * keeps the value — each fold stays verbatim" is left alone.
+ */
+const DASH_WORK = /[—–]\s*(?:(?:now|first|then|next)\s+[a-z-]+ing\b|(?:pulling|trying|fetching|checking|reading|looking|drafting|grounding|re-fetching|refetching|probing|digging)\b)/i;
+
+/**
+ * Sentences of one paragraph. Live models sometimes fuse status lines
+ * without a space ("…ground the fix.That listing missed — …"), so a
+ * sentence break is end punctuation followed by an optional space and a
+ * capital, quote, backtick or bracket.
+ */
+export function splitSentences(paragraph: string): string[] {
+  return paragraph.split(/(?<=[.!?…])\s*(?=[A-Z"“`([])/).filter((x) => x.trim() !== "");
+}
+
+/** True for one sentence that is process narration, not content (#434, #441). */
+export function isNarrationSentence(sentence: string): boolean {
+  if (DASH_WORK.test(sentence)) return true;
+  if (!STATUS_SIGNAL.test(sentence)) return false;
+  return FIRST_PERSON_OPEN.test(sentence) || WORK_VERB_OPEN.test(sentence) || STATUS_OPEN.test(sentence);
+}
 
 /** The first paragraph of a reply body (blank-line separated). */
 export function firstParagraph(body: string): string {
@@ -50,19 +76,35 @@ export function firstParagraph(body: string): string {
 export function hasLeadingNarration(body: string): boolean {
   const first = firstParagraph(body);
   if (first.trim() === "") return false;
+  const lead = splitSentences(first.trim())[0] ?? "";
+  if (isNarrationSentence(lead)) return true;
+  // Whole-paragraph form (#434): a status paragraph whose signal sits
+  // past its first sentence.
   if (!STATUS_SIGNAL.test(first)) return false;
   return FIRST_PERSON_OPEN.test(first) || WORK_VERB_OPEN.test(first) || STATUS_OPEN.test(first);
 }
 
 /**
- * Drop the leading narration paragraph and keep the rest. A body with
- * no leading narration is returned unchanged, so the call is safe
- * without a prior check.
+ * Drop the leading narration and keep the rest. Fused status sentences
+ * at the start of the first paragraph go one by one (#441); a first
+ * paragraph left empty is dropped whole. A body with no leading
+ * narration is returned unchanged, so the call is safe without a prior
+ * check.
  */
 export function stripLeadingNarration(body: string): string {
   if (!hasLeadingNarration(body)) return body;
   const parts = body.split(/\n\s*\n/);
-  parts.shift();
+  const sentences = splitSentences(parts[0].trim());
+  let i = 0;
+  while (i < sentences.length && isNarrationSentence(sentences[i])) i++;
+  if (i === 0) {
+    // Whole-paragraph narration (#434): the paragraph goes.
+    parts.shift();
+  } else {
+    const rest = sentences.slice(i).join(" ").trim();
+    if (rest === "") parts.shift();
+    else parts[0] = rest;
+  }
   return parts.join("\n\n").trimStart();
 }
 

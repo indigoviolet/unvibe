@@ -12,6 +12,7 @@ import {
   parseHunkReply,
   parseReply,
   resolveRecording,
+  stripLeadingNarration,
   type Block,
   type ReplayManifestEntry,
   type Thread,
@@ -116,7 +117,9 @@ export function demoAnswer(kind: "explain" | "ask", text: string): DemoAnswer {
   }
   const raw = texts.get(resolved.file);
   if (!raw) return { blocks: demoInstallMessageBlocks(), recorded: false };
-  return { blocks: restamp(canonicalizeBlocks(parseReply(raw).blocks)), recorded: true };
+  // Issue #441: the service strips leading narration on replay; the
+  // static demo parses the same recording, so it strips the same way.
+  return { blocks: restamp(canonicalizeBlocks(parseReply(stripLeadingNarration(raw)).blocks)), recorded: true };
 }
 
 /** File-key prefix → replay hunk key, for the bundled fixture. */
@@ -174,7 +177,7 @@ export function demoCardBlocks(
   if (!resolved.file) return null;
   const raw = texts.get(resolved.file);
   if (!raw) return null;
-  return restamp(canonicalizeBlocks(parseReply(raw).blocks));
+  return restamp(canonicalizeBlocks(parseReply(stripLeadingNarration(raw)).blocks));
 }
 
 /** True when the thread holds user-authored comments (persisted in demo). */

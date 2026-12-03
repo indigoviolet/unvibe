@@ -69,7 +69,6 @@ describe("status-line openers (#441)", () => {
     expect(hasLeadingNarration("Ready to merge once the tests pass; nothing else blocks it.")).toBe(false);
   });
 });
-
 describe("unfuseFirstHeading", () => {
   it("starts a fused first heading on its own line, keeping the narration separate", () => {
     expect(unfuseFirstHeading("Rooting the fix — mapping the path.## The problem\n\nBody.")).toBe(
@@ -85,5 +84,24 @@ describe("unfuseFirstHeading", () => {
       "The helper normalizes folds.\n\n## Next\n\nBody.",
     );
     expect(unfuseFirstHeading("No headings here at all.")).toBe("No headings here at all.");
+  });
+});
+describe("fused status sentences (#441)", () => {
+  const fused =
+    "Answering which consumer re-emits the fold — pulling the code to ground the fix.That listing missed — trying the worktree root to locate the context.Found the layout — now fetching the fix hunks to answer precisely.Got the unfolding pattern — now checking where it's wired into the response.I have the fix details — now drafting the answer on the re-emitting consumer.A cookie jar such as Requests reading HTTPMessage directly, rather than HTTPHeaderDict.\n\nSecond paragraph.";
+  it("detects and strips every leading status sentence, keeping the content", () => {
+    expect(hasLeadingNarration(fused)).toBe(true);
+    expect(stripLeadingNarration(fused)).toBe(
+      "A cookie jar such as Requests reading HTTPMessage directly, rather than HTTPHeaderDict.\n\nSecond paragraph.",
+    );
+  });
+  it("strips a short fused opener", () => {
+    expect(stripLeadingNarration("Answering your bare-LF question — checking the code to ground it.Leaving it is correct.")).toBe("Leaving it is correct.");
+  });
+  it("leaves content sentences with a dash alone", () => {
+    const real = "HTTPMessage keeps the value — each fold stays verbatim. Then the dict copies it.";
+    expect(hasLeadingNarration(real)).toBe(false);
+    expect(stripLeadingNarration(real)).toBe(real);
+    expect(hasLeadingNarration("The fix does unfolding once — then rewrites HTTPMessage in place.")).toBe(false);
   });
 });
