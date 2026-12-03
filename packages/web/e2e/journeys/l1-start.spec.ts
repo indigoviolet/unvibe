@@ -600,8 +600,11 @@ test.describe("L1 start page shell (mock)", () => {
       await pickOption(page, "Updated within", "Last day");
       await expect.soft(page.getByText("experiment/lazy-headers")).toHaveCount(0);
       await expect.soft(page.getByRole("button", { name: "fix-obs-fold", exact: true })).toBeVisible();
+      // The Reviews list keeps the demo session row (the demo entry
+      // below it carries the same title after #432, so scope to the
+      // session row).
       await expect
-        .soft(page.locator('div[aria-label="Reviews"]').getByText("Unfold obsolete folded response headers"))
+        .soft(page.locator('div[aria-label="Reviews"] [data-testid="session-demo"]').getByText("Unfold obsolete folded response headers"))
         .toBeVisible();
     });
 
