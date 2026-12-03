@@ -1975,7 +1975,7 @@ test.describe("L3 demo guide reading", () => {
         return (central?.blocks ?? []).filter((b) => b.type === "paragraph").map((b) => b.text ?? "").join("\n\n");
       };
       const before = await paraText();
-      expect.soft(before).toContain("unfolds every");
+      expect.soft(before).toContain("cleaned list");
 
       // The toolbar reveals on card hover (#274): one icon button with
       // the Help-me-understand tooltip (no text label, no level pips).
@@ -1993,27 +1993,27 @@ test.describe("L3 demo guide reading", () => {
       await pressSimplify();
       await expect
         .poll(async () => paraText(), { timeout: 60_000 })
-        .toContain("obsolete folded header line");
+        .toContain("A response arrives as bytes on a socket");
       const afterFirst = await paraText();
       expect.soft(afterFirst).not.toBe(before);
-      await expect.soft(page.locator("#C-central")).toContainText("obsolete folded header line", { timeout: 15_000 });
+      await expect.soft(page.locator("#C-central")).toContainText("A response arrives as bytes on a socket", { timeout: 15_000 });
 
       // Second press slows the rewrite further (replay central:2).
       await page.locator("#C-central").hover();
       await pressSimplify();
       await expect
         .poll(async () => paraText(), { timeout: 60_000 })
-        .toContain("Start with what the server sends");
+        .toContain("raw network bytes that have not yet been interpreted");
       const afterSecond = await paraText();
       expect.soft(afterSecond).not.toBe(afterFirst);
-      await expect.soft(page.locator("#C-central")).toContainText("Start with what the server sends", { timeout: 15_000 });
+      await expect.soft(page.locator("#C-central")).toContainText("raw network bytes that have not yet been interpreted", { timeout: 15_000 });
 
       // Undo steps back through the presses.
       await page.locator("#C-central").hover();
       await page.locator("#C-central > .chead .ctl").getByRole("button", { name: "Undo" }).click();
       await expect.poll(async () => paraText(), { timeout: 60_000 }).toBe(afterFirst);
-      await expect.soft(page.locator("#C-central")).toContainText("obsolete folded header line", { timeout: 15_000 });
-      await expect.soft(page.locator("#C-central")).not.toContainText("Start with what the server sends", { timeout: 15_000 });
+      await expect.soft(page.locator("#C-central")).toContainText("A response arrives as bytes on a socket", { timeout: 15_000 });
+      await expect.soft(page.locator("#C-central")).not.toContainText("raw network bytes that have not yet been interpreted", { timeout: 15_000 });
     });
 
     await test.step("Help me understand replaces the body wholesale: lists, example, own chips (#398)", async () => {
@@ -2047,75 +2047,97 @@ test.describe("L3 demo guide reading", () => {
       await pressSimplify();
       await expect
         .poll(async () => centralBlocks().then((b) => b.filter((x) => x.type === "paragraph").map((x) => x.text ?? "").join("\n\n")), { timeout: 60_000 })
-        .toContain("Start with what the server sends");
+        .toContain("raw network bytes that have not yet been interpreted");
 
-      // Third press (replay central:3): three paragraphs, a numbered
-      // list of steps and an example walk-through, each citing its own
-      // paragraph — the whole reply becomes the body.
+      // Third press (replay central:3): the ordered walk-through
+      // paragraphs, a four-step numbered list and the inline [Example]
+      // walk-through paragraph — the whole reply becomes the body.
+      // (Issue #432: no trailing example aside in the re-record; the
+      // walk-through is a cited paragraph instead.)
       await page.locator("#C-central").hover();
       await pressSimplify();
       await expect
-        .poll(async () => page.locator("#C-central").getByText("A slower look at the same change").count(), { timeout: 90_000 })
+        .poll(async () => page.locator("#C-central").getByText("If at least one value changed").count(), { timeout: 90_000 })
         .toBeGreaterThan(0);
       const blocks = await centralBlocks();
-      expect.soft(blocks.map((b) => b.type)).toEqual(["paragraph", "paragraph", "paragraph", "paragraph", "list", "aside"]);
-      expect.soft(blocks[0].citations?.map((c) => c.target)).toEqual(["diff:src-urllib3-connection.py:80-88"]);
+      expect.soft(blocks.map((b) => b.type)).toEqual([
+        "heading",
+        "paragraph",
+        "paragraph",
+        "paragraph",
+        "paragraph",
+        "list",
+        "paragraph",
+        "paragraph",
+        "paragraph",
+        "paragraph",
+        "paragraph",
+      ]);
       expect.soft(blocks[1].citations?.map((c) => c.target)).toEqual([
+        "desc:d-p1",
+        "desc:d-p2",
+        "diff:src-urllib3-connection.py:647-651",
+      ]);
+      expect.soft(blocks[2].citations?.map((c) => c.target)).toEqual([
+        "desc:d-p1",
+        "diff:test-with_dummyserver-test_socketlevel.py:99-118",
+      ]);
+      expect.soft(blocks[3].citations?.map((c) => c.target)).toEqual([
+        "desc:d-p1",
+        "desc:d-p2",
+        "diff:src-urllib3-connection.py:647-651",
+      ]);
+      expect.soft(blocks[4].citations?.map((c) => c.target)).toEqual([
         "diff:src-urllib3-connection.py:91-110",
         "diff:src-urllib3-connection.py:647-651",
       ]);
-      expect.soft(blocks[2].citations?.map((c) => c.target)).toEqual(["diff:src-urllib3-connection.py:91-110"]);
-      // The list's lead-in line is its own uncited paragraph.
-      expect.soft(blocks[3].citations ?? []).toEqual([]);
-      const list = blocks[4];
-      expect.soft(list.items?.length).toBe(3);
+      const list = blocks[5];
+      expect.soft(list.items?.length).toBe(4);
       expect.soft(list.items?.[0].citations.map((c) => c.target)).toEqual(["diff:src-urllib3-connection.py:80-88"]);
-      expect.soft(list.items?.[2].citations.map((c) => c.target)).toEqual([
+      expect.soft(list.items?.[3].citations.map((c) => c.target)).toEqual([
         "diff:src-urllib3-connection.py:91-110",
-        "diff:test-test_connection.py:218",
+        "diff:test-test_connection.py:226-249",
       ]);
-      const aside = blocks[5];
-      expect.soft(aside.kind).toBe("Example");
 
-      // Every reply block renders: the three list items, the example
-      // aside with its walk-through.
+      // Every reply block renders: the four list items and the inline
+      // walk-through paragraph.
       await expect.soft(page.locator("#C-central ol.lst")).toHaveCount(1);
-      await expect.soft(page.locator("#C-central ol.lst > li")).toHaveCount(3);
-      await expect.soft(page.locator("#C-central ol.lst > li").nth(0)).toContainText("Set-Cookie");
+      await expect.soft(page.locator("#C-central ol.lst > li")).toHaveCount(4);
+      await expect.soft(page.locator("#C-central ol.lst > li").nth(0)).toContainText("HTTPMessage");
       await expect.soft(page.locator("#C-central ol.lst > li button.lk").first()).toBeVisible({ timeout: 15_000 });
-      const example = page.locator("#C-central .blk.gen-aside");
-      await expect.soft(example).toHaveCount(1);
-      await expect.soft(example.locator(".tag")).toContainText("Example");
-      await expect.soft(example).toContainText("replaces all three parts with a single space");
+      await expect.soft(page.locator("#C-central")).toContainText("Walk-through in the order things happen");
 
       // Each citation chip sits on its own paragraph (API targets above;
       // here the rendered rows: paragraph chips render inside the
-      // prose itself — the first paragraph's chip names 80-88 and not
-      // 91-110, the second's names 91-110).
+      // prose itself).
       const paraChips = async (n: number): Promise<string[]> => {
-        const refs = page.locator("#C-central .blk").nth(n).locator("p.prose button.lk");
+        const refs = page.locator("#C-central p.prose").nth(n).locator("button.lk");
         return refs.evaluateAll((els) => els.map((el) => el.getAttribute("data-refs") ?? ""));
       };
       const firstRefs = (await paraChips(0)).join(" ");
-      expect.soft(firstRefs).toContain("80-88");
-      expect.soft(firstRefs).not.toContain("91-110");
-      expect.soft((await paraChips(1)).join(" ")).toContain("91-110");
+      expect.soft(firstRefs).toContain("647-651");
+      expect.soft(firstRefs).not.toContain("80-88");
+      expect.soft((await paraChips(1)).join(" ")).toContain("99-118");
 
-      // Undo twice steps back through the presses to the first rewrite:
-      // the original text and chips are back, the list and example gone.
+      // Undo twice steps back through the presses to the first rewrite.
+      // Issue #432: every press carries the four-step list (only its
+      // wording changes), so the rewind is proven by text coming and
+      // going, not by the list vanishing. The first undo leaves press3
+      // (its "first holder" sentence goes away); the second lands
+      // press1 (its opener returns, press3's list item is gone).
       await page.locator("#C-central").hover();
       await page.locator("#C-central > .chead .ctl").getByRole("button", { name: "Undo" }).click();
       await expect
-        .poll(async () => page.locator("#C-central").getByText("Start with what the server sends").count(), { timeout: 60_000 })
-        .toBeGreaterThan(0);
+        .poll(async () => page.locator("#C-central").getByText("HTTPMessage is therefore the first holder").count(), { timeout: 60_000 })
+        .toBe(0);
       await page.locator("#C-central").hover();
       await page.locator("#C-central > .chead .ctl").getByRole("button", { name: "Undo" }).click();
       await expect
-        .poll(async () => page.locator("#C-central").getByText("obsolete folded header line").count(), { timeout: 60_000 })
+        .poll(async () => page.locator("#C-central").getByText("Slowing the central card").count(), { timeout: 60_000 })
         .toBeGreaterThan(0);
-      await expect.soft(page.locator("#C-central ol.lst")).toHaveCount(0);
+      await expect.soft(page.locator("#C-central").getByText("Do not look at names yet")).toHaveCount(0);
+      await expect.soft(page.locator("#C-central ol.lst > li")).toHaveCount(4);
       await expect.soft(page.locator("#C-central .blk.gen-aside")).toHaveCount(0);
-      await expect.soft((await paraChips(0)).join(" ")).toContain("80-88");
     });
   });
 
@@ -2212,10 +2234,30 @@ test.describe("L3 demo guide reading", () => {
       const explainReview = await createDemoReview(s);
       await openReview(page, explainReview);
       await waitSettled(explainReview);
-      await expect(page.locator("#C-problem")).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator("#C-g-sync")).toBeVisible({ timeout: 30_000 });
+      // Issue #432: the re-recorded problem card names a single
+      // glossary term, so the two-term pick runs on generated g-sync
+      // (obs-fold + HTTPMessage), where the tray behaves the same.
+      const flow = page.locator("#C-g-sync");
+      await flow.scrollIntoViewIfNeeded();
+      // The card may already be generated (auto go-deeper on).
+      if ((await flow.getByRole("button", { name: "Generate" }).count()) > 0) {
+        await flow.getByRole("button", { name: "Generate" }).click();
+      }
+      await expect
+        .poll(async () => {
+          const snap = await apiJson(s, "GET", `/api/reviews/${explainReview}`);
+          const cards = ((snap.json as { pages: { id: string; cards: { id: string; blocks: unknown[] }[] }[] }).pages ?? [])
+            .flatMap((p) => p.cards);
+          return cards.find((c) => c.id === "g-sync")?.blocks.length ?? 0;
+        }, { timeout: 120_000 })
+        .toBeGreaterThan(0);
+      if (await flow.evaluate((el) => el.classList.contains("collapsed"))) {
+        await flow.getByRole("button", { name: "Expand" }).click();
+      }
       const before = await cardParas(explainReview);
-      await openUnderstandMenu("problem");
-      await page.locator('[data-understand-menu-list="problem"]').getByRole("menuitem", { name: "Explain terms…" }).click();
+      await openUnderstandMenu("g-sync");
+      await page.locator('[data-understand-menu-list="g-sync"]').getByRole("menuitem", { name: "Explain terms…" }).click();
       const tray = page.getByTestId("explain-tray");
       await expect(tray).toBeVisible({ timeout: 15_000 });
       // ui Buttons, Rewrite disabled with no terms; picked terms are chips.
@@ -2225,12 +2267,12 @@ test.describe("L3 demo guide reading", () => {
       await expect(page.getByTestId("explain-cancel")).toHaveClass(/ui-btn/);
 
       // Pick two terms in the card: both highlight where picked.
-      await selectText(page, "#C-problem", "obs-fold", 0, undefined, { waitForBar: false });
+      await selectText(page, "#C-g-sync", "obs-fold", 0, undefined, { waitForBar: false });
       await expect(page.getByTestId("explain-term")).toHaveCount(1);
-      await expect(page.locator("#C-problem mark[data-explain-term]")).toHaveCount(1);
-      await selectText(page, "#C-problem", "HTTPMessage", 0, undefined, { waitForBar: false });
+      await expect(page.locator("#C-g-sync mark[data-explain-term]")).toHaveCount(1);
+      await selectText(page, "#C-g-sync", "HTTPMessage", 0, undefined, { waitForBar: false });
       await expect(page.getByTestId("explain-term")).toHaveCount(2);
-      await expect(page.locator("#C-problem mark[data-explain-term]")).toHaveCount(2);
+      await expect(page.locator("#C-g-sync mark[data-explain-term]")).toHaveCount(2);
       await expect(page.getByTestId("explain-rewrite")).toBeEnabled();
 
       // × removes one term and its highlight.
@@ -2244,11 +2286,11 @@ test.describe("L3 demo guide reading", () => {
       await expect(tray).toBeHidden({ timeout: 30_000 });
       await expect(page.locator("mark[data-explain-term]")).toHaveCount(0);
       await expect
-        .poll(async () => (await cardParas(explainReview)).get("problem"), { timeout: 120_000 })
-        .not.toBe(before.get("problem"));
+        .poll(async () => (await cardParas(explainReview)).get("g-sync"), { timeout: 120_000 })
+        .not.toBe(before.get("g-sync"));
       const after = await cardParas(explainReview);
       for (const [cid, txt] of before) {
-        if (cid === "problem") continue;
+        if (cid === "g-sync") continue;
         expect.soft(after.get(cid)).toBe(txt);
       }
       const prompt = await lastSlowerPrompt(explainReview);
@@ -2256,9 +2298,9 @@ test.describe("L3 demo guide reading", () => {
       expect(prompt).not.toContain('- "obs-fold"');
 
       // Undo restores the card.
-      await page.locator("#C-problem").hover();
-      await page.locator("#C-problem > .chead .ctl").getByRole("button", { name: "Undo" }).click();
-      await expect.poll(async () => (await cardParas(explainReview)).get("problem"), { timeout: 60_000 }).toBe(before.get("problem"));
+      await page.locator("#C-g-sync").hover();
+      await page.locator("#C-g-sync > .chead .ctl").getByRole("button", { name: "Undo" }).click();
+      await expect.poll(async () => (await cardParas(explainReview)).get("g-sync"), { timeout: 60_000 }).toBe(before.get("g-sync"));
     });
 
     await test.step("Cancel and Escape clear the highlights; other cards keep the toolbar", async () => {
@@ -2270,7 +2312,9 @@ test.describe("L3 demo guide reading", () => {
       // Cancel clears the tray and the highlights, with no rewrite.
       await openUnderstandMenu("problem");
       await page.locator('[data-understand-menu-list="problem"]').getByRole("menuitem", { name: "Explain terms…" }).click();
-      await selectText(page, "#C-problem", "obs-fold", 0, undefined, { waitForBar: false });
+      // Issue #432: "obs-fold" is gone from the re-recorded problem
+      // card; its one remaining glossary term stands in.
+      await selectText(page, "#C-problem", "HTTPMessage", 0, undefined, { waitForBar: false });
       await expect(page.getByTestId("explain-term")).toHaveCount(1);
       await page.getByTestId("explain-cancel").click();
       await expect(page.getByTestId("explain-tray")).toBeHidden();
