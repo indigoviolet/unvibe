@@ -128,7 +128,9 @@ for (const combo of tourCombos("tour218", COMBOS)) {
     await shot("toolbar");
 
     // Selection toolbar over guide text.
-    await selectText(page, "#C-problem", "Whitespace before the colon");
+    // Issue #432: the re-recorded problem card frames the fold as
+    // "an obsolete fold".
+    await selectText(page, "#C-problem", "an obsolete fold");
     await expect(page.locator("#selbar")).toBeVisible();
     await shot("selbar");
     await page.keyboard.press("Escape");
