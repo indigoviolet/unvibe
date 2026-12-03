@@ -852,18 +852,18 @@ test.describe("J374 margin pill", () => {
     svc = await startService(dataDir, { agent: "replay" });
     reviewId = await createDemoReview(svc);
     // One pill per block: problem#b1's threads (first-line, unquoted,
-    // mid-paragraph) share one pill; problem#b2 and decisions' list block
-    // each get one single-thread pill. Guide comments start closed; the
+    // mid-paragraph) share one pill; problem#b2 and decisions#b2 each
+    // get one single-thread pill. Guide comments start closed; the
     // pills show regardless.
     const snap = await apiJson(svc, "GET", `/api/reviews/${reviewId}`);
     const pages = (snap.json as { pages?: { id: string; cards: { id: string; blocks: { id: string }[] }[] }[] }).pages ?? [];
     const card = (id: string) => pages.find((p) => p.id === "root")?.cards.find((c) => c.id === id);
     const seeds: { name: string; blockId: string; quote: string; text: string }[] = [
-      { name: "first", blockId: `problem#${card("problem")?.blocks[0]?.id}`, quote: "HTTP/1.1 servers", text: "First-line note" },
+      { name: "first", blockId: `problem#${card("problem")?.blocks[0]?.id}`, quote: "A response arrives as bytes", text: "First-line note" },
       { name: "unquoted", blockId: `problem#${card("problem")?.blocks[0]?.id}`, quote: "", text: "Unquoted note" },
-      { name: "mid", blockId: `problem#${card("problem")?.blocks[0]?.id}`, quote: "value continues on the next line", text: "Mid-paragraph note" },
-      { name: "single", blockId: `problem#${card("problem")?.blocks[1]?.id}`, quote: "built the headers", text: "Second paragraph note" },
-      { name: "list", blockId: `decisions#${card("decisions")?.blocks.find((b) => b.id === "b2")?.id}`, quote: "Rewrite by delete and re-add.", text: "List note" },
+      { name: "mid", blockId: `problem#${card("problem")?.blocks[0]?.id}`, quote: "header fields into a mapping", text: "Mid-paragraph note" },
+      { name: "single", blockId: `problem#${card("problem")?.blocks[1]?.id}`, quote: "folded lines", text: "Second paragraph note" },
+      { name: "list", blockId: `decisions#${card("decisions")?.blocks.find((b) => b.id === "b2")?.id}`, quote: "Replacing each fold with a single space", text: "List note" },
     ];
     for (const seed of seeds) {
       const made = await apiJson(svc, "POST", `/api/reviews/${reviewId}/comments`, {

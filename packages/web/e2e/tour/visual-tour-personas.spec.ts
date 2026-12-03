@@ -401,7 +401,7 @@ test.describe("J349b persona versions", () => {
     // The persona tab shows its own text under its own colour border.
     await tabs.locator(`[data-version-tab="${PERSONA_ID}"]`).click();
     const card = page.locator("#C-central");
-    await expect(card).toContainText("checked it against the code", { timeout: 15_000 });
+    await expect(card).toContainText("The card accurately describes the normal CRLF obs-fold path", { timeout: 15_000 });
     const ring = await card.evaluate((el) => getComputedStyle(el).boxShadow);
     expect(ring).toContain(PERSONA_RGB);
 
@@ -425,15 +425,19 @@ test.describe("J349b persona versions", () => {
     await expect(card.locator(".prose, .lst").first()).not.toHaveText(variantTextBefore, { timeout: 15_000 });
     // Back on Guide: the variant rewrite left it untouched.
     await tabs.locator('[data-version-tab="guide"]').click();
-    await expect(card.locator(".prose, .lst").first()).toContainText("unfolds every obs-fold right after parsing", {
+    await expect(card.locator(".prose, .lst").first()).toContainText("Clean each folded sequence once", {
       timeout: 15_000,
     });
     await tabs.locator(`[data-version-tab="${PERSONA_ID}"]`).click();
-    await expect(card).toContainText("agree with each other", { timeout: 15_000 });
+    // The Simplify press rewrote the variant (slower-persona-central
+    // recording) with more blocks than the guide card, so anchor the Ask
+    // in a block id both share (b1): a variant-only id falls back to a
+    // bare-id match on another card, which has no persona variant.
+    await expect(card).toContainText("received header fields", { timeout: 15_000 });
 
     // Ask on the persona's text: the thread belongs to the persona and
     // the agent avatar wears its colour.
-    await selectText(page, "#C-central", "agree with each other");
+    await selectText(page, "#C-central", "received header fields");
     await page.locator('#selbar [data-act="ask"]').click();
     const composer = page.locator('#C-central .ithread[data-pending-thread]');
     await expect(composer).toBeVisible({ timeout: 10_000 });
