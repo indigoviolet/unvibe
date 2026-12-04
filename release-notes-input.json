@@ -1,27 +1,32 @@
 {
- "433": {
-  "whatChanged": "On-demand actions (Examples, Go deeper, Help me understand, Explain terms, concept pages, diagrams, personas, Ask and Explain) no longer fail when the model ends its reply with a wrongly shaped data block (for example a list where an object is expected). Unvibe asks once, in the same session, for the corrected block; if that still fails, the answer is kept and marked degraded with a plain note instead of the action erroring.",
-  "whatToTry": "Nothing to set up: use the on-demand actions as usual.",
+ "432": {
+  "whatChanged": "The bundled demo (urllib3#5020, the landing-page demo) is re-recorded from the current prompts on pi muse-spark: the guide (with a Background block and a problem card that names the real code: Python's http.client parser, HTTPMessage, urllib3's headers view), the critic's two findings, hunk summaries, four Go deeper cards, concept pages, examples, a diagram, Explain/Ask answers, Help me understand and Explain terms presses, and the Second opinion persona. Replies no longer open with the model's working narration, titles carry no link syntax, and the static demo's Explain answers from its recordings.",
+  "whatToTry": "Open the demo from the start page (or the landing page): read the guide, open a Go deeper card, select a phrase in The problem and Explain it, and Ask a question in a thread.",
+  "caveats": "The new guide names one plotline (the change has one purpose), and the demo no longer shows suggested-question threads (the new run produced none)."
+ },
+ "441": {
+  "whatChanged": "Answers and cards no longer start with the model's working narration (\"Ready to output\u2026\", \"Critic pass \u2014\", \"Answering \u2026 \u2014 pulling the code\u2026\"), even when status lines are run together into the first paragraph or the reply skips its repair turn. The prompts now say to start with the content, and card titles drop heading anchors like {#id}.",
+  "whatToTry": "Generate a Go deeper card or Ask in a thread: the reply opens with the content.",
   "caveats": ""
  },
- "434": {
-  "whatChanged": "Cards written on demand no longer start with the model's working narration (\"Writing your \u2026 card \u2014 pulling the code\u2026\"). The prompts say the body is the finished card, and if a reply still opens with narration Unvibe asks once for the card without it, or drops that paragraph.",
-  "whatToTry": "Generate a Go deeper card or a concept page: it opens with the content.",
+ "438": {
+  "whatChanged": "`unvibe start`, `unvibe open` and `unvibe doctor` say when the login service is set to start Unvibe from an install that is gone or is not this one, and to run `unvibe setup`.",
+  "whatToTry": "Run `unvibe doctor`.",
   "caveats": ""
  },
- "435": {
-  "whatChanged": "Card and page titles never show raw link syntax like [[card:\u2026]], and cards assembled from several sections (concept pages, Go deeper cards, Help me understand rewrites) get unique block IDs, so comments and links attach to the right paragraph.",
-  "whatToTry": "Open a finding page or a concept page: titles read as plain text.",
+ "439": {
+  "whatChanged": "Test-only: the prompt goldens test runs in check again.",
+  "whatToTry": "Nothing to try.",
   "caveats": ""
  },
- "436": {
-  "whatChanged": "Reviews no longer fail when the reviewed repo has a .mise.toml you have not trusted and your pi, claude or codex is a mise shim. Unvibe resolves each agent to its real executable outside the review worktree, and tells mise to ignore config files in its review worktrees (it never trusts them: ignoring runs nothing). The same applies to git, gh and d2 when they run in a worktree. `unvibe doctor` says when an agent binary is a shim and what it runs instead.",
-  "whatToTry": "Review a PR from a repo that has a .mise.toml: the guide is written as usual.",
-  "caveats": "On v0.0.22 the workaround is to start the service with MISE_IGNORED_CONFIG_PATHS=\"$HOME/.local/share/unvibe/worktrees\". No longer needed after this release."
+ "440": {
+  "whatChanged": "When the critic's reply ends with a broken data block, Unvibe asks once for a corrected one; if that also fails, the critic finishes as degraded (note on the Debug page) instead of erroring.",
+  "whatToTry": "Nothing to set up.",
+  "caveats": ""
  },
- "437": {
-  "whatChanged": "If the app page cannot find its web build in an installed copy of Unvibe, it now says to run `unvibe setup` and restart, instead of the source-checkout advice \"mise run build\". This happens when an upgrade installed the new version under a different npm prefix and the old copy the service was running from was removed; `unvibe update` and the in-app update already handle this themselves.",
-  "whatToTry": "Nothing to set up. This release does not need `unvibe setup`.",
+ "442": {
+  "whatChanged": "Two refreshes that overlap (the auto-refresh on open plus a Pull) no longer race: refreshes run one at a time per review, so a citation is never re-anchored to the wrong line and the second refresh no longer fails with an error.",
+  "whatToTry": "Open a review and press Pull right away: it refreshes once, with no error.",
   "caveats": ""
  }
 }
