@@ -12,7 +12,11 @@ import os from "node:os";
 import path from "node:path";
 import { readLock, removeLock, removeOwnLock, writeLock } from "../src/cli/lock.js";
 import { cliEnsureRunning, cliStart, cliStatus, cliStop, type CliDeps } from "../src/cli/managed-cli.js";
-import { loginUnitPath } from "../src/update/service-manager.js";
+import {
+  launchdPlistContent,
+  loginUnitPath,
+  systemdUnitContent,
+} from "../src/update/service-manager.js";
 
 const LIVE_PID = 424242;
 const PORT = 4599;
@@ -221,6 +225,71 @@ describe("cliStatus", () => {
     const down = deps({});
     expect(await cliStatus(down.d)).toBe(1);
     expect(down.lines).toEqual(["not running (start it with: unvibe start)"]);
+  });
+});
+
+/** Write a well-formed unit for the platform baking `cliPath` (issue #438). */
+function writeUnit(home: string, platform: "darwin" | "linux", cliPath: string): void {
+  const unit = loginUnitPath(home, platform);
+  fs.mkdirSync(path.dirname(unit), { recursive: true });
+  const opts = { nodePath: process.execPath, cliPath, port: PORT, dataDir: home };
+  fs.writeFileSync(unit, platform === "darwin" ? launchdPlistContent(opts) : systemdUnitContent(opts));
+}
+
+describe("stale login unit warning (#438)", () => {
+  it("start prints the one gone line on stderr and still starts (both unit formats)", async () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const { d, home, lines, errs } = deps({ platform, healthy: true });
+      const gone = path.join(home, "gone", "cli.js");
+      writeUnit(home, platform, gone);
+      expect(await cliStart(d, [])).toBe(0);
+      expect(errs).toEqual([
+        `The Unvibe service is set to start from ${gone}, which is gone. Run \`unvibe setup\` to point it at this install.`,
+      ]);
+      expect(lines[0]).toContain("http://unvibe.localhost:4599/?token=tok");
+    }
+  });
+
+  it("start prints the sibling line when the baked entry survives elsewhere", async () => {
+    const { d, home, errs } = deps({ healthy: true });
+    const oldInstall = path.join(home, "old", "cli.js");
+    const current = path.join(home, "current", "cli.js");
+    for (const f of [oldInstall, current]) {
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, "cli");
+    }
+    writeUnit(home, "linux", oldInstall);
+    d.cliScriptPath = current;
+    expect(await cliStart(d, [])).toBe(0);
+    expect(errs).toEqual([
+      `The Unvibe service is set to start from ${oldInstall}, not this install (${fs.realpathSync(current)}). Run \`unvibe setup\` to point it at this install.`,
+    ]);
+  });
+
+  it("start stays quiet when the unit already points here, and when there is no unit", async () => {
+    const fresh = deps({ healthy: true });
+    const current = path.join(fresh.home, "current", "cli.js");
+    fs.mkdirSync(path.dirname(current), { recursive: true });
+    fs.writeFileSync(current, "cli");
+    writeUnit(fresh.home, "linux", current);
+    fresh.d.cliScriptPath = current;
+    expect(await cliStart(fresh.d, [])).toBe(0);
+    expect(fresh.errs).toEqual([]);
+
+    const bare = deps({ healthy: true });
+    expect(await cliStart(bare.d, [])).toBe(0);
+    expect(bare.errs).toEqual([]);
+  });
+
+  it("open (ensureRunning) warns the same line on a stale unit", async () => {
+    const { d, home, errs } = deps({ healthy: true });
+    const gone = path.join(home, "gone", "cli.js");
+    writeUnit(home, "linux", gone);
+    const r = await cliEnsureRunning(d);
+    expect(r).toEqual({ port: PORT, token: "tok", fresh: true });
+    expect(errs).toEqual([
+      `The Unvibe service is set to start from ${gone}, which is gone. Run \`unvibe setup\` to point it at this install.`,
+    ]);
   });
 });
 

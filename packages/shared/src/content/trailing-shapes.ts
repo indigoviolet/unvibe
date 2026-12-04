@@ -20,7 +20,8 @@ export type TrailingTemplate =
   | "concept_page"
   | "ask"
   | "ask_turn"
-  | "persona_card";
+  | "persona_card"
+  | "critic";
 
 /**
  * The shape the repair turn asks for, naming the meaningful keys for the
@@ -40,6 +41,8 @@ export function trailingShapeHint(template: string): string {
       return `{"anchor": {"quote": "<selected quote>", "host": "<host block ID>"}}`;
     case "persona_card":
       return `{"title": "<card title>"}`;
+    case "critic":
+      return `{"findings": [{"title": "<finding>", "confidence": "high|medium|low", "summary": "<one line>"}]}`;
     case "examples":
     case "diagram":
     default:

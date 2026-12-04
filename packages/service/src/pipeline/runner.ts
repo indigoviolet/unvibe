@@ -29,7 +29,7 @@ import type {
   ReviewSnapshot,
   TokenUsage,
 } from "@unvibe/shared";
-import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt } from "@unvibe/shared";
+import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt, unfuseFirstHeading } from "@unvibe/shared";
 import { postureFor } from "@unvibe/shared";
 import { hasLeadingNarration, stripLeadingNarration } from "@unvibe/shared";
 import { GUIDE_PERSONA_ID } from "@unvibe/shared";
@@ -1009,6 +1009,20 @@ export class Pipeline {
                 ctx.reportUsage(usage);
                 await this.recordUsage(o.reviewId, usage);
                 throw new DegradedTurnError("agent reply was empty");
+              }
+            }
+            // Issue #441: no repair turn ran (the reply declared itself
+            // degraded, so the repair is skipped) but the body still opens
+            // with narration — strip it locally; never an extra call.
+            if (!repaired && !trailingRepaired && narrated) {
+              const kept = await this.stripKeptNarration(first.body, (t) =>
+                this.parseAndValidateWithCode(o.reviewId, t, o.echoCandidates),
+              );
+              if (kept) {
+                finalCards = kept.parsed.cards;
+                finalData = kept.parsed.data;
+                finalValidation = kept.parsed.validation;
+                finalText = kept.text;
               }
             }
             if (degradedReason !== undefined) {
@@ -2443,6 +2457,11 @@ export class Pipeline {
             // Issue #213: a malformed / non-object trailing data block never
             // discards the guide. Keep the cards parsed from the body and
             // run one data-block repair turn below (same session).
+            // Fused pre-heading narration hides the first section boundary;
+            // the tool-call wipe above only clears it when a tool call lands
+            // first. Normalize deterministically instead, so live and replay
+            // agree on the problem card no matter the tool timing.
+            buffer = unfuseFirstHeading(buffer);
             let brokenDataError: string | undefined;
             let firstParsed: Awaited<ReturnType<typeof this.parseAndValidateWithCode>>;
             try {
@@ -2987,7 +3006,8 @@ export class Pipeline {
       priority: JOB_PRIORITY.background,
       dedupe: { anchor: "finding:critic", requestKind: "critic", baseVersion: `v${snapshot.version.n}` },
       run: async (ctx) => {
-        ctx.setPromptSnapshot(prompt);
+        let snapshotText = prompt;
+        ctx.setPromptSnapshot(snapshotText);
         const base = await this.ensureBase(reviewId);
         void base;
         const forked = await this.forkFor(reviewId);
@@ -2999,16 +3019,96 @@ export class Pipeline {
           turnHooks(ctx));
           ctx.reportUsage(usage);
           await this.recordUsage(reviewId, usage);
-          const { cards, data, validation } = this.parseAndValidate(reviewId, text, []);
+          // Fused pre-heading narration hides the first finding boundary
+          // the same way it hides the reader's problem card; normalize
+          // deterministically (no-op when clean).
+          const unfusedText = unfuseFirstHeading(text);
+          // Issue #440: a broken or wrong-shaped trailing block gets ONE
+          // repair turn in the same session (the #433 machinery: the repair
+          // names the expected findings shape and the parse error, combined
+          // with the citation half and #434's narration guard when they
+          // also apply — still one turn per run in total). A still-broken
+          // repair stores nothing and ends the job degraded (the guide
+          // stands, the review is not failed) instead of erroring. A clean
+          // trailer applies directly with no extra call.
+          let first: ReturnType<Pipeline["parseAndValidate"]> | null = null;
+          let broken: string | null = null;
+          try {
+            first = this.parseAndValidate(reviewId, unfusedText, []);
+          } catch (err) {
+            const detail = trailingShapeErrorOf(err);
+            if (detail === null) throw err;
+            broken = detail;
+          }
+          let finalCards: ParsedCard[];
+          let finalData: ReplyData | null;
+          let finalValidation: ReturnType<Pipeline["parseAndValidate"]>["validation"];
+          let degradedReason: string | undefined;
+          if (broken !== null) {
+            // The first reply's usable text, validated without the dropped
+            // block (no re-split: the body's own fences are content, never
+            // a trailer).
+            const kept = this.validateBody(reviewId, splitReply(unfusedText).body, null, []);
+            const narrated = hasLeadingNarration(kept.body);
+            const shapePart = trailingRepairPrompt(broken, "critic");
+            const citationPart = kept.validation.needsRepairTurn
+              ? citationRepairRequest(kept.validation)
+              : "";
+            const narrationPart = narrated ? narrationRepairRequest() : "";
+            const repairPrompt = withReplayMark(
+              `${shapePart}${citationPart !== "" ? `\n\n${citationPart}` : ""}${narrationPart !== "" ? `\n\n${narrationPart}` : ""}`,
+              replay ? { kind: "critic" } : undefined,
+            );
+            snapshotText = appendPromptSnapshot(ctx, snapshotText, "repair turn", repairPrompt);
+            const repair = await timedTurn(ctx, "repair", () =>
+              collectTracked(this.opts.sessions, this.opts.runner, forked.session, repairPrompt, ctx.signal, (d) =>
+                ctx.reportText(d),
+                (name, detail, extra) => ctx.reportTool(name, detail, extra),
+              turnHooks(ctx)),
+            );
+            usage.inputTokens += repair.usage.inputTokens;
+            usage.cachedReadTokens += repair.usage.cachedReadTokens;
+            usage.cachedWriteTokens += repair.usage.cachedWriteTokens;
+            usage.outputTokens += repair.usage.outputTokens;
+            ctx.reportUsage(repair.usage);
+            await this.recordUsage(reviewId, repair.usage);
+            let repaired: ReturnType<Pipeline["parseAndValidate"]> | null = null;
+            try {
+              repaired = this.parseAndValidate(reviewId, repair.text, []);
+            } catch (repairErr) {
+              // A still-wrong-shaped repair degrades; any other failure
+              // still throws.
+              if (trailingShapeErrorOf(repairErr) === null) throw repairErr;
+            }
+            if (repaired && repaired.cards.flatMap((c) => c.blocks).length > 0) {
+              finalCards = repaired.cards;
+              finalData = repaired.data;
+              finalValidation = repaired.validation;
+            } else {
+              // Still-broken (or empty) repair: no findings were produced.
+              // Store nothing — the guide stands — and end degraded.
+              finalCards = [];
+              finalData = null;
+              finalValidation = kept.validation;
+              degradedReason = trailingDegradedReason("critic", "no findings were stored");
+            }
+          } else {
+            finalCards = first!.cards;
+            finalData = first!.data;
+            finalValidation = first!.validation;
+          }
+          if (degradedReason !== undefined) {
+            ctx.setDegradedReason(degradedReason);
+          }
           const appliedList = criticApplyAll(
-            cards.map((c) => ({ title: c.title, blocks: c.blocks })),
-            (data ?? null) as Record<string, unknown> | null,
+            finalCards.map((c) => ({ title: c.title, blocks: c.blocks })),
+            (finalData ?? null) as Record<string, unknown> | null,
             "f-critic",
           );
           await this.opts.reviews.mutate(reviewId, (draft) => {
             for (const applied of appliedList) {
               if (draft.pages.some((p) => p.id === applied.pageId)) continue;
-              const fixedCards = applied.cards.map((c) => ({ ...c, blocks: this.withValidation(reviewId, c.blocks, validation) }));
+              const fixedCards = applied.cards.map((c) => ({ ...c, blocks: this.withValidation(reviewId, c.blocks, finalValidation) }));
               draft.pages.push({
                 id: applied.pageId,
                 kind: "finding",
@@ -3077,12 +3177,12 @@ export class Pipeline {
               draft.logTail.push({
                 seq,
                 kind: "new-finding",
-                payload: { summary: `${applied.title}\n\n${applied.summary}`, unverified: validation.unverified },
+                payload: { summary: `${applied.title}\n\n${applied.summary}`, unverified: finalValidation.unverified },
                 scope: { scope: "global" },
               });
             }
           });
-          await this.finishBookkeeping(reviewId, () => this.ingestTurn(reviewId, { sessionId: forked.session.id, data }));
+          await this.finishBookkeeping(reviewId, () => this.ingestTurn(reviewId, { sessionId: forked.session.id, data: finalData }));
           this.warmBase(reviewId);
           this.maybeMarkStageDone(reviewId, "critic", 1);
         } catch (err) {

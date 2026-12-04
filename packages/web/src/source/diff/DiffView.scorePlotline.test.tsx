@@ -49,11 +49,13 @@ describe("DiffView scores and plotlines", () => {
     expect(document.querySelector('.dhunk-h .score-dot[data-score="substantive"]')).not.toBeNull();
     expect(document.querySelector('.dhunk-h .score-dot[data-score="mechanical"]')).not.toBeNull();
     const tags = [...document.querySelectorAll(".dhunk-h .ptag")].map((el) => el.textContent);
-    expect(tags).toContain("Unfold folded values");
-    expect(tags).toContain("Prove the unfolding works");
+    // Issue #432: the re-recorded reader names one plotline claiming
+    // every hunk.
+    expect(tags).toContain("Unfold obsolete folded response headers");
+    expect(new Set(tags)).toEqual(new Set(["Unfold obsolete folded response headers"]));
     // The tag tooltip is just the plotline name.
-    const tag = document.querySelector('.dhunk-h .ptag[data-plotpick="unfold"]');
-    expect(tag?.getAttribute("data-tip")).toBe("Show only Unfold folded values");
+    const tag = document.querySelector('.dhunk-h .ptag[data-plotpick="unfold-obs-fold"]');
+    expect(tag?.getAttribute("data-tip")).toBe("Show only Unfold obsolete folded response headers");
   });
 
   it("keeps score dots and the legend out of the Files list (#184)", async () => {
@@ -75,15 +77,18 @@ describe("DiffView scores and plotlines", () => {
 
   it("filters by plotline from a header chip and remembers it with the review", async () => {
     await renderDiff();
-    await fireEvent.click(document.querySelector('[data-plotpick="unfold"]') as HTMLElement);
-    // Only the file with unfold hunks stays; the filter persists and the
-    // actions bar shows the active chip.
+    await fireEvent.click(document.querySelector('[data-plotpick="unfold-obs-fold"]') as HTMLElement);
+    // The single plotline claims every hunk, so all files stay while the
+    // filter persists and the actions bar shows the active chip.
     expect(document.getElementById(`F-${CONN}`)).not.toBeNull();
-    expect(document.getElementById(`F-${TCONN}`)).toBeNull();
-    expect(useReview.getState().snapshot?.diffFilter).toEqual({ plotline: "unfold" });
-    expect(document.querySelector('[data-filterchip="plotline"]')?.textContent).toContain("Unfold folded values");
+    expect(document.getElementById(`F-${TCONN}`)).not.toBeNull();
+    expect(document.getElementById(`F-${TSOCK}`)).not.toBeNull();
+    expect(useReview.getState().snapshot?.diffFilter).toEqual({ plotline: "unfold-obs-fold" });
+    expect(document.querySelector('[data-filterchip="plotline"]')?.textContent).toContain(
+      "Unfold obsolete folded response headers",
+    );
     // Clicking the active chip again clears the stored filter.
-    await fireEvent.click(document.querySelector('[data-plotpick="unfold"]') as HTMLElement);
+    await fireEvent.click(document.querySelector('[data-plotpick="unfold-obs-fold"]') as HTMLElement);
     expect(document.getElementById(`F-${TCONN}`)).not.toBeNull();
     expect(useReview.getState().snapshot?.diffFilter).toBeUndefined();
     expect(document.querySelector('[data-filterchip="plotline"]')).toBeNull();
@@ -142,27 +147,29 @@ describe("DiffView scores and plotlines", () => {
 
   it("combines plotline and hide level", async () => {
     await renderDiff();
-    await fireEvent.click(document.querySelector('[data-plotpick="unfold-tests"]') as HTMLElement);
-    // The import-only run in the tests file is unfold-tests too, so its
-    // hidden row stays while Hide uninteresting is on.
-    expect(document.querySelectorAll("button.hid")).toHaveLength(1);
-    expect(document.getElementById(`F-${CONN}`)).toBeNull();
+    await fireEvent.click(document.querySelector('[data-plotpick="unfold-obs-fold"]') as HTMLElement);
+    // The single plotline claims every hunk, so all files stay while
+    // Hide uninteresting is on.
+    expect(document.getElementById(`F-${CONN}`)).not.toBeNull();
+    expect(document.getElementById(`F-${TCONN}`)).not.toBeNull();
+    expect(document.getElementById(`F-${TSOCK}`)).not.toBeNull();
+    expect(useReview.getState().snapshot?.diffFilter).toEqual({ plotline: "unfold-obs-fold" });
     await fireEvent.click(screen.getByRole("button", { name: /Hide level:/ }));
     await fireEvent.click(document.querySelector('[data-hidecat="routine"]') as HTMLElement);
-    // Only the socket-level test hunk is unfold-tests + substantive.
-    expect(document.getElementById(`F-${TSOCK}`)).not.toBeNull();
-    expect(useReview.getState().snapshot?.diffFilter).toEqual({ plotline: "unfold-tests" });
+    // Only substantive hunks show: connection plus the socket-level one.
     expect(useReview.getState().snapshot?.viewPrefs.hideLevel).toBe("substantive");
-    // The test-connection hunks are below the level: one hidden row.
-    expect(document.querySelectorAll("button.hid")).toHaveLength(1);
+    expect(document.getElementById(`F-${CONN}`)).not.toBeNull();
     expect(document.querySelector(`[data-hunk="${TSOCK}:1"]`)).not.toBeNull();
+    // The hidden mechanical/routine hunks sit in hidden rows: the
+    // test-connection run, the socket-level first hunk, and the changelog.
+    expect(document.querySelectorAll("button.hid")).toHaveLength(3);
   });
 
   it("shows markers on activated hunk cards too", async () => {
     await renderDiff();
     const header = document.querySelector(`[data-hunk="${CONN}:0"]`);
     expect(header?.querySelector(".score-dot")).not.toBeNull();
-    expect(header?.querySelector(".ptag")?.textContent).toBe("Unfold folded values");
+    expect(header?.querySelector(".ptag")?.textContent).toBe("Unfold obsolete folded response headers");
     // Activate the idle summary into its conversation card (no agent call).
     const summary = document.querySelector(`[data-hunksum^="${CONN}:"]`);
     expect(summary).not.toBeNull();
@@ -171,6 +178,6 @@ describe("DiffView scores and plotlines", () => {
     // The header markers belong to the hunk, not the card: still there.
     const after = document.querySelector(`[data-hunk="${CONN}:0"]`);
     expect(after?.querySelector(".score-dot")).not.toBeNull();
-    expect(after?.querySelector(".ptag")?.textContent).toBe("Unfold folded values");
+    expect(after?.querySelector(".ptag")?.textContent).toBe("Unfold obsolete folded response headers");
   });
 });

@@ -300,7 +300,7 @@ test.describe("J242 plotlines card", () => {
 
     const box = page.locator(".plotlines");
     await expect(box).toBeVisible({ timeout: 15_000 });
-    const unfold = box.locator('[data-plotreviewed="obs-fold-unfolding"]');
+    const unfold = box.locator('[data-plotreviewed="unfold-obs-fold"]');
 
     // The previous test leaves the diff filtered to a plotline; clear
     // it so the file headers below render every hunk.
@@ -331,7 +331,7 @@ test.describe("J242 plotlines card", () => {
     await expect(unfold).toBeChecked({ timeout: 15_000 });
     await expect(unfold).toHaveAttribute("aria-label", "Mark plotline unreviewed");
     await expect
-      .poll(async () => (await statesOf("obs-fold-unfolding")).filter((h) => h.reviewed && h.folded).length, {
+      .poll(async () => (await statesOf("unfold-obs-fold")).filter((h) => h.reviewed && h.folded).length, {
         timeout: 30_000,
       })
       .toBe(8);
@@ -342,7 +342,7 @@ test.describe("J242 plotlines card", () => {
     await expect(page.getByRole("progressbar")).toHaveAttribute("aria-label", "8 of 8 hunks reviewed");
 
     // Unmarking one hunk by hand drops the row back to partial.
-    const oneHash = (await statesOf("obs-fold-unfolding"))[0]!.contentHash;
+    const oneHash = (await statesOf("unfold-obs-fold"))[0]!.contentHash;
     await apiJson(s, "PATCH", `/api/reviews/${reviewId}/hunks/${oneHash}`, { reviewed: false, folded: false });
     await expect(unfold).not.toBeChecked({ timeout: 15_000 });
     // The partial flag is set in a post-paint effect, so poll for it.
@@ -372,7 +372,7 @@ test.describe("J242 plotlines card", () => {
     await unfold.click();
     await expect(unfold).not.toBeChecked({ timeout: 15_000 });
     await expect
-      .poll(async () => (await statesOf("obs-fold-unfolding")).filter((h) => !h.reviewed && !h.folded).length, {
+      .poll(async () => (await statesOf("unfold-obs-fold")).filter((h) => !h.reviewed && !h.folded).length, {
         timeout: 30_000,
       })
       .toBe(8);
@@ -435,7 +435,7 @@ test.describe("J353 long plotline names", () => {
           sinceBaseline?: unknown;
           sinceHunks?: unknown;
         };
-        const first = snap.plotlines.find((p) => p.id === "obs-fold-unfolding") ?? snap.plotlines[0];
+        const first = snap.plotlines.find((p) => p.id === "unfold-obs-fold") ?? snap.plotlines[0];
         if (!first) throw new Error("replay snapshot has no plotlines to rename");
         first.name = LONG_NAME;
         first.description = LONG_DESC;

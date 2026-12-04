@@ -509,7 +509,20 @@ test.describe("J270 ask follow-up failure and retry", () => {
   let svc: RunningService | null = null;
   let reviewId = "";
 
-  test.beforeAll(async () => {
+  test.afterAll(async () => {
+    await svc?.stop().catch(() => {});
+    svc = null;
+    if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test("failed follow-up shows Retry; retry lands a clean answer", async ({ page }) => {
+    test.setTimeout(420_000);
+    // No beforeAll startup: the deliberate slow pacing fills the
+    // re-recorded guide in ~27 s measured, past the 30 s hook bound.
+    // Starting here puts the wait under this test's bound while its
+    // duration follows the real readiness signal (createDemoReview
+    // polls until the guide has content) — instead of a raised hook
+    // timeout.
     dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-j270-data-"));
     // Slow the replay stream so the follow-up is reliably mid-flight at the kill.
     svc = await startService(dataDir, {
@@ -517,15 +530,6 @@ test.describe("J270 ask follow-up failure and retry", () => {
       extraEnv: { UNVIBE_REPLAY_DELAY_MS: "50", UNVIBE_REPLAY_CHUNK_CHARS: "20" },
     });
     reviewId = await createDemoReview(svc);
-  });
-  test.afterAll(async () => {
-    await svc?.stop().catch(() => {});
-    rmSync(dataDir, { recursive: true, force: true });
-  });
-
-  test("failed follow-up shows Retry; retry lands a clean answer", async ({ page }) => {
-    test.setTimeout(420_000);
-    if (!svc) throw new Error("no service");
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
     await expect(page.locator("#C-problem")).toBeVisible({ timeout: 30_000 });
 
@@ -852,18 +856,18 @@ test.describe("J374 margin pill", () => {
     svc = await startService(dataDir, { agent: "replay" });
     reviewId = await createDemoReview(svc);
     // One pill per block: problem#b1's threads (first-line, unquoted,
-    // mid-paragraph) share one pill; problem#b2 and decisions' list block
-    // each get one single-thread pill. Guide comments start closed; the
+    // mid-paragraph) share one pill; problem#b2 and decisions#b2 each
+    // get one single-thread pill. Guide comments start closed; the
     // pills show regardless.
     const snap = await apiJson(svc, "GET", `/api/reviews/${reviewId}`);
     const pages = (snap.json as { pages?: { id: string; cards: { id: string; blocks: { id: string }[] }[] }[] }).pages ?? [];
     const card = (id: string) => pages.find((p) => p.id === "root")?.cards.find((c) => c.id === id);
     const seeds: { name: string; blockId: string; quote: string; text: string }[] = [
-      { name: "first", blockId: `problem#${card("problem")?.blocks[0]?.id}`, quote: "HTTP/1.1 servers", text: "First-line note" },
+      { name: "first", blockId: `problem#${card("problem")?.blocks[0]?.id}`, quote: "A response arrives as bytes", text: "First-line note" },
       { name: "unquoted", blockId: `problem#${card("problem")?.blocks[0]?.id}`, quote: "", text: "Unquoted note" },
-      { name: "mid", blockId: `problem#${card("problem")?.blocks[0]?.id}`, quote: "value continues on the next line", text: "Mid-paragraph note" },
-      { name: "single", blockId: `problem#${card("problem")?.blocks[1]?.id}`, quote: "built the headers", text: "Second paragraph note" },
-      { name: "list", blockId: `decisions#${card("decisions")?.blocks.find((b) => b.id === "b2")?.id}`, quote: "Rewrite by delete and re-add.", text: "List note" },
+      { name: "mid", blockId: `problem#${card("problem")?.blocks[0]?.id}`, quote: "header fields into a mapping", text: "Mid-paragraph note" },
+      { name: "single", blockId: `problem#${card("problem")?.blocks[1]?.id}`, quote: "folded lines", text: "Second paragraph note" },
+      { name: "list", blockId: `decisions#${card("decisions")?.blocks.find((b) => b.id === "b2")?.id}`, quote: "Replacing each fold with a single space", text: "List note" },
     ];
     for (const seed of seeds) {
       const made = await apiJson(svc, "POST", `/api/reviews/${reviewId}/comments`, {
@@ -987,12 +991,12 @@ test.describe("J380 fixed gutter", () => {
     // pipeline may add suggestion threads elsewhere — the asserts below
     // only read the seeded pill and the two body indents, so extras are
     // harmless.)
-    const snap = await apiJson(svc, "GET", `/api/reviews/${reviewId}`);
-    const pages = (snap.json as { pages?: { id: string; cards: { id: string; blocks: { id: string }[] }[] }[] }).pages ?? [];
-    const problem = pages.find((p) => p.id === "root")?.cards.find((c) => c.id === "problem");
+    // Issue #432: the re-recorded problem card opens with an aside;
+    // seed the thread on its first plain paragraph (b3) so the gutter
+    // comparison below measures body text on both cards.
     const made = await apiJson(svc, "POST", `/api/reviews/${reviewId}/comments`, {
-      anchor: { where: "block", blockId: `problem#${problem?.blocks[0]?.id}` },
-      quote: "HTTP/1.1 servers",
+      anchor: { where: "block", blockId: `problem#b3` },
+      quote: "split one header value",
       text: "Gutter note",
     });
     if (made.status !== 201) throw new Error(`seed failed: ${JSON.stringify(made.json)}`);
@@ -1016,13 +1020,16 @@ test.describe("J380 fixed gutter", () => {
       const pill = page.locator("#C-problem [data-thr-margin]");
       await expect(pill.first()).toBeVisible({ timeout: 15_000 });
       // One synchronous read (#363 B1): the threaded card and its
-      // threadless neighbour start their bodies at the same x.
+      // threadless neighbour start their bodies at the same x — the
+      // seeded plain paragraph against central's first paragraph
+      // (the problem card opens with an inset aside, so first-prose
+      // would compare inset against flush).
       const xs = await page.evaluate(() => {
-        const x = (id: string): number | null => {
-          const p = document.querySelector(`#${id} .blk p.prose`);
+        const x = (sel: string): number | null => {
+          const p = document.querySelector(sel);
           return p instanceof HTMLElement ? p.getBoundingClientRect().left : null;
         };
-        return { central: x("C-central"), problem: x("C-problem") };
+        return { central: x("#C-central p.prose[data-top=\"b1\"]"), problem: x('#C-problem p.prose[data-top="b3"]') };
       });
       expect(xs.central).not.toBeNull();
       expect(xs.problem).not.toBeNull();
@@ -1048,9 +1055,11 @@ test.describe("381 reply footer", () => {
     dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour381-data-"));
     // Static seeded review: no jobs, so the footer never mutates mid-frame.
     createSeededDemoReview(dataDir, reviewId);
-    // Scene-local tweak (the shared fixture is untouched): lengthen the
-    // seeded backticked suggestion so it wraps onto two lines at 1440 —
-    // the original complaint was how wrapped chips looked.
+    // Scene-local tweak (the shared fixture is untouched): the re-recorded
+    // x-seed answer carries one follow-up, so lengthen it into the long
+    // wrapping backticked suggestion and keep the recorded one as the
+    // short second chip — the original complaint was how wrapped chips
+    // looked.
     const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
     try {
       const row = db
@@ -1060,9 +1069,11 @@ test.describe("381 reply footer", () => {
         annotations: { replies: { blocks: { type: string; items?: { label: string }[] }[] }[] }[];
       };
       const fu = snap.annotations[0]!.replies[0]!.blocks.find((b) => b.type === "follow-up")!;
+      const short = { ...fu.items![0]! };
       fu.items![0]!.label =
         "Does `http.client` keep the line ending when a folded line ends in a bare `\\n`, " +
         "and would `_normalize_header_value` leave that value untouched?";
+      fu.items!.push(short);
       db.prepare("UPDATE review_snapshots SET snapshot = ?, updated_at = ? WHERE review_id = ?").run(
         JSON.stringify(snap),
         Date.now(),

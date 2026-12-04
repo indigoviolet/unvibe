@@ -113,7 +113,11 @@ checkouts; job-list snapshot bloat; doctor port diagnosis; broken
   at login`; failed manager starts unload again (no crash-loop, no port
   fight) and fall back to a direct spawn with a warning. Both update
   paths refresh the unit with the just-installed paths; `doctor` warns
-  on stale baked paths; the login-shell PATH probe (headless-safe) is
+  on stale baked paths, and a unit left behind by a reinstall into
+  another prefix prints one re-run-setup line on `start`/`open` stderr
+  and in `doctor` (issue #438: gone vs foreign-install wording, shared
+  `staleInstallWarning`, silent when the unit already points here); the
+  login-shell PATH probe (headless-safe) is
   how manager-started services find their tools. `managed-cli` +
   `service-manager` tests pin the matrix with a stub runner + fake HOME
   (`e2e-*.mjs` use `--no-login` to stay hermetic). macOS
@@ -405,8 +409,19 @@ needed (that deviation is closed, not added).
    `fillGoDeeper` and `ensureConceptPage`, which render outside
    `runInFork` (`trailing-433.test.ts`: array tail → one repair turn
    → stored result; bad repair → degraded, never aborted; clean reply
-   → no repair turn, per action). Critic, hunk-pass and the
-   versions explain pass are unchanged: a background critic/hunk
+   → no repair turn, per action). The critic gets the same treatment
+   (#440: the live trailing-block parse failure): a broken or
+   wrong-shaped trailer gets ONE repair turn in the critic session
+   naming the expected findings-array object (`trailingShapeHint`
+   `"critic"`) and the parse error, combined with the citation half
+   and the narration guard when they also apply — still one turn per
+   run. A still-broken repair stores nothing and ends the job degraded
+   with "…so no findings were stored" (stage done, review not failed;
+   the note surfaces on the Debug Jobs tab, where the critic's status
+   shows — no in-guide findings area or Re-run exists to hang it on).
+   Clean critic replies take no extra call (`critic-440.test.ts`).
+   Hunk-pass and the
+   versions explain pass are unchanged: a background hunk
    failure already stays retryable without aborting the review
    (stage error / Summarize action), and the hunk reply keeps its
    bare-JSON tolerance.
@@ -554,8 +569,9 @@ needed (that deviation is closed, not added).
 - Hover timing (~0.2 s), close on scroll/Escape/blur/resize/pointer-leave,
   hover-ignore-until-move — met (`e2e/guide.spec.ts` popover timing +
   close cases, `floating/Tooltip/Toast.test.tsx`).
-- Demo fixture content (issue #341 re-record on Claude Sonnet 5.5):
-  the re-recorded reader carries no card/concept cross-link tokens and
+- Demo fixture content (issue #432 re-record on pi
+  muse-spark-1.3-contributor, 2026-12-02; see the #432 addendum): the
+  re-recorded reader carries no card/concept cross-link tokens and
   no ask answer starts with a list, so those mechanisms have no demo
   instance — J263's card-link half and J273's list-first scene were
   removed (the #331 fallback stays covered by the prose/list branch in
@@ -1606,7 +1622,9 @@ needed (that deviation is closed, not added).
    keeps its existing one-repair bound).
 3. Base build — met (`ensureBase`).
 4. Parallel forks (critic ×1, #215: one job carrying 1-3 findings with
-   evidence/assessment/confidence + suggested comments; concept pages
+   evidence/assessment/confidence + suggested comments; #440: a broken
+   trailing block gets one repair turn, else the job degrades with a
+   note instead of failing; concept pages
    written on demand only, #216) — met (demo `f-critic`/`f-critic-2` from the one
    combined critic recording — ran; #341 re-record).
 5. Hunk pass (small model, summary + hiddenReason, never one-line;
@@ -1774,7 +1792,9 @@ needed (that deviation is closed, not added).
   script made npm dangle the git-installed bin on the owner's Mac —
   and `unvibe setup` is the one manual step after install — token,
   handler, login unit (issue #220: no automatic setup on first start
-  or after update/switch; starting without setup prints the hint)) +
+  or after update/switch; starting without setup prints the hint; a login
+  unit pointing at a removed or foreign install prints the one-line
+  re-run-setup warning on `start`/`open` stderr and in `doctor` (#438)) +
   same command updates — **met**: the `#release` ref serves a
   self-contained tree (built service + web, no build step, no lifecycle
   scripts, no devDependencies), installed with **no flags** on npm 11 and
@@ -4964,3 +4984,57 @@ Two defects from the #432 spark re-record, both fixed at parse time in
   card titles; a 3-section concept reply stores `b1,b2,b1-c2,b2-c2,b1-c3`
   plus a stripped JSON page title). Each new test was verified to fail
   on the pre-fix tree. Full gates not yet run.
+
+
+## Addendum: #432 — Bundled demo re-recorded on pi muse-spark (branch `feat/432-demo-rerecord`)
+
+The `fixtures/urllib3-5020` demo is re-recorded from current prompts on
+pi `muse-spark-1.3-contributor` under a $1 cap (spent $0.1368 on the
+adopted run, 2026-12-02; two earlier runs: $0.105 aborted on a malformed
+examples trailer, $0.01 aborted when the critic errored twice and the
+auto gate required findings). `recordedWith` stamps pi /
+muse-spark-1.3-contributor plus the prompt hash of the shipped prompts.
+
+- **Guide:** problem / central / decisions plus four go-deeper
+  directions (pattern, sync, checks, scope); one plotline
+  (`unfold-obs-fold`); the reader carries a Background aside naming
+  `http.client`, `HTTPMessage`, `HTTPHeaderDict` with citations.
+- **Findings:** one page per finding (`f-critic` bare-LF,
+  `f-critic-2` message-resync); concept pages for obs-fold,
+  HTTPMessage, HTTPHeaderDict and unfolding (written on open).
+- **Coverage:** 5 auto hunk summaries (the 3 unfanned hunks
+  `tconn:0`, `tconn:1`, `log:0` are carried over, not re-recorded);
+  Help-me-understand presses (3 central + 1 go-deeper + 2 expansion +
+  1 persona-tab), Explain-terms presses (3 root + 4 go-deeper + 2
+  finding cards; live-only finding cards have no fixture id and are
+  not curated), examples, diagram, explain ×8, ask ×10, persona.
+  Repaired turns share the first turn's replay marker, so 8 actions
+  captured twice — the curator takes the last (repair) reply.
+  Journey-only recordings (scratch-app reader, #417 hunk summaries,
+  #430 shape-repair replies, #413 explain-pass) are kept byte-identical.
+- **Builder** (`replay/snapshot.ts`, `buildSnapshot` only): the live
+  pipeline's narration guard (`stripLeadingNarration`) runs before
+  parsing; a fused first heading starts its own section (pre-heading
+  narration is dropped the way the live tool-wipe drops it, with
+  positional card ids preserved); untitled critic narration cards are
+  dropped before grouping; card titles are cleaned of `{#…}` anchors.
+  `mise run fixture-snapshot` builds with 0 unverified citations
+  (3 pages, 60 recordings, 315 citations).
+- **Seeds:** `x-seed` re-anchored to the new problem card
+  (`HTTPMessage` in `problem#b1`, recording `explain-obs-fold.md`);
+  `t-seed` re-anchored to the new central card; `t-resync` replaces
+  `t-sgperf` (no adjacent-folds finding anymore); each finding page
+  links its own finding's suggested thread.
+- **Tooling:** `scripts/live-record-demo.mjs` fires the current action
+  set (Guide-persona model selection, no `depth`/second-opinion
+  action, Help-me-understand/persona/Explain-terms presses resolved
+  against the live guide, 0-findings runs continue with finding
+  presses skipped, failure reports carry the real tracked spend);
+  `scripts/rerecord-432-questions.json` + `scripts/curate-rerecord-432.mjs`
+  (last-wins on repair duplicates, keeps unrecorded entries, refuses
+  on count mismatches) with pure helpers under `node --test`.
+- **Tests:** `service/test/snapshot.test.ts` follows the new fixture
+  (60 recordings, new card ids, new finding confidence/pages, new
+  seeded thread set); the L-series journeys, tour scenes and the
+  static-demo spec assert the new guide text; the visual tour was
+  reviewed frame by frame.

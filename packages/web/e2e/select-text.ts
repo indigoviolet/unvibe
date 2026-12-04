@@ -86,6 +86,37 @@ export async function selectDiffRows(page: Page, fileKey: string, fromLine: numb
     .toBe("shown");
 }
 
+/**
+ * Select text, then click a selection-toolbar action, as one atomic step
+ * (issue #442: macOS scheduled CI). `selectText` returns once the bar
+ * shows, but a late scroll — a layout shift from streaming cards, or
+ * Playwright's own scroll-into-view for the click — can dismiss the bar
+ * after the 500 ms scroll grace and before the click lands; the click
+ * then waits out its timeout on a bar that never comes back. Re-select
+ * until the click itself succeeds instead of asserting the bar once.
+ */
+export async function selectAndClick(
+  page: Page,
+  rootSelector: string,
+  text: string,
+  actSelector: string,
+  startIn = 0,
+  endIn?: number,
+): Promise<string> {
+  const deadline = Date.now() + 60_000;
+  let quote = "";
+  for (;;) {
+    quote = await selectText(page, rootSelector, text, startIn, endIn);
+    try {
+      await page.locator(`#selbar ${actSelector}`).click({ timeout: 3000 });
+      return quote;
+    } catch (err) {
+      if (Date.now() > deadline) throw err;
+      // The bar hid between select and click; loop re-selects.
+    }
+  }
+}
+
 export async function selectText(
   page: Page,
   rootSelector: string,

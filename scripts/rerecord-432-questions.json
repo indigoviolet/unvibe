@@ -1,0 +1,120 @@
+{
+  "_comment": "Demo re-record questions for #432 (pi muse-spark-1.3-contributor, $1 cap). Replaces rerecord-341-questions.json: no depth (removed #387), no secondOpinion action (now a persona #349); adds slower presses (ordinary + persona-tab + Explain-terms #418), persona runs, and dynamic card resolution (card/go-deeper ids come from the live review, never hard-coded). Explain/ask quotes are carried over from the 341 file; anchors heal against the live guide at fire time.",
+  "examples": ["problem", "central", { "godeeper": 0 }, { "godeeper": 1 }],
+  "diagram": ["central"],
+  "persona": [{ "card": "central", "personaId": "second-opinion" }],
+  "slowerOrdinary": [{ "card": "central" }, { "card": "central" }, { "card": "central" }, { "card": { "godeeper": 0 } }],
+  "personaSlower": { "card": "central", "personaId": "second-opinion" },
+  "expansionFromAskIndex": 0,
+  "terms": {
+    "problem": ["obs-fold", "HTTPMessage", "CRLF"],
+    "central": ["HTTPHeaderDict", "_original_response", "normalize"],
+    "decisions": ["lookbehind", "interleaved duplicates", "bare LF"],
+    "godeeper": ["fold", "CRLF", "whitespace"],
+    "finding": ["Set-Cookie", "adjacent folds", "bare LF"]
+  },
+  "explain": [
+    {
+      "key": "obs-fold",
+      "quote": "a line break followed by whitespace",
+      "anchor": { "where": "block", "blockId": "problem#b1" }
+    },
+    {
+      "key": "set-cookie",
+      "quote": "a folded `Set-Cookie`",
+      "anchor": { "where": "block", "blockId": "problem#b1" }
+    },
+    {
+      "key": "http-headers",
+      "quote": "Cookie consumers such as Requests read the message",
+      "anchor": { "where": "block", "blockId": "problem#b2" }
+    },
+    {
+      "key": "regex",
+      "quote": "replaces each match with a single space",
+      "anchor": { "where": "block", "blockId": "central#b1" }
+    },
+    {
+      "key": "message-rewrite",
+      "quote": "deletes and re-adds all headers on the same message object",
+      "anchor": { "where": "block", "blockId": "central#b2" }
+    },
+    {
+      "key": "requests",
+      "quote": "stated reason is cookie consumers",
+      "anchor": { "where": "block", "blockId": "decisions#b2" }
+    },
+    {
+      "key": "order",
+      "quote": "appending in order",
+      "anchor": { "where": "block", "blockId": "decisions#b6" }
+    },
+    {
+      "key": "bare-lf",
+      "quote": "not followed by whitespace is untouched",
+      "anchor": { "where": "block", "blockId": "decisions#b6" }
+    }
+  ],
+  "ask": [
+    {
+      "key": "unfold-scope",
+      "quote": "whitespace-before-colon scope in #1362 is deliberately left out",
+      "message": "Why is the whitespace-before-colon case out of scope while folds are in scope?",
+      "anchor": { "where": "block", "blockId": "problem#b4" }
+    },
+    {
+      "key": "bare-lf",
+      "quote": "A value with a bare",
+      "message": "Should a bare LF not followed by whitespace also be normalized, or is leaving it correct?",
+      "anchor": { "where": "block", "blockId": "decisions#b6" }
+    },
+    {
+      "key": "cost",
+      "quote": "delete-and-re-add pass over all headers",
+      "message": "What does the delete-and-re-add cost on a response with many headers, and is it linear?",
+      "anchor": { "where": "block", "blockId": "decisions#b2" }
+    },
+    {
+      "key": "identity",
+      "quote": "the same message object",
+      "message": "Is the rewritten message the same object downstream code already holds, or a copy?",
+      "anchor": { "where": "block", "blockId": "central#b2" }
+    },
+    {
+      "key": "regex",
+      "quote": "avoids quadratic backtracking",
+      "message": "What input would turn quadratic without the lookbehind, and is it attacker-controlled?",
+      "anchor": { "where": "block", "blockId": "decisions#b6" }
+    },
+    {
+      "key": "order",
+      "quote": "interleaved duplicates",
+      "message": "Only one unit test checks duplicates — is that enough to trust the ordering?",
+      "anchor": { "where": "block", "blockId": "decisions#b6" }
+    },
+    {
+      "key": "cookie",
+      "quote": "re-emit the raw CRLF",
+      "message": "Which downstream consumer re-emits the raw CRLF, and how does the fix stop it?",
+      "anchor": { "where": "block", "blockId": "problem#b2" }
+    },
+    {
+      "key": "two-spaces",
+      "quote": "one  three",
+      "message": "Is the double space here intended?",
+      "anchor": { "where": "diff-line", "fileKey": "test-test_connection.py", "line": 220 }
+    },
+    {
+      "key": "reject-vs-unfold",
+      "quote": "An alternative is to normalize only the `HTTPHeaderDict`",
+      "message": "Would rejecting folded headers be safer than unfolding them?",
+      "anchor": { "where": "block", "blockId": "decisions#b2" }
+    },
+    {
+      "key": "duplicates",
+      "quote": "Only one unit test, with interleaved duplicates, checks this",
+      "message": "Why does the rewrite depend on HTTPMessage appending in order?",
+      "anchor": { "where": "block", "blockId": "decisions#b6" }
+    }
+  ]
+}

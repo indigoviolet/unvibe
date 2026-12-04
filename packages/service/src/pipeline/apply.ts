@@ -10,7 +10,7 @@
  * - concept `slug` → `c-<slug>` page id.
  */
 import type { Thread, Block, Card, Page } from "@unvibe/shared";
-import { cleanCardTitle, parseId } from "@unvibe/shared";
+import { cleanCardTitle, hasLeadingNarration, parseId } from "@unvibe/shared";
 
 function mkCard(id: string, pageId: string, title: string | null, blocks: Block[]): Card {
   return {
@@ -284,7 +284,12 @@ export function criticApplyAll(
     metas = [];
   }
   if (metas.length === 0) return [];
-  const groups = groupFindingCards(parsedCards, metas.length);
+  // Issue #441: an untitled leading card that is only the critic's
+  // working narration ("Critic pass — probing the fold handling…") is
+  // not part of any finding; drop it before grouping.
+  let findingCards = parsedCards;
+  while (findingCards.length > 0 && isNarrationCard(findingCards[0])) findingCards = findingCards.slice(1);
+  const groups = groupFindingCards(findingCards, metas.length);
   const out: CriticApply[] = [];
   metas.forEach((meta, idx) => {
     const cardsIn = groups[idx] ?? [];
@@ -319,6 +324,18 @@ export function criticApplyAll(
     });
   });
   return out;
+}
+
+/**
+ * True for an untitled card whose only text is process narration (#441).
+ * Exported for the replay snapshot builder, which drops the same cards
+ * the live pipeline drops so static and replay agree.
+ */
+export function isNarrationCard(card: { title: string | null; blocks: Block[] }): boolean {
+  if (card.title && card.title.trim() !== "") return false;
+  if (card.blocks.length !== 1) return false;
+  const b = card.blocks[0] as { type?: string; text?: string };
+  return b.type === "paragraph" && typeof b.text === "string" && hasLeadingNarration(b.text);
 }
 
 /** One critic reply → one finding page + optional suggested comment. */

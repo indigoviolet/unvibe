@@ -407,7 +407,7 @@ test.describe("L8 persona runs on cards", () => {
       const tabs = page.locator('[data-testid="versions-central"]');
       await tabs.locator(`[data-version-tab="${PERSONA_ID}"]`).click();
       const card = page.locator("#C-central");
-      await expect.soft(card).toContainText("checked it against the code", { timeout: 15_000 });
+      await expect.soft(card).toContainText("The card accurately describes the normal CRLF obs-fold path", { timeout: 15_000 });
       const ring = await card.evaluate((el) => getComputedStyle(el).boxShadow);
       expect.soft(ring).toContain(PERSONA_RGB);
     });
@@ -420,7 +420,7 @@ test.describe("L8 persona runs on cards", () => {
       await expect.soft(page.locator("#toast")).toContainText("Copied as Markdown", { timeout: 10_000 });
       const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
       expect.soft(clip.startsWith("## ")).toBe(true);
-      expect.soft(clip).toContain("checked it against the code");
+      expect.soft(clip).toContain("The card accurately describes the normal CRLF obs-fold path");
       expect.soft(clip).not.toContain("[[");
     });
 
@@ -445,15 +445,16 @@ test.describe("L8 persona runs on cards", () => {
       await expect.soft(card.locator(".prose, .lst").first()).not.toHaveText(variantTextBefore, { timeout: 15_000 });
       // Back on Guide: the variant rewrite left it untouched.
       await tabs.locator('[data-version-tab="guide"]').click();
-      await expect.soft(card.locator(".prose, .lst").first()).toContainText("unfolds every obs-fold right after parsing", {
+      await expect.soft(card.locator(".prose, .lst").first()).toContainText("Clean each folded sequence once", {
         timeout: 15_000,
       });
       await tabs.locator(`[data-version-tab="${PERSONA_ID}"]`).click();
-      await expect.soft(card).toContainText("agree with each other", { timeout: 15_000 });
+      // The persona tab holds the slower rewrite now (see the tour fix).
+      await expect.soft(card).toContainText("received header fields", { timeout: 15_000 });
     });
 
     await test.step("Ask on the persona text stays with the persona and wears its colour", async () => {
-      await selectText(page, "#C-central", "agree with each other");
+      await selectText(page, "#C-central", "received header fields");
       await page.locator('#selbar [data-act="ask"]').click();
       const composer = page.locator('#C-central .ithread[data-pending-thread]');
       await expect.soft(composer).toBeVisible({ timeout: 10_000 });

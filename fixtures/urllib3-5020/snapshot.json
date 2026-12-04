@@ -33,23 +33,23 @@
   "glossary": [
     {
       "name": "obs-fold",
-      "definition": "Obsolete HTTP header line folding: CRLF followed by SP/HTAB inside a field value.",
+      "definition": "A header value split across lines by a line break followed by spaces or a tab.",
       "citation": "diff:src-urllib3-connection.py:80-82"
     },
     {
-      "name": "_normalize_header_value",
-      "definition": "Replaces each obs-fold in one value with a single space; skips values without CRLF.",
-      "citation": "diff:src-urllib3-connection.py:85-88"
-    },
-    {
-      "name": "_normalize_header_values",
-      "definition": "Unfolds all values of an HTTPMessage, syncs the message, returns the items.",
+      "name": "HTTPMessage",
+      "definition": "The parser mapping that holds response headers as first read from the socket.",
       "citation": "diff:src-urllib3-connection.py:91-110"
     },
     {
       "name": "HTTPHeaderDict",
-      "definition": "urllib3's response header mapping, built in getresponse.",
-      "citation": "diff:src-urllib3-connection.py:650-651"
+      "definition": "The headers view urllib3 builds from the parsed response for callers.",
+      "citation": "diff:src-urllib3-connection.py:647-651"
+    },
+    {
+      "name": "unfolding",
+      "definition": "Replacing each folded line break and its surrounding whitespace with one space.",
+      "citation": "diff:src-urllib3-connection.py:85-88"
     }
   ],
   "files": [
@@ -1136,23 +1136,37 @@
           "revision": 1,
           "blocks": [
             {
-              "type": "paragraph",
+              "type": "aside",
               "id": "b1",
-              "text": "HTTP/1.1 servers may still send obsolete folded header lines (<code>obs-fold</code>), where a value continues on the next line after CRLF plus whitespace. Python's <code>http.client</code> keeps those raw CRLFs inside the <code>HTTPMessage</code> values. urllib3 then copied them unchanged into <code>HTTPHeaderDict</code>, so a header such as a folded <code>Set-Cookie</code> reached consumers with embedded <code>\\r\\n</code> in it.  ",
+              "kind": "Background",
+              "inner": [
+                {
+                  "type": "paragraph",
+                  "id": "b1-b1",
+                  "text": "A response arrives as bytes on a socket. Python's <code>http.client</code> parser reads the status line and the header fields into a mapping called <code>HTTPMessage</code>, and urllib3's connection then copies that mapping into its own headers view before handing a response object to the caller. Cookie handling further down the stack can read either copy.",
+                  "citations": []
+                },
+                {
+                  "type": "paragraph",
+                  "id": "b1-b2",
+                  "text": "That pipeline gives three building blocks that matter here. The parser owns the first interpretation of the bytes. The connection's <code>getresponse</code> path owns the conversion from the parser's mapping into urllib3's headers view and response wrapper. Downstream cookie consumers read the values back out, and some of them read the parser's mapping directly rather than urllib3's copy.   ",
+                  "citations": [
+                    {
+                      "target": "desc:d-p1"
+                    },
+                    {
+                      "target": "desc:d-p2"
+                    },
+                    {
+                      "target": "diff:src-urllib3-connection.py:647-651"
+                    }
+                  ]
+                }
+              ],
               "citations": [
                 {
                   "target": "desc:d-p1"
                 },
-                {
-                  "target": "diff:src-urllib3-connection.py:647-651"
-                }
-              ]
-            },
-            {
-              "type": "paragraph",
-              "id": "b2",
-              "text": "Before the change, <code>getresponse</code> built the headers with <code>HTTPHeaderDict(httplib_response.msg.items())</code>, with no cleanup. The original <code>HTTPMessage</code> stayed on the response as <code>_original_response.msg</code>. Cookie consumers such as Requests read that message directly, and they could re-emit raw CRLF on later requests.  ",
-              "citations": [
                 {
                   "target": "desc:d-p2"
                 },
@@ -1162,12 +1176,31 @@
               ]
             },
             {
+              "type": "heading",
+              "id": "b2",
+              "html": "What went wrong with folded lines",
+              "citations": []
+            },
+            {
               "type": "paragraph",
               "id": "b3",
-              "text": "The reported case is #1362. Whitespace before the colon and header-name validation are a separate issue and are not part of this change. ",
+              "text": "An old server can split one header value across lines by putting a line break followed by spaces or a tab inside the value. The current standard calls that sequence an obsolete fold, and the parser preserves it verbatim inside the value, so the stored string still contains a raw carriage-return line-feed.  ",
               "citations": [
                 {
-                  "target": "desc:d-p4"
+                  "target": "desc:d-p1"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:99-118"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b4",
+              "text": "That raw line break then leaked into visible behaviour. A folded <code>Set-Cookie</code> line stayed folded in both urllib3's view and the parser's mapping, so a cookie consumer such as Requests could re-emit the raw line break on a later request instead of seeing one unfolded value. ",
+              "citations": [
+                {
+                  "target": "desc:d-p2"
                 }
               ]
             }
@@ -1184,23 +1217,70 @@
             {
               "type": "paragraph",
               "id": "b1",
-              "text": "The change unfolds every <code>obs-fold</code> right after parsing, before anything reads the headers. <code>_OBSOLETE_FOLD_RE</code> matches optional whitespace, then CRLF, then required whitespace, and <code>_normalize_header_value</code> replaces each match with one space. ",
+              "text": "Clean each folded sequence once, at the point where the response is built, and hand the cleaned list to both holders of the headers so neither copy keeps a raw line break.   ",
               "citations": [
                 {
-                  "target": "diff:src-urllib3-connection.py:80-88"
+                  "target": "desc:d-p1"
+                },
+                {
+                  "target": "desc:d-p2"
+                },
+                {
+                  "target": "diff:src-urllib3-connection.py:647-651"
                 }
               ]
             },
             {
               "type": "paragraph",
               "id": "b2",
-              "text": "<code>_normalize_header_values</code> applies this to the <code>HTTPMessage</code> items. If any value changed, it deletes and re-adds the headers on the original message, so the message and urllib3's <code>HTTPHeaderDict</code> agree. It returns the cleaned items, and <code>getresponse</code> builds <code>HTTPHeaderDict</code> from them.  ",
+              "text": "The cleaning step scans each value for a line break surrounded by spaces and tabs and substitutes one space for the whole run. Values without a line break take an early return and pass through untouched, and the message rewrite only runs when at least one value actually changed.  ",
               "citations": [
                 {
-                  "target": "diff:src-urllib3-connection.py:91-110"
+                  "target": "diff:src-urllib3-connection.py:80-88"
                 },
                 {
-                  "target": "diff:src-urllib3-connection.py:647-651"
+                  "target": "diff:src-urllib3-connection.py:91-110"
+                }
+              ]
+            },
+            {
+              "type": "aside",
+              "id": "b3",
+              "kind": "Example",
+              "inner": [
+                {
+                  "type": "paragraph",
+                  "id": "b3-b1",
+                  "text": "A response carries <code>Set-Cookie: ___utmvbtouVBFmB=gZg</code> followed by four spaces and then <code>XbNOjalT: Lte; path=/; Max-Age=900</code> on the next line. The parser stores the two physical lines as one value containing the embedded break plus the surrounding spaces. The new step replaces that whole break-and-whitespace run with a single space, so both urllib3's headers and the parser's mapping expose <code>___utmvbtouVBFmB=gZg XbNOjalT: Lte; path=/; Max-Age=900</code>.  ",
+                  "citations": [
+                    {
+                      "target": "diff:test-with_dummyserver-test_socketlevel.py:99-127"
+                    },
+                    {
+                      "target": "diff:test-with_dummyserver-test_socketlevel.py:139-146"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "id": "b3-b2",
+                  "text": "The general rule the example shows is one space per fold, no matter how many spaces or tabs surrounded the break. ",
+                  "citations": [
+                    {
+                      "target": "diff:test-test_connection.py:214-224"
+                    }
+                  ]
+                }
+              ],
+              "citations": [
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:99-127"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:139-146"
+                },
+                {
+                  "target": "diff:test-test_connection.py:214-224"
                 }
               ]
             }
@@ -1215,101 +1295,57 @@
           "revision": 1,
           "blocks": [
             {
-              "type": "paragraph",
+              "type": "heading",
               "id": "b1",
-              "text": "<strong>Decisions</strong>",
+              "html": "Decisions",
               "citations": []
             },
             {
-              "type": "list",
+              "type": "paragraph",
               "id": "b2",
-              "ordered": false,
-              "items": [
-                {
-                  "html": "<strong>Normalize in <code>getresponse</code>, and mutate the original message.</strong> The alternative is to clean only the <code>HTTPHeaderDict</code> copy. That would leave the CRLF in <code>msg</code>, which Requests reads for cookies. The description gives this as the reason. The cost is that urllib3 now rewrites an <code>http.client</code> object it does not own.  ",
-                  "citations": [
-                    {
-                      "target": "desc:d-p2"
-                    },
-                    {
-                      "target": "diff:src-urllib3-connection.py:102-108"
-                    }
-                  ]
-                },
-                {
-                  "html": "<strong>Rewrite by delete and re-add.</strong> <code>HTTPMessage</code> has no in-place item replacement. Delete-and-re-add keeps the object's identity, and the order is preserved because every name is removed and then re-added in the original sequence. The reason is inferred. ",
-                  "citations": [
-                    {
-                      "target": "diff:src-urllib3-connection.py:105-108"
-                    }
-                  ]
-                },
-                {
-                  "html": "<strong>Fast path and regex shape.</strong> The code skips values without <code>\\r\\n</code>. A lookbehind keeps matching of the leading whitespace linear in long runs; the comment says it avoids quadratic backtracking. ",
-                  "citations": [
-                    {
-                      "target": "diff:src-urllib3-connection.py:80-88"
-                    }
-                  ]
-                },
-                {
-                  "html": "<strong>Collapse to a single space.</strong> The change follows RFC 9112, and each fold becomes one space. Adjacent folds collapse to one space too, with no zero-space case. ",
-                  "citations": [
-                    {
-                      "target": "diff:test-test_connection.py:218-220"
-                    }
-                  ]
-                }
-              ],
+              "text": "Replacing each fold with a single space follows the unfolding rule the description attributes to the current header standard, rather than deleting the break or keeping the surrounding whitespace verbatim. The inferred reason is that deletion would join two tokens with no separator while keeping the raw whitespace would preserve alignment spaces that were never part of the value.  ",
               "citations": [
                 {
-                  "target": "desc:d-p2"
-                },
-                {
-                  "target": "diff:src-urllib3-connection.py:102-108"
-                },
-                {
-                  "target": "diff:src-urllib3-connection.py:105-108"
+                  "target": "desc:d-p1"
                 },
                 {
                   "target": "diff:src-urllib3-connection.py:80-88"
-                },
-                {
-                  "target": "diff:test-test_connection.py:218-220"
                 }
               ]
             },
             {
               "type": "paragraph",
               "id": "b3",
-              "text": "<strong>Invariants</strong>",
-              "citations": []
-            },
-            {
-              "type": "list",
-              "id": "b4",
-              "ordered": false,
-              "items": [
-                {
-                  "html": "After <code>getresponse</code>, no header value in <code>HTTPHeaderDict</code> or in <code>msg</code> contains a fold CRLF. Only the socket test checks that the message and the dict agree. ",
-                  "citations": [
-                    {
-                      "target": "diff:test-with_dummyserver-test_socketlevel.py:135-146"
-                    }
-                  ]
-                },
-                {
-                  "html": "Header names, order, duplicates, payload, policy and defects are preserved. The unit test checks this. ",
-                  "citations": [
-                    {
-                      "target": "diff:test-test_connection.py:226-249"
-                    }
-                  ]
-                }
-              ],
+              "text": "The pattern matches an optional run of spaces and tabs before the break only when that run does not start at the beginning of a whitespace run, plus the required whitespace after the break. The comment on the pattern states that starting the optional match at the beginning of a run avoids quadratic backtracking for long values, which trades a slightly harder-to-read pattern for linear-time behaviour on adversarial inputs. The reason is stated in the code, and no simpler pattern or existing helper is cited as the alternative. ",
               "citations": [
                 {
-                  "target": "diff:test-with_dummyserver-test_socketlevel.py:135-146"
+                  "target": "diff:src-urllib3-connection.py:80-88"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b4",
+              "text": "Responsibility lives in the connection layer, in two small helpers called just before the headers view is built, rather than in the headers view itself or in each consumer. That placement means every response flowing through that <code>getresponse</code> path is cleaned once, but any code that reads the parser's mapping through a different path would not be covered. The reason is inferred from the placement, not stated.  ",
+              "citations": [
+                {
+                  "target": "diff:src-urllib3-connection.py:91-110"
+                },
+                {
+                  "target": "diff:src-urllib3-connection.py:647-651"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b5",
+              "text": "When a value changes, the code deletes every field from the parser's mapping and re-inserts the cleaned pairs in order, preserving the mapping's identity while synchronising its contents with the headers view. An alternative that only replaced the changed fields in place would avoid rebuilding untouched fields but would need to handle duplicate names and ordering explicitly. The chosen rebuild keeps names, order, duplicates, payload, policy, and defects, at the cost of touching every field when any one field folds.   ",
+              "citations": [
+                {
+                  "target": "desc:d-p2"
+                },
+                {
+                  "target": "diff:src-urllib3-connection.py:91-110"
                 },
                 {
                   "target": "diff:test-test_connection.py:226-249"
@@ -1317,329 +1353,165 @@
               ]
             },
             {
-              "type": "paragraph",
-              "id": "b5",
-              "text": "<strong>Known uncertainties</strong>",
-              "citations": []
-            },
-            {
-              "type": "list",
+              "type": "heading",
               "id": "b6",
-              "ordered": false,
-              "items": [
-                {
-                  "html": "Values containing a bare <code>\\r\\n</code> that is not followed by whitespace are left unchanged. Nothing tests that case. Reading the code is enough to confirm it.",
-                  "citations": []
-                },
-                {
-                  "html": "<code>del message[name]</code> removes all headers with that name. The loop does this once per occurrence, which is harmless because deleting an absent name is a no-op. Re-adding follows <code>header_items</code> order, so duplicates stay in order. ",
-                  "citations": [
-                    {
-                      "target": "diff:src-urllib3-connection.py:105-108"
-                    }
-                  ]
-                },
-                {
-                  "html": "Header names are re-set from the <code>message.items()</code> output. A name containing a CRLF would not be affected, but no test exercises this.",
-                  "citations": []
-                }
-              ],
-              "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:105-108"
-                }
-              ]
+              "html": "Invariants",
+              "citations": []
             },
             {
               "type": "paragraph",
               "id": "b7",
-              "text": "<strong>Interfaces with reach</strong>",
-              "citations": []
-            },
-            {
-              "type": "list",
-              "id": "b8",
-              "ordered": false,
-              "items": [
-                {
-                  "html": "The new helpers are private to <code>connection.py</code>, so the public surface is unchanged.",
-                  "citations": []
-                },
-                {
-                  "html": "The visible effect is on <code>HTTPResponse.headers</code> and on <code>_original_response.msg</code>, which Requests and others read. ",
-                  "citations": [
-                    {
-                      "target": "diff:test-with_dummyserver-test_socketlevel.py:139-146"
-                    }
-                  ]
-                }
-              ],
+              "text": "After the <code>getresponse</code> step, no header value in either the headers view or the parser's mapping contains a raw carriage return or line feed introduced by a fold, and the two holders agree on each name-value pair including duplicates and order. The socket test enforces the first half by asserting that no value contains either character, and both the socket and unit tests enforce agreement on the cookie pairs.  ",
               "citations": [
-                {
-                  "target": "diff:test-with_dummyserver-test_socketlevel.py:139-146"
-                }
-              ]
-            }
-          ],
-          "undoStack": []
-        },
-        {
-          "id": "g-alt",
-          "pageId": "root",
-          "title": "Mutating msg vs. only the dict",
-          "collapsed": false,
-          "revision": 1,
-          "blocks": [
-            {
-              "type": "paragraph",
-              "id": "b1",
-              "text": "The fix has to reach two copies of the headers. <code>getresponse</code> used to build <code>HTTPHeaderDict</code> from <code>httplib_response.msg.items()</code>. The <code>HTTPMessage</code> itself stayed on the response as <code>_original_response.msg</code> . The description says cookie consumers such as Requests read that message, not urllib3's dict. A fix that cleaned only <code>HTTPHeaderDict</code> would leave the raw CRLF in <code>msg</code>, and Requests could re-emit it . So <code>_normalize_header_values</code> also writes the cleaned values back into the message . The socket test checks both copies. It asserts the dict's <code>set-cookie</code> list, then asserts the same list through <code>_original_response.msg.get_all(&quot;set-cookie&quot;)</code> .",
-              "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:647-651"
-                },
-                {
-                  "target": "desc:d-p2"
-                },
-                {
-                  "target": "diff:src-urllib3-connection.py:102-108"
-                },
                 {
                   "target": "diff:test-with_dummyserver-test_socketlevel.py:124-146"
+                },
+                {
+                  "target": "diff:test-test_connection.py:236-249"
                 }
               ]
             },
             {
               "type": "paragraph",
-              "id": "b2",
-              "text": "The write-back is a delete and re-add of every header, on the same <code>HTTPMessage</code> object. The alternative is to build a fresh <code>HTTPMessage</code> and swap it onto the response. That would change object identity. The socket test asserts <code>_original_response.headers is _original_response.msg</code> . The unit test asserts that <code>defects</code> and <code>policy</code> are the same objects before and after . Anything holding a reference to the old message, or relying on its parser state, would keep seeing the folded values after a swap. The code comment says the point is &quot;preserving its identity and header ordering&quot; . That the author chose delete and re-add over a swap for this reason is my inference.",
-              "citations": [
-                {
-                  "target": "diff:test-with_dummyserver-test_socketlevel.py:141"
-                },
-                {
-                  "target": "diff:test-test_connection.py:248-249"
-                },
-                {
-                  "target": "diff:src-urllib3-connection.py:103-104"
-                }
-              ]
-            },
-            {
-              "type": "paragraph",
-              "id": "b3",
-              "text": "A third option is to fix the parse itself, by patching <code>http.client.parse_headers</code> or subclassing the response class. This would unfold the values before any copy exists. It would also mean patching a stdlib module-level function, which affects every user of <code>http.client</code> in the process. No code in this change tries it, and I have no stated reason for rejecting it, so that is my inference too. Normalizing after <code>begin()</code> inside <code>getresponse</code> keeps the change local to urllib3's own connection class.",
-              "citations": []
-            },
-            {
-              "type": "paragraph",
-              "id": "b4",
-              "text": "The costs are these. urllib3 now rewrites an object it does not own, and it depends on <code>HTTPMessage</code> semantics. <code>del message[name]</code> drops every occurrence of a name, and <code>message[name] = value</code> appends. The loop works because it deletes everything first and then re-adds in <code>header_items</code> order, so duplicate names keep their order . Because the rewrite runs only when <code>headers_changed</code> is true, responses without folds never touch the message . The function also returns the cleaned items, so <code>HTTPHeaderDict</code> is built from the same data that was written back, not from a second read of <code>msg</code>  .",
-              "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:105-108"
-                },
-                {
-                  "target": "diff:src-urllib3-connection.py:94-102"
-                },
-                {
-                  "target": "diff:src-urllib3-connection.py:110"
-                },
-                {
-                  "target": "diff:src-urllib3-connection.py:650-651"
-                }
-              ]
-            },
-            {
-              "type": "follow-up",
-              "id": "b5",
-              "items": [
-                {
-                  "label": "Does anything else read `_original_response.msg` or `.headers` besides Requests cookie extraction?",
-                  "ask": "Which consumers read `_original_response.msg` or `.headers`, and would any of them see different behavior from the delete-and-re-add rewrite?"
-                },
-                {
-                  "label": "What would break if `_normalize_header_values` replaced the message instead of mutating it?",
-                  "ask": "If `_normalize_header_values` returned a new `HTTPMessage` and `getresponse` swapped it onto the response, which tests and which consumers would break?"
-                },
-                {
-                  "label": "Is the order of duplicate headers really preserved when a fold sits in the middle?",
-                  "ask": "Walk through `_normalize_header_values` for a message with Set-Cookie, X-Second, Set-Cookie where only the first Set-Cookie is folded, and show the resulting order."
-                }
-              ],
-              "citations": []
-            }
-          ],
-          "undoStack": []
-        },
-        {
-          "id": "g-regex",
-          "pageId": "root",
-          "title": "The _OBSOLETE_FOLD_RE lookbehind",
-          "collapsed": false,
-          "revision": 1,
-          "blocks": [
-            {
-              "type": "paragraph",
-              "id": "b1",
-              "text": "<code>_OBSOLETE_FOLD_RE</code> is <code>(?:(?&lt;![ \\t])[ \\t]+)?\\r\\n[ \\t]+</code>. It has an optional leading OWS group, then the required CRLF, then required RWS.  The leading group exists so that whitespace before the CRLF is swallowed into the replacement. Otherwise <code>&quot;before \\t\\r\\n\\t  after&quot;</code> would become <code>&quot;before \\t after&quot;</code>, not <code>&quot;before after&quot;</code>. ",
-              "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:80-82"
-                },
-                {
-                  "target": "diff:test-test_connection.py:218"
-                }
-              ]
-            },
-            {
-              "type": "paragraph",
-              "id": "b2",
-              "text": "Without the lookbehind, <code>(?:[ \\t]+)?\\r\\n</code> would be quadratic on a value like <code>&quot;a&quot; + &quot; &quot; * n + &quot;b&quot;</code> that also contains a CRLF elsewhere. <code>re.sub</code> tries a match at every offset. At each of the n offsets inside the run, <code>[ \\t]+</code> would greedily consume the rest of the run and then give back one character at a time looking for <code>\\r\\n</code>. That is O(n) work per start and O(n²) overall. <code>(?&lt;![ \\t])</code> lets the group begin only at the first character of a run. At every later offset the lookbehind fails at once, the optional group is skipped, and <code>\\r\\n</code> fails on the next character. The run is scanned and backtracked once, so the cost is O(n). The code comment states this, and the reasoning checks out on paper. ",
-              "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:80-82"
-                }
-              ]
-            },
-            {
-              "type": "paragraph",
-              "id": "b3",
-              "text": "The alternative would be to not require the OWS in the regex and strip trailing whitespace separately. For example, you could split on <code>\\r\\n</code> and then <code>rstrip</code>/<code>lstrip</code> each piece. That would be linear without regex tricks. The author's choice, whose reasons are inferred, keeps the whole rule in one <code>sub</code> call. The cost is a subtle pattern. <code>_normalize_header_value</code> also skips values that contain no <code>\\r\\n</code>, so ordinary headers never reach the regex. ",
-              "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:85-88"
-                }
-              ]
-            },
-            {
-              "type": "paragraph",
-              "id": "b4",
-              "text": "The lookbehind inspects the original string, not the output of earlier matches. Take <code>&quot;one\\r\\n \\r\\n\\tthree&quot;</code>. The first match is <code>&quot;\\r\\n &quot;</code>, and its greedy <code>[ \\t]+</code> consumes the space. At the second <code>\\r\\n</code>, the preceding character is that already-consumed space, so the lookbehind blocks the OWS group and the second fold matches as plain <code>\\r\\n\\t</code>. The result is two spaces, one per fold, and the unit test pins <code>&quot;one  three&quot;</code>.  So &quot;adjacent folds collapse to one space, not zero&quot; in the decisions card is imprecise. Each fold yields exactly one space, so a whitespace-only continuation line gives two. The other cases behave as expected. Mixed SP/HTAB runs on either side collapse into one space, and repeated folds in one value each become one space.  ",
-              "citations": [
-                {
-                  "target": "diff:test-test_connection.py:220"
-                },
-                {
-                  "target": "diff:test-test_connection.py:218-219"
-                },
-                {
-                  "target": "diff:test-with_dummyserver-test_socketlevel.py:112-114"
-                }
-              ]
-            },
-            {
-              "type": "paragraph",
-              "id": "b5",
-              "text": "No test exercises the linear-time claim. The cases are all short, so a regression to a quadratic pattern would still pass. A bare <code>\\r\\n</code> not followed by SP/HTAB never matches, because the trailing <code>[ \\t]+</code> is required, and that case is also untested. ",
-              "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:82"
-                }
-              ]
-            },
-            {
-              "type": "follow-up",
-              "id": "b6",
-              "items": [
-                {
-                  "label": "Is there an input that is still superlinear with this pattern?",
-                  "ask": "Can you construct a header value, such as many CRLF-space pairs or long whitespace runs without CRLF, where `_OBSOLETE_FOLD_RE` backtracks more than linearly?"
-                },
-                {
-                  "label": "What would a performance regression test for this look like?",
-                  "ask": "How would you write a test that fails if `_OBSOLETE_FOLD_RE` loses its lookbehind, without making the test timing-flaky?"
-                },
-                {
-                  "label": "Why not split and strip instead of a regex?",
-                  "ask": "Would splitting on `\\r\\n` and stripping each piece give the same results as `_OBSOLETE_FOLD_RE` for all the cases in `test_normalize_header_value`?"
-                }
-              ],
-              "citations": []
-            }
-          ],
-          "undoStack": []
-        },
-        {
-          "id": "g-tests",
-          "pageId": "root",
-          "title": "What the tests cover and miss",
-          "collapsed": false,
-          "revision": 1,
-          "blocks": [
-            {
-              "type": "paragraph",
-              "id": "b1",
-              "text": "The tests exercise the whitespace combinations around the CRLF thoroughly, and they check that the message is preserved. They are thin on inputs that are not a well-formed <code>obs-fold</code>.",
-              "citations": []
-            },
-            {
-              "type": "paragraph",
-              "id": "b2",
-              "text": "<strong>Covered.</strong> <code>_normalize_header_value</code> is parametrized over four cases. The first is an ordinary value with an inner tab that passes through unchanged. The second is mixed SP/HTAB runs around the CRLF. The third is multiple folds in one value. The fourth is adjacent folds, which collapse to two spaces (<code>&quot;one  three&quot;</code>) and not zero.  The unit test for <code>_normalize_header_values</code> checks that a mixed list keeps its order and duplicate <code>Set-Cookie</code> entries. It also checks that the payload is kept and that <code>defects</code> and <code>policy</code> are the same objects as before.  The socket test covers the full path through <code>getresponse</code>. It sends a folded <code>Set-Cookie</code>, every SP/HTAB pairing around the CRLF, a mixed and repeated fold, and an ordinary header whose inner <code>\\t</code> must survive. It asserts that <code>HTTPHeaderDict</code> and <code>_original_response.msg</code> agree, and that no value contains <code>\\r</code> or <code>\\n</code>. ",
+              "id": "b8",
+              "text": "Adjacent folds collapse without losing the separator: two back-to-back folds produce two spaces, not zero or one. Mixed runs of spaces and tabs around each break unfold cleanly, and ordinary values containing a tab but no line break pass through unchanged. The parameter tables in both suites lock in those cases.  ",
               "citations": [
                 {
                   "target": "diff:test-test_connection.py:214-224"
                 },
                 {
-                  "target": "diff:test-test_connection.py:226-249"
-                },
-                {
-                  "target": "diff:test-with_dummyserver-test_socketlevel.py:92-146"
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:104-133"
                 }
               ]
             },
             {
-              "type": "paragraph",
-              "id": "b3",
-              "text": "<strong>Missed: a bare CRLF.</strong> <code>_OBSOLETE_FOLD_RE</code> requires at least one SP/HTAB after the CRLF.  A value that contains <code>\\r\\n</code> but no following whitespace goes through the slow path and comes out unchanged. No test pins that behavior, so the fast-path guard and the &quot;leave it alone&quot; outcome are both untested. A lone <code>\\n</code> or <code>\\r</code> is also never exercised. In practice <code>http.client</code> splits on line ends, so this input may not be reachable from the socket. The unit helpers accept any string, though, so a direct test would be cheap.",
-              "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:80-82"
-                }
-              ]
+              "type": "heading",
+              "id": "b9",
+              "html": "Known uncertainties",
+              "citations": []
             },
             {
               "type": "paragraph",
-              "id": "b4",
-              "text": "<strong>Missed: the &quot;unchanged message&quot; path and the linear-time claim.</strong> Every test that touches the message has at least one folded value. Nothing asserts that <code>_normalize_header_values</code> leaves the message alone when no value changes. That <code>headers_changed</code> guard exists so the delete-and-re-add loop is skipped in the common case.  The regex comment claims the lookbehind prevents quadratic backtracking. No test feeds a long whitespace run to guard against that regression, so a later simplification of the pattern would not fail any test. ",
+              "id": "b10",
+              "text": "The change explicitly leaves validation of whitespace before the colon and header-name checks to separate work, so a folded value is cleaned even when the surrounding field might itself be malformed under stricter rules. What Strict handling of such fields should do, and whether cleaning first could mask a field that should be rejected, would be settled by that separate scope. ",
               "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:102-108"
-                },
-                {
-                  "target": "diff:src-urllib3-connection.py:80-82"
-                }
-              ]
-            },
-            {
-              "type": "paragraph",
-              "id": "b5",
-              "text": "<strong>Missed: header-name edge cases.</strong> The helpers rewrite the message with <code>del message[name]</code> and <code>message[name] = value</code>, with names taken from <code>message.items()</code>.  All test names are plain tokens, differing only in case. Nothing covers names that differ only by case but appear as separate fields, or a name with unusual characters. Whitespace before the colon is explicitly out of scope.  Case-insensitive deletion, though, means that deleting one name removes every casing of it. Whether the re-added headers keep each original casing is not tested.",
-              "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:105-108"
-                },
                 {
                   "target": "desc:d-p4"
                 }
               ]
             },
             {
+              "type": "paragraph",
+              "id": "b11",
+              "text": "The rewrite assumes that deleting and re-inserting fields preserves everything downstream code observes about the parser's mapping beyond the tested payload, policy, and defects. Whether ordering of duplicate fields, internal case handling, or other mapping state survives on every supported Python version would be settled by running the unit preservation test across those versions.  ",
+              "citations": [
+                {
+                  "target": "diff:src-urllib3-connection.py:91-110"
+                },
+                {
+                  "target": "diff:test-test_connection.py:226-249"
+                }
+              ]
+            },
+            {
+              "type": "heading",
+              "id": "b12",
+              "html": "Interfaces other code depends on",
+              "citations": []
+            },
+            {
+              "type": "paragraph",
+              "id": "b13",
+              "text": "The wire-visible effect is that folded header values, notably <code>Set-Cookie</code>, arrive unfolded with single spaces where downstream code previously saw raw line breaks. Consumers that re-emit cookie values, such as cookie jars feeding the next request, now send the unfolded form. The changelog fragment announces that behaviour as a bug fix for the folded-header case.  ",
+              "citations": [
+                {
+                  "target": "desc:d-p2"
+                },
+                {
+                  "target": "diff:changelog-1362.bugfix.rst:1-3"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b14",
+              "text": "The in-memory contract that the parser's mapping and the headers view agree is now enforced by rewriting the mapping in place rather than only building a cleaned copy. Code holding a reference to that mapping observes the cleaned values without needing to look at urllib3's copy. The socket test pins that aliasing by checking that the response's stored headers object is the parser's message object and that both agree.  ",
+              "citations": [
+                {
+                  "target": "diff:src-urllib3-connection.py:91-110"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:139-146"
+                }
+              ]
+            }
+          ],
+          "undoStack": []
+        },
+        {
+          "id": "g-pattern",
+          "pageId": "root",
+          "title": "Why this fold pattern",
+          "collapsed": false,
+          "revision": 1,
+          "blocks": [
+            {
+              "type": "paragraph",
+              "id": "b1",
+              "text": "The code performs unfolding with <code>_OBSOLETE_FOLD_RE = re.compile(r&quot;(?:(?&lt;![ \\t])[ \\t]+)?\\r\\n[ \\t]+&quot;)</code> and <code>_OBSOLETE_FOLD_RE.sub(&quot; &quot;, value)</code>, behind a fast path that returns values without <code>&quot;\\r\\n&quot;</code> unchanged . That means each obs-fold — CRLF plus required trailing spaces/tabs, plus an optional pre-CRLF whitespace run — undergoes unfolding to exactly one space, while ordinary values containing a tab but no CRLF pass through untouched  .",
+              "citations": [
+                {
+                  "target": "diff:src-urllib3-connection.py:80-88"
+                },
+                {
+                  "target": "diff:test-test_connection.py:214-224"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:104-133"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b2",
+              "text": "One space per obs-fold was chosen over the two obvious alternatives, and the reason is inferred from the standard cited in the description rather than stated in the code. Deleting the break would join two tokens with no separator, while keeping surrounding whitespace verbatim would preserve alignment spaces that were never part of the value. The socket case with <code>___utmvbtouVBFmB=gZg</code> followed by CRLF plus four spaces shows why: unfolding yields <code>gZg XbNOjalT</code> with one separator, not zero and not five spaces . Adjacent obs-fold sequences likewise undergo unfolding to one space each — <code>one\\r\\n \\r\\n\\tthree</code> becomes <code>one  three</code> — rather than collapsing to zero or one .",
+              "citations": [
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:99-127"
+                },
+                {
+                  "target": "diff:test-test_connection.py:214-224"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b3",
+              "text": "The harder-to-read part is the <code>(?&lt;![ \\t])</code> guard on the optional pre-CRLF run, whose purpose is stated in the comment as avoiding quadratic backtracking for long values . A simpler pattern for obs-fold such as <code>[ \\t]*\\r\\n[ \\t]+</code> would try that optional run at every position inside a long space/tab run, while <code>\\r\\n[ \\t]+</code> alone would miss the pre-CRLF whitespace entirely and leave e.g. <code>before \\r\\n after</code> with two spaces instead of one after unfolding. The shipped form anchors the optional match to the start of a whitespace run, trading readability for linear-time behavior; the cost is that readers must reason about a lookbehind to see that every SP/HTAB combination, mixed runs, and repeated obs-fold sequences still undergo unfolding to one space per obs-fold, which the unit and socket tables lock in  .",
+              "citations": [
+                {
+                  "target": "diff:src-urllib3-connection.py:80-88"
+                },
+                {
+                  "target": "diff:test-test_connection.py:214-224"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:104-133"
+                }
+              ]
+            },
+            {
               "type": "follow-up",
-              "id": "b6",
+              "id": "b4",
               "items": [
                 {
-                  "label": "Does `del message[name]` followed by re-adding keep each header's original name casing when two fields differ only in case?",
-                  "ask": "If a response has \"Set-Cookie\" and \"set-cookie\" as separate fields, what does _normalize_header_values produce for the message and for HTTPHeaderDict?"
+                  "label": "Benchmark the shipped pattern against `[ \\t]*\\r\\n[ \\t]+` on a value with a 10k-space run followed by one obs-fold: at what length does timing diverge and what does that confirm about the guard?"
                 },
                 {
-                  "label": "Can `http.client` ever hand `_normalize_header_value` a value with a CRLF that is not followed by whitespace?",
-                  "ask": "Can a bare CRLF or lone CR/LF without following whitespace reach _normalize_header_value from a real socket response?"
+                  "label": "Add a unit case with a long non-obs-fold value such as `\"a\" + \" \"*5000` plus one obs-fold: does unfolding stay linear and still return one space per obs-fold?"
                 },
                 {
-                  "label": "What test would catch a regression in the lookbehind?",
-                  "ask": "What test would fail if the lookbehind in _OBSOLETE_FOLD_RE were removed, and how long would the whitespace run need to be?"
+                  "label": "Try a pattern that consumes only `\\r\\n[ \\t]+` on `\"before \\t\\r\\n\\t  after\"`: how many spaces survive, and which existing expectation would catch that regression?"
                 }
               ],
               "citations": []
@@ -1648,50 +1520,33 @@
           "undoStack": []
         },
         {
-          "id": "g-reach",
+          "id": "g-sync",
           "pageId": "root",
-          "title": "Who reads _original_response.msg",
+          "title": "Why rewrite the HTTPMessage",
           "collapsed": false,
           "revision": 1,
           "blocks": [
             {
               "type": "paragraph",
               "id": "b1",
-              "text": "Only the test code in this checkout touches <code>_original_response</code>. The urllib3 source isn't here, so the consumers below come from the PR description, not from code I could read. The description says cookie consumers such as Requests read the original <code>HTTPMessage</code> instead of <code>HTTPHeaderDict</code>. It names the failure as them &quot;re-emitting raw CRLF&quot;. ",
+              "text": "HTTPMessage is the first holder of response fields, and HTTPHeaderDict is built from HTTPMessage in <code>getresponse</code> . Some cookie consumers read HTTPMessage directly rather than HTTPHeaderDict, which the code comment gives as the reason to keep HTTPMessage in sync for downstream consumers such as cookie jars . If unfolding of obs-fold were applied only when building HTTPHeaderDict, HTTPMessage would retain raw CRLF from obs-fold while HTTPHeaderDict did not, so that second reader would still observe and re-emit the raw CRLF from obs-fold that unfolding was meant to remove.",
               "citations": [
                 {
-                  "target": "desc:d-p2"
+                  "target": "diff:src-urllib3-connection.py:647-651"
+                },
+                {
+                  "target": "diff:src-urllib3-connection.py:91-110"
                 }
               ]
             },
             {
               "type": "paragraph",
               "id": "b2",
-              "text": "That is why the change has two outputs. <code>getresponse</code> builds <code>HTTPHeaderDict</code> from the items that <code>_normalize_header_values</code> returns.  The same function also deletes and re-adds every header on <code>httplib_response.msg</code>.  If only <code>HTTPHeaderDict</code> were cleaned, <code>r.headers</code> would look correct. A reader going through <code>_original_response.msg</code> would still get a <code>Set-Cookie</code> with an <code>obs-fold</code> CRLF in it, and the bug would remain for that reader. The inferred cost is that urllib3 now treats <code>msg</code> as a second public output. Its contents are part of the contract, not an internal detail.",
+              "text": "The chosen fix performs unfolding once and then deletes every field from HTTPMessage and re-adds the pairs produced by unfolding in order . That rebuild preserves the identity of HTTPMessage while making HTTPMessage and HTTPHeaderDict agree on names, order, and duplicates, and the preservation test locks in that HTTPMessage retains order, duplicates, payload, policy, and defects across the rewrite . The reason for touching every field when only one value contains obs-fold is inferred: rebuilding in order is simpler than patching only changed positions when duplicate names are present, at the cost of deletes plus inserts on every response that contains obs-fold.",
               "citations": [
                 {
-                  "target": "diff:src-urllib3-connection.py:650-651"
+                  "target": "diff:src-urllib3-connection.py:91-110"
                 },
-                {
-                  "target": "diff:src-urllib3-connection.py:102-110"
-                }
-              ]
-            },
-            {
-              "type": "paragraph",
-              "id": "b3",
-              "text": "The socket test pins this contract from both sides. It asserts that <code>_original_response.headers is _original_response.msg</code>, and that <code>msg.get_all(&quot;set-cookie&quot;)</code> and <code>msg[&quot;fold-mixed-repeated&quot;]</code> hold the unfolded values.  The <code>is</code> check matters because <code>http.client.HTTPResponse</code> exposes the same <code>HTTPMessage</code> as both <code>.headers</code> and <code>.msg</code>. Mutating the message in place fixes both names. Building a replacement <code>HTTPMessage</code> would not, unless the response were also repointed.",
-              "citations": [
-                {
-                  "target": "diff:test-with_dummyserver-test_socketlevel.py:139-146"
-                }
-              ]
-            },
-            {
-              "type": "paragraph",
-              "id": "b4",
-              "text": "This also explains why <code>_normalize_header_values</code> keeps the message's identity instead of building a new one. Any consumer that already holds a reference sees the change. The unit test checks that <code>defects</code> and <code>policy</code> are the same objects and that the payload survives.  That matters for parsers that read <code>msg.defects</code>, or that check the policy when they re-serialize.",
-              "citations": [
                 {
                   "target": "diff:test-test_connection.py:226-249"
                 }
@@ -1699,32 +1554,180 @@
             },
             {
               "type": "paragraph",
-              "id": "b5",
-              "text": "What is not covered: no test uses a real cookie consumer. The Requests cookie-extraction claim is only in the description's verification notes.  Ordering matters for cookie jars, because they usually read <code>get_all(&quot;Set-Cookie&quot;)</code> in order. The unit test checks that duplicates stay ordered after the rewrite. ",
+              "id": "b3",
+              "text": "Without that rewrite the socket case would diverge: HTTPHeaderDict exposes one space per obs-fold for <code>Set-Cookie</code> and other fields , while HTTPMessage would still expose raw CRLF for the same <code>Set-Cookie</code> containing obs-fold . The test pins the required agreement by asserting identity involving HTTPMessage and that HTTPMessage and HTTPHeaderDict agree on the <code>Set-Cookie</code> pair produced by unfolding of obs-fold and on the mixed-whitespace case . The cost is that every response containing obs-fold pays the full delete and re-add; the benefit is that code holding a prior reference to HTTPMessage observes the result of unfolding without needing to consult HTTPHeaderDict.",
               "citations": [
                 {
-                  "target": "desc:d-p5"
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:124-137"
                 },
                 {
-                  "target": "diff:test-test_connection.py:246"
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:99-103"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:139-146"
                 }
               ]
             },
             {
               "type": "follow-up",
-              "id": "b6",
+              "id": "b4",
               "items": [
                 {
-                  "label": "Does anything in urllib3 itself, not Requests, read `msg` after `getresponse` returns?",
-                  "ask": "Which code paths in urllib3 read `_original_response.msg` or `.headers` after `getresponse`, and would they see the normalized values?"
+                  "label": "Hold a reference to HTTPMessage across `getresponse` on a response containing obs-fold: is identity preserved and do HTTPMessage and HTTPHeaderDict agree on every pair?"
                 },
                 {
-                  "label": "What happens to a consumer that grabbed `msg` before the rewrite?",
-                  "ask": "Since `_normalize_header_values` deletes and re-adds headers in place, can any caller observe a half-rewritten `HTTPMessage`?"
+                  "label": "Send duplicate `Set-Cookie` containing obs-fold with differing name case plus many ordinary fields: do HTTPMessage and HTTPHeaderDict keep order and duplicates after unfolding of obs-fold?"
                 },
                 {
-                  "label": "Could `HTTPHeaderDict` be the only source of truth?",
-                  "ask": "What would it take for Requests to stop reading `_original_response.msg`, making the in-place mutation unnecessary?"
+                  "label": "Drive cookie-jar extraction from HTTPMessage versus HTTPHeaderDict on a response containing obs-fold in `Set-Cookie`: does the next request still carry raw CRLF from obs-fold in either path?"
+                }
+              ],
+              "citations": []
+            }
+          ],
+          "undoStack": []
+        },
+        {
+          "id": "g-checks",
+          "pageId": "root",
+          "title": "How obs-fold is checked",
+          "collapsed": false,
+          "revision": 1,
+          "blocks": [
+            {
+              "type": "paragraph",
+              "id": "b1",
+              "text": "The socket check sends a response containing obs-fold through a real connection and verifies unfolding in HTTPHeaderDict and HTTPMessage together. The payload includes obs-fold with all four SP/HTAB combinations around the break, plus mixed and repeated obs-fold and a control value with a tab but no break . The checks require unfolding to one space per obs-fold in HTTPHeaderDict, preservation of the control value, absence of raw carriage return or line feed in any value in HTTPHeaderDict, and matching values in HTTPMessage  .",
+              "citations": [
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:99-118"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:124-137"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:139-146"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b2",
+              "text": "The unit checks isolate unfolding from network behavior and lock the one-space-per-obs-fold rule including the adjacent case. The parametrized cases require tab-only values to pass through unchanged, mixed whitespace around obs-fold to undergo unfolding to one space, repeated obs-fold to undergo unfolding to one space per obs-fold, and adjacent obs-fold to undergo unfolding to two spaces . The companion unit check builds HTTPMessage with duplicate fields and requires unfolding to preserve order and duplicates in HTTPMessage while keeping payload, policy, and defects intact .",
+              "citations": [
+                {
+                  "target": "diff:test-test_connection.py:214-224"
+                },
+                {
+                  "target": "diff:test-test_connection.py:226-249"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b3",
+              "text": "The two layers together cover the risky whitespace combinations around obs-fold that the implementation claims, but they leave the line-break dimension of obs-fold untested. Both the socket payload and the unit table use only CRLF inside obs-fold, and the implementation fast path plus pattern match only CRLF, so bare LF or lone CR inside obs-fold would retain a raw line break in HTTPHeaderDict and HTTPMessage   . That gap matters because the purpose of unfolding in this change is to ensure no raw line break from obs-fold remains visible in either HTTPHeaderDict or HTTPMessage.",
+              "citations": [
+                {
+                  "target": "diff:src-urllib3-connection.py:80-88"
+                },
+                {
+                  "target": "diff:test-test_connection.py:214-224"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:99-118"
+                }
+              ]
+            },
+            {
+              "type": "follow-up",
+              "id": "b4",
+              "items": [
+                {
+                  "label": "Send obs-fold with bare LF through a live connection and inspect HTTPHeaderDict and HTTPMessage: does unfolding remove the raw line feed in both or does a raw line break remain?"
+                },
+                {
+                  "label": "Send a long whitespace run ending in obs-fold and measure unfolding time against a simpler pattern: at what length does timing diverge and what does that confirm about the guard?"
+                },
+                {
+                  "label": "Hold a reference to HTTPMessage across unfolding with duplicate fields containing obs-fold: do HTTPMessage and HTTPHeaderDict agree on every pair after unfolding?"
+                }
+              ],
+              "citations": []
+            }
+          ],
+          "undoStack": []
+        },
+        {
+          "id": "g-scope",
+          "pageId": "root",
+          "title": "What the left-out validation means",
+          "collapsed": false,
+          "revision": 1,
+          "blocks": [
+            {
+              "type": "paragraph",
+              "id": "b1",
+              "text": "The change explicitly leaves whitespace-before-colon and header-name validation to separate work , so unfolding applies only to values held in HTTPMessage and never to names. The pattern matches only whitespace around CRLF inside a value and produces one space per obs-fold , and the loop over pairs from HTTPMessage keeps each name unchanged while replacing only values that contain obs-fold, then rebuilds both HTTPMessage and HTTPHeaderDict from the same list  .",
+              "citations": [
+                {
+                  "target": "desc:d-p4"
+                },
+                {
+                  "target": "diff:src-urllib3-connection.py:80-88"
+                },
+                {
+                  "target": "diff:src-urllib3-connection.py:91-110"
+                },
+                {
+                  "target": "diff:src-urllib3-connection.py:647-651"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b2",
+              "text": "That order matters because HTTPMessage already decided whether a line beginning with spaces is obs-fold continuation or a new field before unfolding runs in getresponse. In the socket case the bytes for <code>Set-Cookie: ___utmvbtouVBFmB=gZg</code> followed by <code>    XbNOjalT: Lte; path=/; Max-Age=900</code> are stored as one value containing obs-fold , and unfolding turns that obs-fold into one space so HTTPHeaderDict and HTTPMessage agree on <code>___utmvbtouVBFmB=gZg XbNOjalT: Lte; path=/; Max-Age=900</code>  . A later name check that looks only at HTTPMessage or at HTTPHeaderDict after unfolding therefore sees a single Set-Cookie value containing a colon, not two fields, so it cannot recover whether the second line should have been treated as its own field.",
+              "citations": [
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:99-103"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:124-127"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:139-146"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b3",
+              "text": "In consequence a name with whitespace before the colon slips through by design: the delete-and-reinsert loop preserves names, order, and duplicates while syncing HTTPMessage with HTTPHeaderDict , so <code>Foo : bar</code> would be kept as-is and handed to HTTPHeaderDict without error. The alternative would have been to reject or re-split such names in the same step, but that would mix unfolding with acceptance policy; the inferred reason for keeping them apart is to limit this fix to preventing raw CRLF in values such as Set-Cookie  without changing which fields are accepted. The cost is that after unfolding every value can be shown to contain no raw carriage return or line feed  while names remain unchecked, so the deferred validation must decide on raw bytes or on names in HTTPMessage whether whitespace before the colon or a colon inside obs-fold continuation should be rejected, and running it after unfolding risks losing the original spacing that distinguished the two cases.",
+              "citations": [
+                {
+                  "target": "diff:src-urllib3-connection.py:91-110"
+                },
+                {
+                  "target": "diff:changelog-1362.bugfix.rst:1-3"
+                },
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:135-137"
+                }
+              ]
+            },
+            {
+              "type": "follow-up",
+              "id": "b4",
+              "items": [
+                {
+                  "label": "Send `Foo : bar` and `Foo\\t: bar` through a live connection and inspect HTTPMessage and HTTPHeaderDict: do HTTPMessage and HTTPHeaderDict preserve the name with whitespace before the colon after unfolding, and what would a strict validator need to reject?"
+                },
+                {
+                  "label": "Send `Set-Cookie: a=1` followed by obs-fold carrying a colon versus a separate `X: 2` field and compare HTTPMessage after unfolding: does unfolding keep the first case as one value while the second stays as two fields, and where would name validation see the difference?"
+                },
+                {
+                  "label": "Hold a reference to HTTPMessage across unfolding on a response with many fields including one value containing obs-fold: do HTTPMessage and HTTPHeaderDict agree on names, order, and duplicates after unfolding, and does any name change occur?"
                 }
               ],
               "citations": []
@@ -1737,13 +1740,13 @@
     {
       "id": "f-critic",
       "kind": "finding",
-      "title": "Adjacent folds yield two spaces, contradicting the description",
+      "title": "Bare LF / lone CR bypass unfolding",
       "parent": "root",
-      "confidence": "high",
-      "summary": "The lookbehind in _OBSOLETE_FOLD_RE keeps a space left by an earlier fold from being absorbed, so 'one\\r\\n \\r\\n\\tthree' becomes 'one  three'. The description says adjacent folds collapse to one space.",
+      "confidence": "medium",
+      "summary": "Fast-path and regex handle only CRLF, leaving LF-only folds with raw newlines in both header holders.",
       "cards": [
         {
-          "id": "evidence-adjacent-folds",
+          "id": "f1-evidence",
           "pageId": "f-critic",
           "title": "Evidence",
           "collapsed": false,
@@ -1752,49 +1755,56 @@
             {
               "type": "paragraph",
               "id": "b1",
-              "text": "The description says adjacent folds collapse to one space. The unit test expects two. The regex is <code>(?:(?&lt;![ \\t])[ \\t]+)?\\r\\n[ \\t]+</code>, and the lookbehind only lets the optional leading whitespace match at the start of a whitespace run. ",
+              "text": "The fast path returns early unless the value contains CRLF, so a value with a lone LF or CR never reaches the substitution. ",
               "citations": [
                 {
-                  "target": "diff:src-urllib3-connection.py:80-82"
+                  "target": "diff:src-urllib3-connection.py:80-88"
                 }
               ]
             },
             {
               "type": "paragraph",
               "id": "b2",
-              "text": "For <code>&quot;one\\r\\n \\r\\n\\tthree&quot;</code>, the first match is <code>\\r\\n </code> and becomes one space. The second fold then starts right after that match, where the preceding character is the space the first match just consumed. Because of the lookbehind, the second match cannot absorb that space. It matches only <code>\\r\\n\\t</code> and becomes a second space.",
-              "citations": []
-            },
-            {
-              "type": "paragraph",
-              "id": "b3",
-              "text": "The test pins the result as <code>&quot;one  three&quot;</code>, with two spaces. ",
+              "text": "The pattern itself can only match CRLF, with required trailing SP/HTAB. ",
               "citations": [
                 {
-                  "target": "diff:test-test_connection.py:220"
+                  "target": "diff:src-urllib3-connection.py:80-88"
                 }
               ]
             },
             {
               "type": "paragraph",
+              "id": "b3",
+              "text": "It therefore cannot match an LF-only fold of the form <code>\\n </code> / <code>\\n\\t</code>, nor a lone <code>\\r</code> / <code>\\n</code> inside the value.",
+              "citations": []
+            },
+            {
+              "type": "paragraph",
               "id": "b4",
-              "text": "The description and the guide state a different behavior, &quot;adjacent folds collapse to one space, not zero&quot;. That is not what the code does.  ",
+              "text": "The socket payload exercises only CRLF folds in every SP/HTAB combination. ",
               "citations": [
                 {
-                  "target": "desc:d-p6"
-                },
-                {
-                  "target": "desc:d-p3"
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:99-118"
                 }
               ]
             },
             {
               "type": "paragraph",
               "id": "b5",
-              "text": "The socket test has no adjacent-fold case. Its mixed case, <code>one \\t\\r\\n\\t  two\\t \\r\\n \\tthree</code>, has non-whitespace between the folds. ",
+              "text": "The socket assertion that no value contains <code>\\r</code> or <code>\\n</code> is checked only on that CRLF-only payload. ",
               "citations": [
                 {
-                  "target": "diff:test-with_dummyserver-test_socketlevel.py:112-114"
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:135-137"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b6",
+              "text": "The unit parametrize likewise covers only CRLF folds and one tab-without-break passthrough. ",
+              "citations": [
+                {
+                  "target": "diff:test-test_connection.py:214-224"
                 }
               ]
             }
@@ -1802,7 +1812,7 @@
           "undoStack": []
         },
         {
-          "id": "assessment-adjacent-folds",
+          "id": "f1-assessment",
           "pageId": "f-critic",
           "title": "Assessment",
           "collapsed": false,
@@ -1811,45 +1821,29 @@
             {
               "type": "paragraph",
               "id": "b1",
-              "text": "This is a description/code mismatch, not a functional bug. RFC 9112 allows replacing each obs-fold with one or more SP, so two spaces is acceptable.",
+              "text": "If <code>http.client</code> preserves an LF-only fold verbatim, the raw <code>\\n</code> survives in both the <code>HTTPHeaderDict</code> and the <code>HTTPMessage</code>, re-emitting the exact bug this change claims to fix for CRLF.",
               "citations": []
             },
             {
               "type": "paragraph",
               "id": "b2",
-              "text": "It still matters for two reasons:",
-              "citations": []
-            },
-            {
-              "type": "list",
-              "id": "b3",
-              "ordered": false,
-              "items": [
-                {
-                  "html": "The checklist item &quot;adjacent folds collapse to one space&quot; would fail if someone ran it.",
-                  "citations": []
-                },
-                {
-                  "html": "The result depends on an asymmetry: whitespace before a fold is absorbed, but whitespace after a previous fold is not. A reader will not expect that.",
-                  "citations": []
-                }
-              ],
+              "text": "I did not execute the parser locally, so this depends on the unchecked behaviour of whether <code>http.client</code> accepts single-LF line endings and preserves <code>\\n </code> inside a value — RFC 9112 permits recipients to recognize a single LF, and Python's parser is historically tolerant.",
               "citations": []
             },
             {
               "type": "paragraph",
-              "id": "b4",
-              "text": "To close it, either fix the description and test name to say &quot;one space per fold&quot;, or change the regex so adjacent folds collapse to one space. A short comment on the test case would also help.",
+              "id": "b3",
+              "text": "Severity is medium: it needs a non-compliant or attacker-controlled origin, but that is precisely the cookie-re-emission threat model. Close it by widening the pattern/fast-path to <code>\\r\\n|\\n|\\r</code> or by explicitly handling bare breaks, plus one test sending <code>Set-Cookie: a=1\\n two</code> and asserting no <code>\\n</code> in either holder.",
               "citations": []
             },
             {
               "type": "comment-link",
               "id": "b-comment",
-              "diffRef": "diff:test-test_connection.py:220",
-              "threadId": "t-sgperf",
+              "diffRef": "diff:src-urllib3-connection.py:86",
+              "threadId": "t-sglf",
               "citations": [
                 {
-                  "target": "diff:test-test_connection.py:220"
+                  "target": "diff:src-urllib3-connection.py:86"
                 }
               ]
             }
@@ -1861,13 +1855,13 @@
     {
       "id": "f-critic-2",
       "kind": "finding",
-      "title": "Bare-LF folds are not unfolded, so raw newlines can still reach Set-Cookie",
+      "title": "Message resync is quadratic and relies on single-delete semantics",
       "parent": "root",
       "confidence": "medium",
-      "summary": "The fast path and regex only handle \\r\\n. http.client accepts \\n-terminated lines, so a bare-LF fold would keep a raw \\n in the value. Untested; the changelog and description claim only CRLF removal.",
+      "summary": "Delete-all/re-add-all touches every header and assumes del removes one occurrence; O(n^2) with no many-header/long-value test.",
       "cards": [
         {
-          "id": "evidence-bare-lf",
+          "id": "f2-evidence",
           "pageId": "f-critic-2",
           "title": "Evidence",
           "collapsed": false,
@@ -1876,53 +1870,60 @@
             {
               "type": "paragraph",
               "id": "b1",
-              "text": "The fast path and the regex both key on <code>&quot;\\r\\n&quot;</code>.  A fold that ends in a bare <code>\\n</code> is not matched.",
+              "text": "When any value changes, the code deletes every field and re-adds every field to keep identity. ",
               "citations": [
                 {
-                  "target": "diff:src-urllib3-connection.py:86-88"
+                  "target": "diff:src-urllib3-connection.py:102-108"
                 }
               ]
             },
             {
               "type": "paragraph",
               "id": "b2",
-              "text": "I read this from <code>http.client</code>'s parser behaviour and did not run it here. <code>http.client</code> splits header lines on <code>\\n</code>, so a line terminated only by <code>\\n</code> is still read as a line. The email parser then joins a continuation line into the value with whatever terminator that line had. For a bare-LF server, the value would contain <code>\\n </code> and urllib3 would leave it untouched.",
+              "text": "Each <code>del message[name]</code> scans the message header list, so <code>n</code> headers costs <code>O(n²)</code> deletes plus rebuild, even if one header folded.",
               "citations": []
             },
             {
               "type": "paragraph",
               "id": "b3",
-              "text": "The changelog says the fix prevents &quot;raw CRLF sequences&quot;, and the description says <code>HTTPMessage</code> &quot;no longer carries a raw CRLF after unfolding&quot;. Both claims are scoped to CRLF, so the bare-LF case is outside them.  ",
-              "citations": [
-                {
-                  "target": "diff:changelog-1362.bugfix.rst:1-3"
-                },
-                {
-                  "target": "desc:d-p6"
-                }
-              ]
+              "text": "Correctness of the loop with duplicates depends on <code>__delitem__</code> deleting exactly one occurrence per call.",
+              "citations": []
             },
             {
               "type": "paragraph",
               "id": "b4",
-              "text": "The socket test sends only <code>\\r\\n</code> terminators. Its final assertion, that no value contains <code>\\r</code> or <code>\\n</code>, is therefore only established for CRLF input. ",
+              "text": "The only duplicate coverage is one unit case with two identical-case <code>Set-Cookie</code> fields. ",
               "citations": [
                 {
-                  "target": "diff:test-with_dummyserver-test_socketlevel.py:99-137"
+                  "target": "diff:test-test_connection.py:226-249"
                 }
               ]
             },
             {
               "type": "paragraph",
               "id": "b5",
-              "text": "Nothing tests a lone <code>\\n</code>, a lone <code>\\r</code>, or a <code>\\r\\n</code> not followed by whitespace.",
-              "citations": []
+              "text": "There is no case-variant duplicate case, no many-header case, and no long-value case despite the comment claiming linear-time avoidance of quadratic backtracking. ",
+              "citations": [
+                {
+                  "target": "diff:src-urllib3-connection.py:80-88"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "id": "b6",
+              "text": "The socket fixture has ~8 headers. ",
+              "citations": [
+                {
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:99-118"
+                }
+              ]
             }
           ],
           "undoStack": []
         },
         {
-          "id": "assessment-bare-lf",
+          "id": "f2-assessment",
           "pageId": "f-critic-2",
           "title": "Assessment",
           "collapsed": false,
@@ -1931,29 +1932,23 @@
             {
               "type": "paragraph",
               "id": "b1",
-              "text": "I did not run the parser here, so the bare-LF behaviour is unverified. Confidence is medium.",
+              "text": "If <code>EmailMessage.__delitem__</code> on any supported Python deleted all matches instead of one, the second <code>del Set-Cookie</code> would raise <code>KeyError</code> and break <code>getresponse</code>; even with single-delete semantics the path is needlessly quadratic in attacker-controlled header count.",
               "citations": []
             },
             {
               "type": "paragraph",
               "id": "b2",
-              "text": "If it holds, the fix covers only one of two line-ending forms that <code>http.client</code> accepts. Some real servers send bare-LF folds. Those would still put a raw newline into <code>Set-Cookie</code> values, which is the exact symptom this PR targets.",
-              "citations": []
-            },
-            {
-              "type": "paragraph",
-              "id": "b3",
-              "text": "To close it, run <code>http.client</code> on a bare-LF folded response and see what the value contains. If it holds a raw <code>\\n</code>, either widen the pattern to <code>\\r?\\n</code> (and the fast-path check) or state in the changelog that only CRLF folds are handled. Add one socket test for the chosen behaviour.",
+              "text": "This is medium confidence because it depends on undocumented <code>HTTPMessage</code> delete semantics across versions — which version's behaviour is authoritative was not pinned. Severity is low-medium for availability/correctness, not security. Close it by deleting/replacing only changed indices or by snapshotting unique names, plus a test with case-variant duplicates and a many-header/long-value regression.",
               "citations": []
             },
             {
               "type": "comment-link",
               "id": "b-comment",
-              "diffRef": "diff:src-urllib3-connection.py:86",
-              "threadId": "t-sglf",
+              "diffRef": "diff:src-urllib3-connection.py:105",
+              "threadId": "t-resync",
               "citations": [
                 {
-                  "target": "diff:src-urllib3-connection.py:86"
+                  "target": "diff:src-urllib3-connection.py:105"
                 }
               ]
             }
@@ -1972,9 +1967,9 @@
           "kind": "block",
           "blockId": "problem#b1"
         },
-        "quotedText": "obs-fold",
-        "prefix": "header lines ( ",
-        "suffix": " ), where a",
+        "quotedText": "HTTPMessage",
+        "prefix": "into a mapping called ",
+        "suffix": ", and urllib3's connection then copies that mapping",
         "position": 0,
         "version": 1
       },
@@ -1992,90 +1987,41 @@
             {
               "type": "paragraph",
               "id": "b1",
-              "text": "<code>http.client</code> doesn't unfold continuation lines when it parses a response. It stores each header value as the raw text of the field, and for a folded field that text still contains the line break and the indent. For the socket test's <code>Set-Cookie</code>, the stored value is <code>&quot;___utmvbtouVBFmB=gZg\\r\\n    XbNOjalT: Lte; path=/; Max-Age=900&quot;</code>. The value is one string, but it spans two lines.  ",
+              "text": "It is the <code>obs-fold</code> continuation rule: an old server can split one field value across physical lines by ending a line with a break and starting the next line with spaces or a tab.",
+              "citations": []
+            },
+            {
+              "type": "paragraph",
+              "id": "b2",
+              "text": "<code>HTTPMessage</code> keeps that split verbatim, so the stored value still contains a raw CRLF  — e.g. the socket test's continuation becoming one stored <code>Set-Cookie</code> value .",
               "citations": [
                 {
                   "target": "desc:d-p1"
                 },
                 {
-                  "target": "diff:test-with_dummyserver-test_socketlevel.py:101-102"
-                }
-              ]
-            },
-            {
-              "type": "paragraph",
-              "id": "b2",
-              "text": "<strong>Why this is a problem.</strong> The parser is faithful to the bytes the server sent. But a header value that contains <code>\\r\\n</code> breaks a basic assumption of HTTP/1.x, because <code>\\r\\n</code> is also the delimiter between field lines. Any consumer that writes the value back out can have that <code>\\r\\n</code> read as a real line break. RFC 9112 closes this gap by requiring the recipient to replace each <code>obs-fold</code> with a single space before using the value. Nothing in the old path did that. Before the change, <code>getresponse</code> copied <code>httplib_response.msg.items()</code> straight into <code>HTTPHeaderDict</code>. ",
-              "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:647-651"
+                  "target": "diff:test-with_dummyserver-test_socketlevel.py:99-118"
                 }
               ]
             },
             {
               "type": "paragraph",
               "id": "b3",
-              "text": "<strong>Where the change shows this behavior.</strong>",
-              "citations": []
-            },
-            {
-              "type": "list",
-              "id": "b4",
-              "ordered": false,
-              "items": [
-                {
-                  "html": "<code>_normalize_header_value</code> begins with <code>if &quot;\\r\\n&quot; not in value: return value</code>. That fast path only makes sense if parsed values can still contain <code>\\r\\n</code>. ",
-                  "citations": [
-                    {
-                      "target": "diff:src-urllib3-connection.py:85-88"
-                    }
-                  ]
-                },
-                {
-                  "html": "The unit test builds an <code>HTTPMessage</code> with <code>&quot;a=1 \\r\\n two&quot;</code> as a stored value and expects the cleanup to rewrite it. ",
-                  "citations": [
-                    {
-                      "target": "diff:test-test_connection.py:229"
-                    }
-                  ]
-                }
-              ],
+              "text": "That is why the fix needs <code>unfolding</code>: replacing each such break-plus-surrounding-whitespace run with one space , applied once and handed to both <code>HTTPMessage</code> and <code>HTTPHeaderDict</code> so neither keeps the raw break .",
               "citations": [
                 {
-                  "target": "diff:src-urllib3-connection.py:85-88"
+                  "target": "diff:src-urllib3-connection.py:80-88"
                 },
                 {
-                  "target": "diff:test-test_connection.py:229"
-                }
-              ]
-            },
-            {
-              "type": "paragraph",
-              "id": "b5",
-              "text": "<strong>What I haven't verified.</strong> This checkout has no stdlib source, and I didn't run the parser. The mechanism (the email parser behind <code>http.client</code> joining continuation lines without removing the line ending) comes from my knowledge of the stdlib and from the description. The tests above are consistent with it, but they don't prove it.",
-              "citations": []
-            },
-            {
-              "type": "paragraph",
-              "id": "b6",
-              "text": "The stored <code>HTTPMessage</code> is also what <code>_original_response.msg</code> exposes, so the raw <code>\\r\\n</code> sits in the object that cookie consumers read, not only in urllib3's copy. That is why the fix rewrites the message and doesn't just clean <code>HTTPHeaderDict</code>. ",
-              "citations": [
-                {
-                  "target": "diff:src-urllib3-connection.py:102-108"
+                  "target": "diff:src-urllib3-connection.py:91-110"
                 }
               ]
             },
             {
               "type": "follow-up",
-              "id": "b7",
+              "id": "b4",
               "items": [
                 {
-                  "label": "Does `http.client` keep the line ending when a folded line ends in a bare `\\n`?",
-                  "ask": "When `http.client` parses a folded header whose lines end in bare `\\n`, does the stored value contain `\\n` and would `_normalize_header_value` leave it untouched?"
-                },
-                {
-                  "label": "Where does the stdlib join continuation lines?",
-                  "ask": "Which part of `http.client`'s header parsing joins continuation lines into one value, and why does it keep the line ending?"
+                  "label": "What break-plus-whitespace combinations does the shipped pattern treat as one fold?"
                 }
               ],
               "citations": []
@@ -2094,9 +2040,9 @@
           "kind": "block",
           "blockId": "central#b2"
         },
-        "quotedText": "the original message",
-        "prefix": "headers on ",
-        "suffix": ", so the",
+        "quotedText": "the message rewrite only runs when at least one value actually changed",
+        "prefix": "pass through untouched, and ",
+        "suffix": "",
         "position": 0,
         "version": 1
       },
@@ -2104,7 +2050,7 @@
       "pinned": false,
       "replies": [
         {
-          "id": "ans_you_47b5cb",
+          "id": "ans_you_jv0io9",
           "seq": 1,
           "kind": "comment",
           "who": "you",
@@ -2142,7 +2088,7 @@
       "pinned": false,
       "replies": [
         {
-          "id": "ans_agent_5l07yh",
+          "id": "ans_agent_vjk02q",
           "seq": 1,
           "kind": "comment",
           "who": "agent",
@@ -2151,7 +2097,7 @@
             {
               "type": "paragraph",
               "id": "b1",
-              "text": "http.client accepts lines ending in a bare \\n, so a folded header from such a server would leave '\\n ' in the value and skip both this fast path and the regex. Should the pattern use \\r?\\n? Please add a socket test with bare-LF folds, or state that only CRLF folds are handled.\n\n(Example comment for the demo)",
+              "text": "This only unfolds `\\r\\n` + WS. Should LF-only (`\\n `) or lone `\\r` also unfold/rejected? The `all(\"\\r\"/\"\\n\" not in v)` assertion only covers CRLF payloads — consider broadening the pattern/fast-path and adding an LF-only folded Set-Cookie case.\n\n(Example comment for the demo)",
               "citations": []
             }
           ],
@@ -2163,15 +2109,15 @@
       "post": false
     },
     {
-      "id": "t-sgperf",
+      "id": "t-resync",
       "type": "thread",
       "anchor": {
         "host": {
           "kind": "diff-line",
-          "fileKey": "test-test_connection.py",
-          "line": 220
+          "fileKey": "src-urllib3-connection.py",
+          "line": 105
         },
-        "quotedText": "one  three",
+        "quotedText": "for name, _ in header_items:",
         "prefix": "",
         "suffix": "",
         "position": 0,
@@ -2181,7 +2127,7 @@
       "pinned": false,
       "replies": [
         {
-          "id": "ans_agent_ink5dx",
+          "id": "ans_agent_sezso5",
           "seq": 1,
           "kind": "comment",
           "who": "agent",
@@ -2190,7 +2136,7 @@
             {
               "type": "paragraph",
               "id": "b1",
-              "text": "The test at this line expects two spaces for adjacent folds, but the PR description says adjacent folds collapse to one space. Please align the description or the regex, and explain the lookbehind asymmetry (whitespace before a fold is absorbed, whitespace after a previous fold is not).\n\n(Example comment for the demo)",
+              "text": "This deletes + re-adds every field when one folds, relying on `del` removing a single duplicate. Could we replace only changed entries in place? At minimum please add case-variant duplicate and many-header coverage.\n\n(Example comment for the demo)",
               "citations": []
             }
           ],
@@ -2220,7 +2166,7 @@
       "pinned": false,
       "replies": [
         {
-          "id": "ans_you_nb0q0v",
+          "id": "ans_you_pnioge",
           "seq": 1,
           "kind": "comment",
           "who": "you",

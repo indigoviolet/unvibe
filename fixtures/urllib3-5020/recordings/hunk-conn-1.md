@@ -1,5 +1,5 @@
-Response headers now pass through `_normalize_header_values` before building `HTTPHeaderDict`, instead of using the raw `msg.items()`.
+Normalizes HTTP response header values in getresponse.
 
 ```json
-{"hunk": {"summary": "Response headers now pass through `_normalize_header_values` before building `HTTPHeaderDict`, instead of using raw `msg.items()`.", "hiddenReason": null, "score": "substantive"}}
+{"hunk": {"summary": "Normalizes HTTP response header values in getresponse.", "hiddenReason": null, "score": "substantive"}}
 ```

@@ -53,10 +53,12 @@ describe("performAction in-flight funnel", () => {
 
   test("follow-up retargets to the answer card and clears on fill", async () => {
     // Fake timers for the mock's 700 ms answer fill (issue #119).
+    // Issue #432: the re-recorded guide's first go-deeper card is
+    // g-pattern (follow-up block b4), not g-alt#b5.
     vi.useFakeTimers();
     try {
-      performFollowUp(REVIEW_ID, "g-alt", "b5", 0);
-      const chipKey = "followup:g-alt:b5:0";
+      performFollowUp(REVIEW_ID, "g-pattern", "b4", 0);
+      const chipKey = "followup:g-pattern:b4:0";
       expect(useReview.getState().inflight[chipKey]).toMatchObject({ kind: "followup" });
       // The response retargets the chip entry to the answer card…
       await vi.advanceTimersByTimeAsync(0);

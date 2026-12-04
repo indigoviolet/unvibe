@@ -123,11 +123,12 @@ test("citation hover previews real cited lines", async ({ page }) => {
   const violations = await sameOriginOnly(page);
   await gotoDemo(page);
   await closeSeedCard(page);
-  await hoverFresh(page, page.locator("#C-central .lk[data-refs]").first());
+  await hoverFresh(page, page.locator('#C-central .lk[data-refs*="80-88"]').first());
   await expect(page.locator("#pop")).toBeVisible({ timeout: 3000 });
   await expect(page.locator("#pop .cite .loc").first()).toContainText("connection.py:");
-  // Issue #341: the first central citation is the 80-88 regex hunk now
-  // (was the message-rewrite lines), so the popover previews that code.
+  // Issue #432: the first central citations are description paragraphs
+  // now (the problem framing cites desc:d-p1/d-p2), so scope the hover
+  // to the 80-88 regex hunk; the popover previews that code.
   await expect(page.locator("#pop")).toContainText("_OBSOLETE_FOLD_RE");
   expect(violations).toEqual([]);
 });
@@ -151,14 +152,15 @@ test("Explain on a recorded passage replays the recording", async ({ page }) => 
   const violations = await sameOriginOnly(page);
   await gotoDemo(page);
   await closeSeedCard(page);
-  await selectText(page, "#C-central", "optional whitespace");
+  // Passage-scoped matching (quote + host block): the re-recorded
+  // explain patterns name rendered card text, so the obs-fold recording
+  // answers — the same one the service replays.
+  await selectText(page, "#C-problem", "line break followed by spaces or a tab");
   await page.locator('#selbar [data-act="explain"]').click();
-  const thread = page.locator('#C-central section.ithread[data-thread] .exp-b');
-  // Passage-scoped matching (quote + host block): the card unfolds, so the
-  // obs-fold recording answers — the same one the service replays.
+  const thread = page.locator('#C-problem section.ithread[data-thread] .exp-b');
   await expect(thread.first()).toContainText(/obs-fold|RFC 9112/i, { timeout: 30_000 });
   await expect(thread.first()).not.toContainText("The demo only has recorded answers");
-  await expect(page.locator("#C-central .working")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator("#C-problem .working")).toHaveCount(0, { timeout: 30_000 });
   expect(violations).toEqual([]);
 });
 
@@ -194,7 +196,7 @@ test("comments persist across reload; Reset demo clears them", async ({ page }) 
   const violations = await sameOriginOnly(page);
   await gotoDemo(page);
   await closeSeedCard(page);
-  await selectText(page, "#C-central", "optional");
+  await selectText(page, "#C-central", "response");
   await page.locator('#selbar [data-act="note"]').click();
   const composer = page.locator("#C-central .ithread[data-pending-thread]");
   await expect(composer).toBeVisible({ timeout: 10_000 });
@@ -241,10 +243,10 @@ test("hunk summaries come from the recordings", async ({ page }) => {
   await page.locator('#right [role="tab"]').getByText("Diff").click();
   const connFile = page.locator('[id="F-src-urllib3-connection.py"]');
   await expect(connFile.locator("table.diff").first()).toBeVisible({ timeout: 15_000 });
-  // Issue #341: the first hunk carries the seeded one-liner, so the
+  // Issue #432: the first hunk carries the seeded one-liner, so the
   // first Summarize writes the re-recorded conn:1 text.
   await connFile.getByRole("button", { name: "Summarize" }).first().click();
-  await expect(connFile.locator("p[data-hunksum]", { hasText: "Response headers now pass through" })).toBeVisible({ timeout: 30_000 });
+  await expect(connFile.locator("p[data-hunksum]", { hasText: "Normalizes HTTP response header values in getresponse." })).toBeVisible({ timeout: 30_000 });
   expect(violations).toEqual([]);
 });
 
@@ -513,6 +515,8 @@ test.describe("static-demo sync", () => {
   test("a recorded Explain matches between the static demo and the replay service", async ({ page }) => {
     test.setTimeout(240_000);
     if (!syncSvc) throw new Error("not started");
+    // The re-recorded explain patterns name rendered card text, so both
+    // sides resolve the same obs-fold recording.
     const answers: string[] = [];
     for (const base of [`${syncSvc.origin}/review/${syncReviewId}?token=${syncSvc.token}`, `${origin()}/#/review/demo`]) {
       await page.goto(base);
@@ -520,11 +524,11 @@ test.describe("static-demo sync", () => {
         timeout: 60_000,
       });
       await page.evaluate(() => document.fonts.ready).catch(() => {});
-      await selectText(page, "#C-central", "optional whitespace");
+      await selectText(page, "#C-problem", "line break followed by spaces or a tab");
       await page.locator('#selbar [data-act="explain"]').click();
-      const first = page.locator("#C-central section.ithread[data-thread] .exp-b").first();
+      const first = page.locator("#C-problem section.ithread[data-thread] .exp-b").first();
       await expect(first).toContainText(/obs-fold|RFC 9112/i, { timeout: 90_000 });
-      await expect(page.locator("#C-central .working")).toHaveCount(0, { timeout: 60_000 });
+      await expect(page.locator("#C-problem .working")).toHaveCount(0, { timeout: 60_000 });
       answers.push(norm(await first.innerText()));
     }
     expect(answers[1], "static demo explain").toBe(answers[0]);
@@ -548,12 +552,53 @@ test.describe("static-demo sync", () => {
       // pass at once (the race CI hit on a slow runner).
       const hunk = connFile.locator(".dhunk").first();
       const idle = hunk.locator("p[data-hunksum]");
+      const threadsBefore = new Set(
+        await hunk.locator("[data-thread]").evaluateAll((els) => els.map((el) => el.getAttribute("data-thread"))),
+      );
       await idle.click();
-      const card = hunk.locator("[data-thread]").first();
-      await expect(card).toBeVisible({ timeout: 30_000 });
-      await card.getByRole("button", { name: "Delete thread" }).click();
-      await expect(idle).toHaveCount(0, { timeout: 30_000 });
-      await hunk.getByRole("button", { name: "Summarize" }).click();
+      // Issue #442 (second timing fix for this step, so it is rewritten
+      // rather than re-patched): this hunk also hosts a seeded diff-line
+      // thread, which sits first in DOM — first() deleted THAT thread
+      // (trace: DELETE .../comments/ann_9d30… → 200, hunk card untouched,
+      // summary intact, so Summarize never appeared). The click was clean
+      // and the request succeeded: no product bug. Resolve the just-opened
+      // hunk card by exclusion and delete exactly it, once.
+      let cardId = "";
+      await expect
+        .poll(
+          async () => {
+            const now = await hunk
+              .locator("[data-thread]")
+              .evaluateAll((els) => els.map((el) => el.getAttribute("data-thread")));
+            cardId = now.find((threadId) => threadId && !threadsBefore.has(threadId)) ?? "";
+            return cardId ? "open" : "waiting";
+          },
+          { timeout: 30_000 },
+        )
+        .toBe("open");
+      const cardThread = hunk.locator(`[data-thread="${cardId}"]`);
+      await expect(cardThread).toBeVisible({ timeout: 30_000 });
+      await cardThread.getByRole("button", { name: "Delete thread" }).click();
+      // Real signal: the server cleared this hunk's summary (service
+      // side), then the header offers Summarize again.
+      if (!base.includes("#/review/demo")) {
+        await expect
+          .poll(
+            async () => {
+              const current = await apiJson(syncSvc!, "GET", `/api/reviews/${syncReviewId}`);
+              const snap = current.json as {
+                files: { path: string; hunks: { contentHash: string }[] }[];
+                hunkStates: { contentHash: string; summary?: string }[];
+              };
+              const hash = snap.files.find((f) => f.path === "src/urllib3/connection.py")!.hunks[0].contentHash;
+              return snap.hunkStates.find((state) => state.contentHash === hash)?.summary === undefined ? "cleared" : "present";
+            },
+            { timeout: 60_000 },
+          )
+          .toBe("cleared");
+      }
+      await expect(hunk.getByRole("button", { name: "Summarize" })).toBeVisible({ timeout: 30_000 });
+      await hunk.getByRole("button", { name: "Summarize" }).click({ timeout: 30_000 });
       await expect(idle).toBeVisible({ timeout: 90_000 });
       summaries.push(norm(await idle.innerText()));
     }

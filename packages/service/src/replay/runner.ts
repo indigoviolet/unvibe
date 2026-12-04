@@ -97,6 +97,26 @@ export class ReplayAgentRunner extends FakeAgentRunner {
     return resolveRecording(this.entries, (f) => this.texts.has(f), prompt);
   }
 
+  /**
+   * Issue #441: a repair turn carries only a kind marker (no question,
+   * no quote), so on its own it falls back to the kind's FIRST entry —
+   * a different recording, which then replaces the answer. Within one
+   * session, a turn that only fell back (its entry's pattern does not
+   * match the turn's text) reuses the session's previous recording of
+   * the same kind instead: the repair replays the answer it repairs.
+   */
+  private lastBySession = new Map<string, ResolvedRecording>();
+
+  private resolveInSession(sessionId: string, prompt: string): ResolvedRecording {
+    const resolved = this.resolve(prompt);
+    const entry = resolved.file ? this.entries.find((e) => e.file === resolved.file) : undefined;
+    const fellBack = !!entry?.pattern && !new RegExp(entry.pattern, "i").test(prompt);
+    const prev = this.lastBySession.get(sessionId);
+    const out = fellBack && prev && prev.kind === resolved.kind && prev.file ? prev : resolved;
+    if (out.file) this.lastBySession.set(sessionId, out);
+    return out;
+  }
+
   placeholderText(resolved: ResolvedRecording, prompt: string): string {
     return replayPlaceholderText(resolved, prompt);
   }
@@ -109,7 +129,7 @@ export class ReplayAgentRunner extends FakeAgentRunner {
     signal?: AbortSignal,
   ): AsyncIterable<AgentEvent> {
     this.prompts.push({ sessionId: session.id, text });
-    const resolved = this.resolve(text);
+    const resolved = this.resolveInSession(session.id, text);
     // Base pack: answer "ready" (SessionManager.getBase waits for it).
     const reply =
       resolved.kind === "base" ? "ready" : resolved.file ? this.texts.get(resolved.file)! : this.placeholderText(resolved, text);

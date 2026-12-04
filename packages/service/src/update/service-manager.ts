@@ -470,12 +470,80 @@ export interface LoginUnitCheck {
 }
 
 /**
+ * A login unit left behind by a reinstall into another prefix (issue
+ * #438): the unit still starts the old tree, which may already be gone.
+ */
+export interface StaleInstall {
+  kind: "gone" | "different";
+  unitPath: string;
+  bakedCliPath: string;
+  currentCliPath: string;
+  /** The one line to print (names the fix: re-run `unvibe setup`). */
+  message: string;
+}
+
+/**
+ * Resolve like the install lookups do (issue #437): the global bin is a
+ * symlink into the installed tree, so the invoked spelling
+ * (`<prefix>/bin/unvibe`) never matches the real bundle path baked by
+ * setup — resolve first, keep the spelling when it does not resolve.
+ */
+function resolveInstallPath(p: string): string {
+  try {
+    return fs.realpathSync(path.resolve(p));
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+/**
+ * The #438 check, shared by `start`/`open` and `doctor`: null when there
+ * is no login unit, when it is not ours (doctor reports that
+ * separately), or when it already points at this install. Otherwise the
+ * stale-install line: the baked entry is gone, or it is a surviving
+ * install that is not this one.
+ */
+export function staleInstallWarning(
+  homeDir: string,
+  platform: string,
+  currentCliPath: string | undefined,
+): StaleInstall | null {
+  if (!currentCliPath) return null;
+  let content: string;
+  try {
+    content = fs.readFileSync(loginUnitPath(homeDir, platform), "utf8");
+  } catch {
+    return null;
+  }
+  const baked = parseLoginUnit(content, platform);
+  if (!baked) return null;
+  const current = resolveInstallPath(currentCliPath);
+  if (!fs.existsSync(baked.cliPath)) {
+    return {
+      kind: "gone",
+      unitPath: loginUnitPath(homeDir, platform),
+      bakedCliPath: baked.cliPath,
+      currentCliPath: current,
+      message: `The Unvibe service is set to start from ${baked.cliPath}, which is gone. Run \`unvibe setup\` to point it at this install.`,
+    };
+  }
+  if (resolveInstallPath(baked.cliPath) === current) return null;
+  return {
+    kind: "different",
+    unitPath: loginUnitPath(homeDir, platform),
+    bakedCliPath: baked.cliPath,
+    currentCliPath: current,
+    message: `The Unvibe service is set to start from ${baked.cliPath}, not this install (${current}). Run \`unvibe setup\` to point it at this install.`,
+  };
+}
+
+/**
  * Cheap staleness check (Q2): the global npm install under an update can
  * move the installed files (and a Node upgrade moves the node binary, see
  * issue #105), leaving the baked paths behind. Doctor warns; `setup` or
  * an update refreshes.
  */
-export function checkLoginUnit(homeDir: string, platform: string): LoginUnitCheck {
+export function checkLoginUnit(homeDir: string, platform: string, currentCliPath?: string): LoginUnitCheck {
   const unitPath = loginUnitPath(homeDir, platform);
   if (!isLoginManaged(homeDir, platform)) return { managed: false, unitPath, problems: [] };
   let content: string;
@@ -492,9 +560,15 @@ export function checkLoginUnit(homeDir: string, platform: string): LoginUnitChec
   if (!fs.existsSync(baked.nodePath)) {
     problems.push(`login unit points at node ${baked.nodePath}, which no longer exists (Node moved?); re-run \`unvibe setup\``);
   }
-  if (!fs.existsSync(baked.cliPath)) {
+  // Issue #438: the unit can outlive a reinstall into another prefix —
+  // the same line `start`/`open` print (one shared function, no copy).
+  // Its "gone" wording covers the missing-cli problem below, so the
+  // two never report twice for the one cause.
+  const stale = currentCliPath !== undefined ? staleInstallWarning(homeDir, platform, currentCliPath) : null;
+  if (!fs.existsSync(baked.cliPath) && (!stale || stale.kind !== "gone")) {
     problems.push(`login unit points at ${baked.cliPath}, which no longer exists (reinstall, then re-run \`unvibe setup\`)`);
   }
+  if (stale) problems.push(stale.message);
   return { managed: true, unitPath, problems };
 }
 

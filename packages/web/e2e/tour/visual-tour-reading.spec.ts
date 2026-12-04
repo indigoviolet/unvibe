@@ -64,15 +64,35 @@ for (const combo of [{ name: "1440-light", width: 1440, dark: false }] as const)
     if (combo.dark) await page.emulateMedia({ colorScheme: "dark" });
     const suffix = combo.name;
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
-    await expect(page.locator("#C-central")).toBeVisible({ timeout: 60_000 });
-    await expect(page.locator("#C-central a.gx[data-glossary]").first()).toBeVisible({ timeout: 30_000 });
-    await page.locator("#C-central").scrollIntoViewIfNeeded();
+    await expect(page.locator("#C-g-sync")).toBeVisible({ timeout: 60_000 });
+    // Issue #432: the re-recorded central card names no glossary terms;
+    // the go-deeper cards carry them. Generate g-sync (pending by
+    // default), then tour the first mention on it.
+    const flow = page.locator("#C-g-sync");
+    await flow.scrollIntoViewIfNeeded();
+    // An earlier scene in this file may already have generated the card.
+    if ((await flow.getByRole("button", { name: "Generate" }).count()) > 0) {
+      await flow.getByRole("button", { name: "Generate" }).click();
+    }
+    await expect
+      .poll(async () => {
+        const snap = ((await apiJson(svc!, "GET", `/api/reviews/${reviewId}`)).json as {
+          pages: { cards: { id: string; blocks: unknown[] }[] }[];
+        });
+        return snap.pages.flatMap((p) => p.cards).find((c) => c.id === "g-sync")?.blocks.length ?? 0;
+      }, { timeout: 120_000 })
+      .toBeGreaterThan(0);
+    if (await flow.evaluate((el) => el.classList.contains("collapsed"))) {
+      await flow.getByRole("button", { name: "Expand" }).click();
+    }
+    await expect(page.locator('#C-g-sync a.gx[data-glossary]').first()).toBeVisible({ timeout: 30_000 });
+    await page.locator("#C-g-sync").scrollIntoViewIfNeeded();
     await checkLayout(page, "glossary-links");
     await page.screenshot({ path: path.join(SHOTS, `glossary-links-${suffix}.png`) });
-    const link = page.locator('#C-central a.gx[data-glossary="HTTPHeaderDict"]').first();
+    const link = page.locator('#C-g-sync a.gx[data-glossary="HTTPHeaderDict"]').first();
     await expect(link).toBeVisible({ timeout: 30_000 });
     await hoverFresh(page, link);
-    await expect(page.locator("#pop")).toContainText("response header mapping", { timeout: 30_000 });
+    await expect(page.locator("#pop")).toContainText("headers view", { timeout: 30_000 });
     await expect(page.locator("#pop [data-src]")).toHaveCount(1);
     await checkLayout(page, "glossary-hover");
     await page.screenshot({ path: path.join(SHOTS, `glossary-hover-${suffix}.png`) });
@@ -157,13 +177,30 @@ test("Explain terms picking with two terms in the tray (1440-light)", async ({ p
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
-  await expect(page.locator("#C-central")).toBeVisible({ timeout: 60_000 });
-  await page.locator("#C-central").scrollIntoViewIfNeeded();
-  await page.locator('#C-central > .chead .ctl').getByRole("button", { name: "Help me understand" }).click();
-  await page.locator('[data-understand-menu-list="central"]').getByRole("menuitem", { name: "Explain terms…" }).click();
+  await expect(page.locator("#C-g-sync")).toBeVisible({ timeout: 60_000 });
+  // Issue #432: pick the terms on g-sync — the re-recorded central
+  // card names no glossary terms. Generate it first (pending by default).
+  const flow = page.locator("#C-g-sync");
+  await flow.scrollIntoViewIfNeeded();
+  if ((await flow.getByRole("button", { name: "Generate" }).count()) > 0) {
+    await flow.getByRole("button", { name: "Generate" }).click();
+  }
+  await expect
+    .poll(async () => {
+      const snap = ((await apiJson(svc!, "GET", `/api/reviews/${reviewId}`)).json as {
+        pages: { cards: { id: string; blocks: unknown[] }[] }[];
+      });
+      return snap.pages.flatMap((p) => p.cards).find((c) => c.id === "g-sync")?.blocks.length ?? 0;
+    }, { timeout: 120_000 })
+    .toBeGreaterThan(0);
+  if (await flow.evaluate((el) => el.classList.contains("collapsed"))) {
+    await flow.getByRole("button", { name: "Expand" }).click();
+  }
+  await flow.locator("> .chead .ctl").getByRole("button", { name: "Help me understand" }).click();
+  await page.locator('[data-understand-menu-list="g-sync"]').getByRole("menuitem", { name: "Explain terms…" }).click();
   await expect(page.getByTestId("explain-tray")).toBeVisible({ timeout: 15_000 });
-  await selectText(page, "#C-central", "obs-fold", 0, undefined, { waitForBar: false });
-  await selectText(page, "#C-central", "HTTPMessage", 0, undefined, { waitForBar: false });
+  await selectText(page, "#C-g-sync", "obs-fold", 0, undefined, { waitForBar: false });
+  await selectText(page, "#C-g-sync", "HTTPMessage", 0, undefined, { waitForBar: false });
   await expect(page.getByTestId("explain-term")).toHaveCount(2, { timeout: 15_000 });
   await expect(page.locator("mark[data-explain-term]")).toHaveCount(2);
   // The tray's Rewrite is a primary ui Button, Cancel a quiet one.
@@ -171,7 +208,7 @@ test("Explain terms picking with two terms in the tray (1440-light)", async ({ p
   await checkLayout(page, "explain-picking");
   // Full page: the frame must show both highlights in the card and the
   // in-card tray with both terms, Rewrite and Cancel.
-  await page.locator("#C-central").scrollIntoViewIfNeeded();
+  await page.locator("#C-g-sync").scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SHOTS, "explain-picking-1440-light.png"), fullPage: true });
   await page.keyboard.press("Escape");
 });
@@ -182,10 +219,11 @@ test("slower rewrite shows the list, example and correctly placed chips (1440-li
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   // Three slower presses against the tour review (replay central:1, :2,
-  // :3): the third reply carries three paragraphs, a numbered list of
-  // steps and an example walk-through, each with its own citations.
-  // Each press waits for its own recorded text, so presses stay ordered.
-  const pressTexts = ["obsolete folded header line", "Start with what the server sends"];
+  // :3): the third reply carries the ordered walk-through paragraphs,
+  // a four-step numbered list and the inline example, each with its
+  // own citations. Each press waits for its own recorded text, so
+  // presses stay ordered.
+  const pressTexts = ["Slowing the central card", "raw network bytes that have not yet been interpreted"];
   for (let press = 0; press < pressTexts.length; press++) {
     const acted = await apiJson(svc, "POST", `/api/reviews/${reviewId}/actions`, {
       kind: "slower",
@@ -207,9 +245,14 @@ test("slower rewrite shows the list, example and correctly placed chips (1440-li
   await poll(
     () => snapshot(svc!, reviewId),
     (s) => {
-      const central = s.pages.find((p) => p.id === "root")?.cards.find((c) => c.id === "central");
-      // Four paragraphs, the numbered list, the example aside.
-      return !!central && central.blocks.length === 6;
+      const central = (
+        s as unknown as {
+          pages: { id: string; cards: { id: string; blocks: { type: string; items?: unknown[] }[] }[] }[];
+        }
+      ).pages.find((p) => p.id === "root")?.cards.find((c) => c.id === "central");
+      // Walk-through paragraphs plus the four-step numbered list.
+      const list = central?.blocks.find((b) => b.type === "list");
+      return !!central && (list?.items?.length ?? 0) === 4;
     },
     90_000,
   );
@@ -217,14 +260,12 @@ test("slower rewrite shows the list, example and correctly placed chips (1440-li
   await expect(page.locator("#C-central")).toBeVisible({ timeout: 60_000 });
   const card = page.locator("#C-central");
   await card.scrollIntoViewIfNeeded();
-  await expect.soft(card.getByText("A slower look at the same change")).toBeVisible({ timeout: 30_000 });
-  await expect.soft(card.locator("ol.lst > li")).toHaveCount(3);
-  await expect.soft(card.locator(".blk.gen-aside .tag")).toContainText("Example");
+  await expect.soft(card.getByText("If at least one value changed")).toBeVisible({ timeout: 30_000 });
+  await expect.soft(card.locator("ol.lst > li")).toHaveCount(4);
   await checkLayout(page, "slower-rewrite");
-  // Full page: center the example aside so the frame shows the list,
-  // the whole example (code, walk-through, its chip) and the
-  // paragraph chips above it.
-  await card.locator(".blk.gen-aside").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  // Full page: center the numbered list so the frame shows the list,
+  // the whole walk-through and the paragraph chips above it.
+  await card.locator("ol.lst").evaluate((el) => el.scrollIntoView({ block: "center" }));
   await page.screenshot({ path: path.join(SHOTS, "slower-rewrite-1440-light.png"), fullPage: true });
 });
 
@@ -301,25 +342,27 @@ test.describe("J20 critic, concepts and go-deeper", () => {
       expect(filledGd.every((c) => !!c.why)).toBe(true);
       const gdJobsBefore = (await jobs(svc, reviewId)).filter((j) => j.kind === "go-deeper").length;
 
-      // Findings show in the guide; open a go-deeper card (issue #341:
-      // the re-recorded reader's pending cards are g-alt/g-regex/
-      // g-tests/g-reach). It stays collapsed until opened (#217);
+      // Findings show in the guide; open a go-deeper card (issue #432:
+      // the re-recorded reader's pending cards are g-pattern/g-sync/
+      // g-checks/g-scope). It stays collapsed until opened (#217);
       // opening shows the written content instantly and starts no job.
       await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
       await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
-      const gdCard = page.locator("#C-g-alt");
+      const gdCard = page.locator("#C-g-pattern");
       await gdCard.scrollIntoViewIfNeeded();
       await expect(gdCard).toHaveClass(/collapsed/);
-      await expect(gdCard.locator(".why")).toContainText("rewriting the http.client message");
-      await expect(gdCard).not.toContainText("delete and re-add");
+      await expect(gdCard.locator(".why")).toContainText("backtracking guard and the single-space substitution");
+      await expect(gdCard).not.toContainText("undergoes unfolding to exactly one");
       await gdCard.getByRole("button", { name: "Expand" }).click();
-      await expect(gdCard).toContainText("delete and re-add", { timeout: 10_000 });
+      await expect(gdCard).toContainText("undergoes unfolding to exactly one", { timeout: 10_000 });
       await page.screenshot({ path: "test-results/j20-godeeper-opened.png", fullPage: true });
       expect((await jobs(svc, reviewId)).filter((j) => j.kind === "go-deeper")).toHaveLength(gdJobsBefore);
-      // The bare-LF finding page renders directly (issue #341: no guide
-      // card links findings anymore, so navigate to the page itself).
-      await page.goto(`${svc.origin}/review/${reviewId}/page/f-critic-2?token=${svc.token}`);
-      await expect(page.locator("#page .doc h1.title")).toContainText("Bare-LF", { timeout: 60_000 });
+      // The bare-LF finding page renders directly (issue #432: the
+      // re-recorded critic writes one bare-LF finding page, f-critic;
+      // no guide card links findings anymore, so navigate to the page
+      // itself).
+      await page.goto(`${svc.origin}/review/${reviewId}/page/f-critic?token=${svc.token}`);
+      await expect(page.locator("#page .doc h1.title")).toContainText("Bare LF", { timeout: 60_000 });
 
       // #216: opening a concept page writes it, then shows it (issue #341:
       // the re-recorded guide carries no concept links, so fire the

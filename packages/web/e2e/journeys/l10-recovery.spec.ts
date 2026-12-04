@@ -54,7 +54,20 @@ test.describe("L10 restart mid-answer (j6)", () => {
   let svc: RunningService | null = null;
   let reviewId = "";
 
-  test.beforeAll(async () => {
+  test.afterAll(async () => {
+    await svc?.stop().catch(() => {});
+    svc = null;
+    if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test("killed mid-answer, restart reopens review with a recoverable thread", async ({ page }) => {
+    test.setTimeout(420_000);
+    // No beforeAll startup: the deliberate slow pacing (50 ms / 20 chars)
+    // fills the re-recorded guide in ~27 s measured, past the 30 s hook
+    // bound. Starting here puts the wait under this test's bound while
+    // its duration still follows the real readiness signal —
+    // createDemoReview polls until the guide has content — instead of a
+    // raised hook timeout.
     dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l10-data-"));
     // Slow the replay stream so the answer is reliably mid-flight at the kill.
     svc = await startService(dataDir, {
@@ -63,21 +76,13 @@ test.describe("L10 restart mid-answer (j6)", () => {
       extraEnv: { UNVIBE_REPLAY_DELAY_MS: "50", UNVIBE_REPLAY_CHUNK_CHARS: "20" },
     });
     reviewId = await createDemoReview(svc);
-  });
-  test.afterAll(async () => {
-    await svc?.stop().catch(() => {});
-    rmSync(dataDir, { recursive: true, force: true });
-  });
-
-  test("killed mid-answer, restart reopens review with a recoverable thread", async ({ page }) => {
-    test.setTimeout(420_000);
-    if (!svc) throw new Error("no service");
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
     await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
 
     await test.step("an Explain pins inline and writes with pinned-only chrome", async () => {
-      // Issue #341: the re-recorded central card has no "fast path" text.
-      await selectText(page, "#C-central", "matches optional whitespace");
+      // Issue #432: the re-recorded central card has no "fast path"
+      // text; explain the early-return sentence instead.
+      await selectText(page, "#C-central", "pass through untouched");
       await page.locator('#selbar [data-act="explain"]').click();
       const exp = page.locator("#C-central section.ithread[data-thread]").first();
       await expect.soft(exp).toBeVisible({ timeout: 15_000 });

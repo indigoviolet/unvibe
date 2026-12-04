@@ -244,15 +244,18 @@ test.describe("L11 document review", () => {
     await expect(exp.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
 
     // Ask on document text: an Ask thread answers from the context repos.
+    // Issue #432: ask the recorded cookie question so the thread lands
+    // the recorded cookie-consumer answer (its degraded marker keeps it
+    // as written, with no repair turn).
     await selectText(page, "#C-document", "fast path for modern responses");
     await page.locator('#selbar [data-act="ask"]').click();
     const askComposer = page.locator("#C-document .ithread[data-pending-thread]");
     await expect(askComposer).toBeVisible({ timeout: 10_000 });
-    await askComposer.locator("textarea").fill("Why does it keep a fast path?");
+    await askComposer.locator("textarea").fill("Which consumer would re-emit the raw CRLF?");
     await askComposer.getByRole("button", { name: "Ask" }).click();
-    const askCard = page.locator('#C-document section.ithread[data-thread]:has([data-reply][data-kind="ask"])', { hasText: "Why does it keep a fast path?" });
+    const askCard = page.locator('#C-document section.ithread[data-thread]:has([data-reply][data-kind="ask"])', { hasText: "Which consumer would re-emit the raw CRLF?" });
     await expect(askCard.first()).toBeVisible({ timeout: 30_000 });
-    await expect(askCard.locator(".exp-b").first()).not.toBeEmpty({ timeout: 60_000 });
+    await expect(askCard.locator(".exp-b").first()).toContainText(/Requests/i, { timeout: 60_000 });
 
     // Comment on document text: local, marked for the Outbox (post=true).
     // Select the full phrase: the replayed Explain answer also
@@ -457,8 +460,12 @@ test.describe("L11 side panel over two repos", () => {
   test("panel shows one thread and answers from two repos", async () => {
     test.setTimeout(240_000);
     if (!svc) throw new Error("no service");
-    const PAGE_URL = "https://github.com/acme/service/issues/12";
-    const FIXTURE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Token check fails · Issue #12 · acme/service</title></head><body><main><h1>Token check fails</h1><p>Users report validateToken rejects valid sessions. The client calls fetchSession first.</p></main></body></html>`;
+    // Issue #442: a different page from the previous test's ask, so this
+    // thread starts empty. Sharing the page would seed 2 messages here and
+    // the counts below would assert a transient intermediate state (4 on
+    // the way to 6) instead of the final one.
+    const PAGE_URL = "https://github.com/acme/service/issues/13";
+    const FIXTURE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Token check fails · Issue #13 · acme/service</title></head><body><main><h1>Token check fails</h1><p>Users report validateToken rejects valid sessions. The client calls fetchSession first.</p></main></body></html>`;
     const userDataDir = tmp("unvibe-l11panel-profile-");
     context = await chromium.launchPersistentContext(userDataDir, {
       channel: "chromium",
@@ -483,7 +490,7 @@ test.describe("L11 side panel over two repos", () => {
     const extId = "fmmhgmdbecooajgmpkmcclidchaekiko";
     const panel = await context.newPage();
     await cpuThrottleFromEnv(panel);
-    const q = new URLSearchParams({ url: PAGE_URL, title: "Token check fails · Issue #12 · acme/service", selection: "validateToken rejects valid sessions", context: "validateToken fetchSession" });
+    const q = new URLSearchParams({ url: PAGE_URL, title: "Token check fails · Issue #13 · acme/service", selection: "validateToken rejects valid sessions", context: "validateToken fetchSession" });
     await panel.goto(`chrome-extension://${extId}/panel/panel.html?${q.toString()}`);
     await expect(panel.locator("#page-title")).toContainText("Token check fails", { timeout: 30_000 });
     await expect(panel.locator("#repos")).toContainText("acme/service", { timeout: 30_000 });
@@ -491,6 +498,8 @@ test.describe("L11 side panel over two repos", () => {
 
     await panel.locator("#question").fill("How does validateToken work with fetchSession?");
     await panel.locator("#ask").click();
+    // Fresh thread: exactly the one ask (question + answer) so far.
+    await expect(panel.locator("#thread .msg")).toHaveCount(2, { timeout: 30_000 });
     await expect(panel.locator("#thread")).toContainText("acme/service", { timeout: 30_000 });
     await expect(panel.locator("#thread")).toContainText("acme/client");
     await expect(panel.locator("#thread")).toContainText("code:acme/service:src/auth.ts:1-1");
