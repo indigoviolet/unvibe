@@ -61,7 +61,7 @@ import {
   type ExplainReplyParser,
 } from "../versions/explain.js";
 import { demoFixtureName, fixturesDirDefault, ingestDemo, isDemoRequest } from "../pipeline/demo.js";
-import { refreshManagedCheckout, resolveContextRepo } from "../repos/index.js";
+import { fetchRelatedPrs, filesDiffText, refreshManagedCheckout, resolveContextRepo } from "../repos/index.js";
 import { dispatchAction } from "../pipeline/actions/dispatcher.js";
 import type { Pipeline } from "../pipeline/index.js";
 import {
@@ -261,6 +261,28 @@ async function runIngestBackground(
       }
       return;
     }
+    // Issue #443: related PRs ride the ingest (stack + references),
+    // before the pipeline starts so the reader prompt carries them.
+    // Best effort: a gh failure leaves the field absent, never a failed
+    // ingest. Branch reviews have no PR number and skip the fetch.
+    let relatedPrs: ReviewSnapshot["relatedPrs"];
+    if (args.pr !== undefined) {
+      const relatedRepo = ctx.repos.get(repoId);
+      if (relatedRepo && relatedRepo.owner !== "local") {
+        try {
+          const fetched = await fetchRelatedPrs(
+            ctx.runner,
+            relatedRepo,
+            args.pr,
+            ingested.description.baseMarkdown ?? "",
+            filesDiffText(ingested.files),
+          );
+          if (fetched.length > 0) relatedPrs = fetched;
+        } catch {
+          // Leave absent; the reader runs without the section.
+        }
+      }
+    }
     const snapshot: ReviewSnapshot = {
       review: { ...ingested.review, repoId },
       version: ingested.version,
@@ -269,6 +291,7 @@ async function runIngestBackground(
       files: ingested.files,
       description: ingested.description,
       commits: ingested.commits,
+      ...(relatedPrs !== undefined ? { relatedPrs } : {}),
       pages: [],
       annotations: [],
       hunkStates: [],
@@ -313,6 +336,7 @@ async function runIngestBackground(
       // Issue #421: no guide yet — v1 is what the reader will describe.
       draft.guideHead = { version: snapshot.review.currentVersion, sha: snapshot.version!.headSha };
       draft.files = snapshot.files as ReviewSnapshot["files"];
+      if (snapshot.relatedPrs !== undefined) draft.relatedPrs = snapshot.relatedPrs.map((r) => ({ ...r }));
       draft.description = snapshot.description ? { ...snapshot.description } : undefined;
       draft.commits = snapshot.commits ? snapshot.commits.map((c) => ({ ...c })) : undefined;
       draft.pages = [];
@@ -1066,6 +1090,27 @@ export async function registerReviews(
         await ctx.reviews
           .mutate(id, (draft) => {
             draft.prConversation = conversation.map((c) => ({ ...c }));
+          })
+          .catch(() => {});
+      } catch {
+        // Keep the previous list.
+      }
+      // Issue #443: refresh the stored related-PR data on Pull (stack +
+      // references). The existing guide card is NOT rewritten (#413);
+      // Re-do picks the new data up. Best effort: keep the previous list.
+      try {
+        const snap = ctx.reviews.getSnapshot(id);
+        const related = await fetchRelatedPrs(
+          ctx.runner,
+          repo,
+          row.prNumber,
+          snap?.description?.baseMarkdown ?? "",
+          filesDiffText(snap?.files ?? []),
+        );
+        await ctx.reviews
+          .mutate(id, (draft) => {
+            if (related.length > 0) draft.relatedPrs = related.map((r) => ({ ...r }));
+            else delete draft.relatedPrs;
           })
           .catch(() => {});
       } catch {

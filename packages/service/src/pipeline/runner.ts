@@ -29,7 +29,7 @@ import type {
   ReviewSnapshot,
   TokenUsage,
 } from "@unvibe/shared";
-import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt, unfuseFirstHeading } from "@unvibe/shared";
+import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, formatRelatedPrsSection, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt, unfuseFirstHeading } from "@unvibe/shared";
 import { postureFor } from "@unvibe/shared";
 import { hasLeadingNarration, stripLeadingNarration } from "@unvibe/shared";
 import { GUIDE_PERSONA_ID } from "@unvibe/shared";
@@ -2374,11 +2374,15 @@ export class Pipeline {
     const reviewed_context = formatReaderReviewedContext(readerSnapshot, readerSnapshot.sinceHunks);
     // Whether this run writes a Changes-since-X section (for the repair message).
     const wantsReaderSinceSection = readerSnapshot.sinceBaseline?.kind === "commit";
+    // Issue #443: the related-PRs section (stack + references) rides
+    // the prompt only when there are related PRs (empty renders as
+    // nothing — the template stays byte-identical without them).
     let prompt = renderTemplate(lib.get("reader")!, {
       source,
       diff_inline: diff.text,
       repo_path: this.worktreeOf(reviewId),
       reviewed_context,
+      related_prs: formatRelatedPrsSection(readerSnapshot.relatedPrs),
     });
     if (isReplayRunner(this.opts.runner)) prompt = withReplayMark(prompt, { kind: "reader" });
     // Issue #379: the guide is a main writing turn, so it carries the

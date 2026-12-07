@@ -19,6 +19,7 @@ export * from "./personas.js";
 export * from "./glossary.js";
 export * from "./data-format.js";
 export * from "./stacks.js";
+export * from "./related-prs.js";
 export * from "./extension.js";
 export * from "./webdoc.js";
 export * from "./traces.js";

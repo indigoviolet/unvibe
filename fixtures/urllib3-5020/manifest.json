@@ -21,6 +21,12 @@
     },
     {
       "kind": "reader",
+      "key": "related-prs",
+      "pattern": "related-prs-marker",
+      "file": "reader-related-prs.md"
+    },
+    {
+      "kind": "reader",
       "key": "shape-onecard-a",
       "pattern": "shape-alpha-marker-one",
       "file": "reader-shape-onecard-a.md"
@@ -58,6 +64,12 @@
       "key": "scratch-beta",
       "pattern": "h:src-app\\.py:d05efa00b6269df8",
       "file": "hunk-scratch-beta.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "related-hunk",
+      "pattern": "h:app\\.py:06a4817708701ec0",
+      "file": "hunk-related-prs.md"
     },
     {
       "kind": "concept-page",

@@ -70,4 +70,28 @@ describe("reader card ids (#212)", () => {
     expect(readerCardId(3, ["a", "b", "c", "decisions"])).toBe("decisions");
     expect(readerCardId(4, ["a", "b", "c", "decisions", "names"])).toBe("names");
   });
+
+  it("Related PRs second: known title wins, central still by title (#443)", () => {
+    expect(readerCardId(0, [], "The problem")).toBe("problem");
+    expect(readerCardId(1, [], "Related PRs")).toBe("related");
+    expect(readerCardId(2, [], "The central idea")).toBe("central");
+    expect(isDefaultReaderCardId("related")).toBe(true);
+    const blocks = [] as never[];
+    const applied = readerApply(
+      [
+        { title: "The problem", blocks },
+        { title: "Related PRs", blocks },
+        { title: "The central idea", blocks },
+        { title: "Decisions and questions", blocks },
+      ],
+      null,
+      BODY,
+    );
+    expect(applied.cards.map((c) => [c.id, c.title])).toEqual([
+      ["problem", "The problem"],
+      ["related", "Related PRs"],
+      ["central", "The central idea"],
+      ["decisions", "Decisions and questions"],
+    ]);
+  });
 });

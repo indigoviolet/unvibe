@@ -34,6 +34,7 @@ import type {
   Version,
 } from "./entities.js";
 import type { DiffFilter, HideLevel, Plotline, ReviewCommit } from "./scores.js";
+import type { RelatedPr } from "./related-prs.js";
 import type { PanelThread, WebContent } from "./webdoc.js";
 import type { Persona } from "./personas.js";
 
@@ -682,6 +683,14 @@ interface ReviewSnapshotBase {
    * the Debug page; absent until a refresh moves the head.
    */
   refreshTimings?: { at: number; steps: import("./entities.js").TimedStep[] };
+  /**
+   * Issue #443: this PR's stack chain plus PRs explicitly referenced
+   * from its description or diff, fetched at open (ingest) and refreshed
+   * on Pull. The reader renders them as prompt context plus a Related
+   * PRs card. Optional: absent when none were found (or on branches and
+   * pre-#443 snapshots) — no format bump.
+   */
+  relatedPrs?: RelatedPr[];
 }
 
 /** Issue #222: a change (PR/branch) review — no document content. */

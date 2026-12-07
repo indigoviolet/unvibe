@@ -1,7 +1,7 @@
 ---
 role: user
 tier: main
-variables: [source, diff_inline, repo_path, reviewed_context]
+variables: [source, diff_inline, repo_path, reviewed_context, related_prs]
 ---
 
 # Reader task
@@ -294,3 +294,4 @@ the page is written when the reader opens the link.
   instructions).
 - Use `search_review` before introducing a concept the guide may already
   cover.
+{{related_prs}}
