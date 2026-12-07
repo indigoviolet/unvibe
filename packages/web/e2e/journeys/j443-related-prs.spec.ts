@@ -116,7 +116,7 @@ test.describe("J443 related PRs card", () => {
       const pages = (snap.json as { pages: { id: string; cards: { id: string; title: string | null; blocks: { type: string; text?: string }[] }[] }[] }).pages;
       const root = pages.find((p) => p.id === "root")!;
       const titles = root.cards.map((c) => c.title);
-      expect(titles.slice(0, 3)).toEqual(["The problem", "The central idea", "Related PRs"]);
+      expect(titles.slice(0, 3)).toEqual(["The problem", "Related PRs", "The central idea"]);
       const card = root.cards.find((c) => c.title === "Related PRs")!;
       const html = card.blocks.map((b) => b.text ?? "").join("\n");
       const order = [11, 13, 20, 21].map((n) => html.indexOf(`https://github.com/acme/related/pull/${n}`));
@@ -127,7 +127,7 @@ test.describe("J443 related PRs card", () => {
     });
     await test.step("card renders on the guide page", async () => {
       await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
-      const card = page.locator("#C-reader-2");
+      const card = page.locator("#C-related");
       await expect(card).toBeVisible({ timeout: 60_000 });
       await expect(card.getByRole("link", { name: "acme/related#11" })).toHaveAttribute("href", "https://github.com/acme/related/pull/11");
       await expect(card.getByRole("link", { name: "acme/related#13" })).toHaveAttribute("href", "https://github.com/acme/related/pull/13");

@@ -106,7 +106,7 @@ describe("formatRelatedPrsSection (#443)", () => {
     expect(section).toContain("later in the stack");
     expect(section).toContain("referenced");
     expect(section).toContain('"Related PRs" card');
-    expect(section).toContain("immediately after \"The central idea\" card");
+    expect(section).toContain("right after \"The problem\" card");
     expect(section).toContain("[owner/repo#N](url)");
   });
 });

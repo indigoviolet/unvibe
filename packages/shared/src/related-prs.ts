@@ -176,7 +176,7 @@ export function formatRelatedPrsSection(related: RelatedPr[] | undefined): strin
   }
   lines.push(
     "",
-    "Write a \"Related PRs\" card and place it immediately after \"The central idea\" card (third in the guide). The card explains the progression: " +
+    "Write a \"Related PRs\" card and place it right after \"The problem\" card (second in the guide). The card explains the progression: " +
       "where this PR sits in its stack, what the earlier PRs established, what this one adds on top, and what the later " +
       "ones build next. For each referenced PR, say what it does and how this PR relates to it " +
       "(depends on, completes, follows up on, replaces). This is context for understanding the change, not merge conflicts. " +

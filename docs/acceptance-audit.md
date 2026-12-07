@@ -5061,10 +5061,9 @@ muse-spark-1.3-contributor plus the prompt hash of the shipped prompts.
   each, ~6k chars total) plus the card instruction; it renders `""`
   without related PRs, so the no-related render is byte-identical to
   today's (prompt goldens unchanged, no `UPDATE_GOLDENS` diff). The
-  Related PRs card lands third, immediately after "The central idea"
-  (index 1 would steal the `central` card id and fail the required-shape
-  check — the issue's "right after The problem" read as right after the
-  opening pair). Each PR is a plain external Markdown link (existing
+  Related PRs card lands second, right after "The problem", with its
+  own stable `related` card id (known title in `readerCardId`, so the
+  central card keeps `central` by title). Each PR is a plain external Markdown link (existing
   render: `target="_blank"`, never in-app), so no new link-token kind.
   The #430 required-shape check is unchanged: the card is optional, never
   required.

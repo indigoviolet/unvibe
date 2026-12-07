@@ -78,7 +78,7 @@ test.describe("related PRs frame", () => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
-    const card = page.locator("#C-reader-2");
+    const card = page.locator("#C-related");
     await expect(card).toBeVisible({ timeout: 60_000 });
     await expect(card.getByRole("link", { name: "acme/related#11" })).toBeVisible();
     await card.scrollIntoViewIfNeeded();
