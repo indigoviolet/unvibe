@@ -24,7 +24,7 @@ function settings(fullAccess: boolean): Awaited<ReturnType<typeof api.settings>>
     personas: [MOCK_GUIDE],
     defaultGuidePersonaId: "guide",
     sessionsPerProvider: 4,
-    inlineBudgetTokens: 40000,
+    inlineBudgetTokens: 40000, promptSizeLimitTokens: 400000,
     rebuildSupersededRatio: 0.2,
     rebuildAppendedTokens: 10000,
     logBatchTokens: 2000,

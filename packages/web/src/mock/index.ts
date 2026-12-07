@@ -922,7 +922,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   personas: [MOCK_GUIDE_PERSONA, MOCK_BUILT_IN_PERSONA],
   defaultGuidePersonaId: "guide",
   sessionsPerProvider: 16,
-  inlineBudgetTokens: 40000,
+  inlineBudgetTokens: 40000, promptSizeLimitTokens: 400000,
   rebuildSupersededRatio: 0.2,
   rebuildAppendedTokens: 10000,
   logBatchTokens: 2000,
