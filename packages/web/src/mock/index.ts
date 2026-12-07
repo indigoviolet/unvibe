@@ -770,7 +770,6 @@ function saveDemoComments(): void {
       copy.working = null;
       copy.error = null;
       delete copy.jobId;
-      delete copy.reply;
       for (const r of copy.replies ?? []) {
         r.working = null;
         r.error = null;
@@ -3004,7 +3003,6 @@ export const mockApi = {
             live2.working = null;
             live2.error = null;
             live2.jobId = undefined;
-            delete live2.reply;
             mirrorMockPromotedTurn(tid, replyId);
             dropSettledMockPromotedTurns(tid);
             emitAnnotations();
@@ -3018,7 +3016,6 @@ export const mockApi = {
           live.working = null;
           live.error = null;
           live.jobId = undefined;
-          delete live.reply;
           mirrorMockPromotedTurn(tid, replyId);
           dropSettledMockPromotedTurns(tid);
           emitAnnotations();
@@ -3092,7 +3089,6 @@ export const mockApi = {
           target.error = null;
           target.open = true;
           target.jobId = `mock-ask-${target.id}-${replyId}`;
-          delete target.reply;
           emitAnnotations();
           const askJobId = `mock-ask-${target.id}-${replyId}`;
           trackMockJob(askJobId, "ask", { annotationId: target.id });
@@ -3197,7 +3193,6 @@ export const mockApi = {
         found.error = null;
         found.open = true;
         found.jobId = `mock-reply-${found.id}-${replyId}`;
-        delete found.reply;
         emitAnnotations();
         const replyJobId = `mock-reply-${found.id}-${replyId}`;
         trackMockJob(replyJobId, "ask", { annotationId: found.id });
@@ -3279,7 +3274,6 @@ export const mockApi = {
         target.error = null;
         target.open = true;
         target.jobId = `mock-explain-${target.id}-${replyId}`;
-        delete target.reply;
         emitAnnotations();
         const explainJobId = `mock-explain-${target.id}-${replyId}`;
         trackMockJob(explainJobId, "ask", { annotationId: target.id });
@@ -3844,7 +3838,6 @@ export const mockApi = {
     const thread = annotations.find((a) => a.id === commentId);
     if (!thread) throw new Error("unknown comment");
     thread.replies.push(mockCommentReply("you", body.text, false, thread.replies.length + 1));
-    delete thread.reply;
     thread.open = true;
     emitAnnotations();
     return { ok: true };
@@ -3853,22 +3846,19 @@ export const mockApi = {
   updateComment: async (_id: string, commentId: string, body: import("@unvibe/shared").UpdateCommentRequest) => {
     const thread = annotations.find((a) => a.id === commentId);
     if (!thread) throw new Error("unknown comment");
-    // Issue #273/#339: one thread kind. Post/draft (Outbox), open, the
-    // reply/followupDraft boxes, and pin all apply to threads, whatever
-    // kind of reply started them — mirroring the service PATCH. Submit
-    // and the Outbox only ever carry `kind === "comment"` replies (never
-    // agent text), so the toggle works on any thread with comment
-    // replies and is simply inert without them.
+    // Issue #273/#339: one thread kind. Post/draft (Outbox), open, and
+    // pin all apply to threads, whatever kind of reply started them —
+    // mirroring the service PATCH. Submit and the Outbox only ever
+    // carry `kind === "comment"` replies (never agent text), so the
+    // toggle works on any thread with comment replies and is simply
+    // inert without them. Issue #444: no reply/followupDraft (browser
+    // localStorage now).
     if (thread.type !== "thread" && thread.type !== "link") throw new Error("unknown comment");
     if (body.open !== undefined) thread.open = body.open;
     if (body.pinned !== undefined) thread.pinned = body.pinned;
     if (body.post !== undefined) thread.post = body.post;
     if (body.draft === null) delete thread.draft;
     else if (body.draft !== undefined) thread.draft = body.draft;
-    if (body.reply === null) delete thread.reply;
-    else if (body.reply !== undefined) thread.reply = body.reply;
-    if (body.followupDraft === null) delete thread.followupDraft;
-    else if (body.followupDraft !== undefined) thread.followupDraft = body.followupDraft;
     emitAnnotations();
     return { ok: true };
   },

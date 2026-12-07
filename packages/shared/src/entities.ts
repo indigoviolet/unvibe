@@ -651,10 +651,10 @@ export interface Thread {
   post: boolean;
   /** Editable draft of the text to post (Outbox view). */
   draft?: string;
-  /** Unsent reply-box content (survives re-renders; reviewer comment box). */
-  reply?: string | null;
-  /** Unsent Ask follow-up draft (survives re-renders + restart, #271). */
-  followupDraft?: string | null;
+  // Issue #444: unsent Reply-box text is NOT stored here. It lives in
+  // the browser's localStorage (keyed by review + annotation + box),
+  // never in the snapshot — server echoes of our own saves used to
+  // overwrite newer typing, and every save re-rendered the review.
   /**
    * The thread's one agent session, created on the first agent reply
    * and reused for every later agent reply in the same thread. After a

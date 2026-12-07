@@ -241,7 +241,14 @@ export function whereLabel(snapshot: ReviewSnapshot, thread: Thread): string {
   return "Guide";
 }
 
-/** Draft textarea: local state survives re-renders; saves debounce to the server. */
+/**
+ * Draft textarea: local state survives re-renders; saves debounce to the
+ * server. Unlike the Reply box this draft MUST stay server-side: Submit
+ * posts it (threadPostText). The echo guard below is the same shape as
+ * the old Reply-box race (issue #444): our own save's echo never
+ * overwrites newer typing, and local typing wins over a stale server
+ * value.
+ */
 function DraftArea({
   reviewId,
   thread,
@@ -252,29 +259,52 @@ function DraftArea({
   const serverDraft = thread.draft ?? threadPostText(thread);
   const [value, setValue] = useState(serverDraft);
   const timer = useRef<number | undefined>(undefined);
-
-  // Resync only when the server value actually changes: unrelated WS
-  // patches keep the same draft string, so typing is never overwritten.
-  useEffect(() => {
-    if (thread.draft !== undefined) setValue(thread.draft);
-  }, [thread.draft]);
-
-  // Flush an unsaved draft on unmount (e.g. closing the menu): debounced
-  // saves must never be lost on re-render or close.
+  // Values this box saved: their echoes are ours, never external edits.
+  const sentRef = useRef<Set<string>>(new Set());
+  // True once the user typed since the last server convergence: while
+  // dirty, a differing server value is a stale echo, not an edit to take.
+  const dirtyRef = useRef(false);
   const valueRef = useRef(value);
   valueRef.current = value;
   const serverRef = useRef(thread.draft);
   serverRef.current = thread.draft;
+
+  useEffect(() => {
+    const server = thread.draft;
+    if (server === undefined) return;
+    if (server === valueRef.current) {
+      dirtyRef.current = false;
+      return;
+    }
+    if (sentRef.current.has(server)) {
+      sentRef.current.delete(server);
+      return;
+    }
+    if (dirtyRef.current) return;
+    setValue(server);
+  }, [thread.draft]);
+
+  // Flush an unsaved draft on unmount (e.g. closing the menu): debounced
+  // saves must never be lost on re-render or close.
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
       const current = valueRef.current;
       if (current !== serverRef.current) {
+        sentRef.current.add(current);
         api.updateComment(reviewId, thread.id, { draft: current }).catch(() => {});
       }
     },
     [reviewId, thread.id],
   );
+
+  const persist = (next: string): void => {
+    if (sentRef.current.size > 50) sentRef.current.clear();
+    sentRef.current.add(next);
+    api.updateComment(reviewId, thread.id, { draft: next }).catch((err: unknown) => {
+      toast(`Couldn't save the draft: ${friendlyError(err)}`);
+    });
+  };
 
   return (
     <textarea
@@ -283,12 +313,11 @@ function DraftArea({
       value={value}
       onChange={(e) => {
         setValue(e.target.value);
+        dirtyRef.current = true;
         window.clearTimeout(timer.current);
         const next = e.target.value;
         timer.current = window.setTimeout(() => {
-          api.updateComment(reviewId, thread.id, { draft: next }).catch((err: unknown) => {
-            toast(`Couldn't save the draft: ${friendlyError(err)}`);
-          });
+          persist(next);
         }, 400);
       }}
     />

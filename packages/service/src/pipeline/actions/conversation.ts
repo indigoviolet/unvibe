@@ -1054,17 +1054,8 @@ export async function replyAction(
   if (!card || (card.type !== "thread" && card.type !== "link")) throw new Error(`unknown conversation ${annotationId}`);
 
   const replyId = await pushConversationTurn(ctx, annotationId, message, "Writing answer");
-  // The reply-box text is consumed by this turn: clear the stored draft
-  // like comment replies do, so it can never flow back into the emptied
-  // box (or survive a reload) after sending. Follow-up chips keep any
-  // typed reply text, so only the reply path clears.
-  await reviews.mutate(reviewId, (draft) => {
-    const target = (draft.annotations as unknown as Thread[]).find((a) => a.id === annotationId);
-    if (target) {
-      target.reply = "";
-      delete (target as { followupDraft?: unknown }).followupDraft;
-    }
-  });
+  // Issue #444: the Reply-box draft lives in the browser's localStorage
+  // and the box clears itself on send — nothing server-side to clear.
   const probe = await probeConversationSessionFor(ctx, card);
   const live = probe.continueSessionId !== undefined && !probe.rebuilt;
   // Issue #349 step 2: a persona thread's reply stays on that persona.

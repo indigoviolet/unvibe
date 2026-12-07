@@ -926,7 +926,6 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
         <ReplyBox
           reviewId={reviewId}
           annotationId={thread.id}
-          serverReply={thread.reply ?? undefined}
           placeholder="Write a comment…"
           ariaLabel="New comment"
           sendLabel="Save"
@@ -948,7 +947,6 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
         <ReplyBox
           reviewId={reviewId}
           annotationId={thread.id}
-          serverReply={thread.followupDraft ?? undefined}
           placeholder="Ask a follow-up…"
           ariaLabel="Reply"
           sendLabel="Reply"
@@ -957,9 +955,9 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
           allowEmptyDiscard
           sendDisabled={hasPendingAgent}
           sendDisabledTip={hasPendingAgent ? "Wait for the answer" : undefined}
-          persistField="followupDraft"
+          slot="followup"
           onSend={onAskFollowup}
-          onDiscard={() => api.updateComment(reviewId, thread.id, { followupDraft: null })}
+          onDiscard={() => Promise.resolve()}
           quoteChip={quoteChip?.quote ?? null}
           onRemoveQuoteChip={() => setQuoteChip(null)}
         />

@@ -1330,10 +1330,8 @@ export interface UpdateCommentRequest {
   draft?: string | null;
   /** M6: open/closed in place. */
   open?: boolean;
-  /** M6: unsent reply-box content (survives re-renders); null clears it. */
-  reply?: string | null;
-  /** Issue #273: unsent Ask follow-up draft (#271); null clears it. */
-  followupDraft?: string | null;
+  // Issue #444: no `reply`/`followupDraft` — Reply-box drafts live in
+  // the browser's localStorage, never in the snapshot.
   /** Issue #167: pin a conversation card into the page (conversations only). */
   pinned?: boolean;
 }

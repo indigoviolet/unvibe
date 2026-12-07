@@ -631,8 +631,9 @@ needed (that deviation is closed, not added).
   toolbar's Comment path (or a new comment) and lands as its own
   thread on the same host. New threads keep the comment composer box
   — met (`actions/conversation.ts`, `comments/ThreadView.tsx` +
-  `ReplyBox.tsx` with `followupDraft`, `conversation.test.ts`,
-  journeys J2/J9/J15/J17/J273). Issue #301 removed “Ask about this”:
+  `ReplyBox.tsx` (drafts in browser localStorage since #444 — no
+  server `reply`/`followupDraft` fields any more), `conversation.test.ts`,
+  journeys J2/J9/J15/J17/J273/J444). Issue #301 removed “Ask about this”:
   the Reply box is the only way a comment leads to an agent reply, and
   the answer is never submitted. The Outbox toggle shows on any thread
   with comment replies and works there whatever kind of reply started
@@ -675,11 +676,13 @@ needed (that deviation is closed, not added).
    ask-failed/ask-retried frames). Issue #271: the single Reply box
    stays visible and editable while a *follow-up* answer is pending,
    with Send disabled and the reason as its tooltip ("Wait for the
-   answer"); the kept draft (server-persisted `followupDraft`) sends
-   once the answer lands (first answers keep the #203 header-only
+   answer"); the kept draft (browser localStorage since #444: no
+   keystroke ever reaches the server, so no save echo can overwrite
+   newer typing and no per-keystroke patch re-renders the review)
+   sends once the answer lands (first answers keep the #203 header-only
    writing state, with the box hidden until the first agent reply
    arrives). On a failure the box hides and Retry governs (a draft
-   typed while pending is kept in the server draft and is back after
+   typed while pending is kept in localStorage and is back after
    the retry lands). In-progress labels in Ask/Explain and follow-ups
    carry no stacked ellipsis beside the dots ("Writing answer",
    "Thinking", "Asking", "Retrying"; reply-path fills unified on
@@ -839,8 +842,10 @@ needed (that deviation is closed, not added).
   (`comments/threads.test.ts`, `ThreadView.test.tsx`, journey J273,
   visual-tour thread frames).
 - Reply boxes: every thread ends in ONE box, labelled Reply, and it
-  asks the agent (Clear/Reply, typed text survives rerender, draft
-  persisted as `followupDraft`; hidden while the first answer fills,
+  asks the agent (Clear/Reply, typed text survives rerender, draft in
+  browser localStorage keyed by review + thread + box (#444: no server
+  draft fields, no keystroke PATCHes, no echo race); hidden while the
+  first answer fills,
   Send disabled with “Wait for the answer” while a follow-up pends —
   #271; hidden on failure where Retry governs — #270). New threads
   keep the comment composer box (Write a comment…/Save, Discard

@@ -1,10 +1,15 @@
 /**
- * Reply-box draft race (follow-up to the unified card work): once a send
- * is accepted the box is empty and stays empty — a debounce tick
- * scheduled before the send can never write the sent text back, and the
- * stored draft is cleared. A failed send keeps the text. Discard behaves
- * the same. Unsent text still persists (debounce + unmount flush) and
- * server drafts still flow in, so drafts survive reloads.
+ * Reply-box drafts (issue #444): unsent text lives in the browser's
+ * localStorage (keyed by review + annotation + box), never in the
+ * snapshot. Keystrokes make no server calls at all, so no save echo can
+ * overwrite newer text and no per-keystroke patch re-renders the review.
+ *
+ * Guarantees kept from the #195/#203 generation rule: once a send or
+ * discard is accepted the box is empty and stays empty — a stale
+ * debounced write can never resurrect the sent text, including across
+ * unmount while the send is in flight (#203). A failed send keeps the
+ * text. Unsent text still persists (debounce + blur + unmount flush)
+ * and restores on remount, so drafts survive reloads.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -13,9 +18,21 @@ import { api } from "../api/client.js";
 import { ReplyBox } from "./ReplyBox.js";
 
 const REVIEW_ID = "reply-test";
-const ANN_ID = "ann_reply";
 
-function show(over: Partial<React.ComponentProps<typeof ReplyBox>> = {}): {
+let annSeq = 0;
+function annId(): string {
+  annSeq += 1;
+  return `ann_reply_${annSeq}`;
+}
+
+function key(ann: string, slot = "reply"): string {
+  return `unvibe:draft:${REVIEW_ID}:${ann}:${slot}`;
+}
+
+function show(
+  ann: string,
+  over: Partial<React.ComponentProps<typeof ReplyBox>> = {},
+): {
   resolveSend: (v: unknown) => void;
   rejectSend: (e: unknown) => void;
 } {
@@ -28,8 +45,7 @@ function show(over: Partial<React.ComponentProps<typeof ReplyBox>> = {}): {
   render(
     <ReplyBox
       reviewId={REVIEW_ID}
-      annotationId={ANN_ID}
-      serverReply={undefined}
+      annotationId={ann}
       placeholder="Ask a follow-up…"
       ariaLabel="Ask a follow-up"
       sendLabel="Reply"
@@ -48,46 +64,61 @@ function box(): HTMLTextAreaElement {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  window.localStorage.clear();
   vi.spyOn(api, "updateComment").mockResolvedValue({ ok: true });
 });
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
-describe("ReplyBox draft race", () => {
-  test("typing persists through the debounce", async () => {
-    show();
+describe("ReplyBox localStorage drafts", () => {
+  test("typing persists through the debounce, with no server draft write", async () => {
+    const ann = annId();
+    show(ann);
     fireEvent.change(box(), { target: { value: "And why?" } });
     expect(api.updateComment).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(key(ann))).toBeNull();
     await act(async () => {
-      vi.advanceTimersByTime(400);
+      vi.advanceTimersByTime(250);
     });
-    expect(api.updateComment).toHaveBeenCalledTimes(1);
-    expect(api.updateComment).toHaveBeenCalledWith(REVIEW_ID, ANN_ID, { reply: "And why?" });
+    expect(window.localStorage.getItem(key(ann))).toBe("And why?");
+    expect(api.updateComment).not.toHaveBeenCalled();
+  });
+
+  test("blur flushes the draft at once", async () => {
+    const ann = annId();
+    show(ann);
+    fireEvent.change(box(), { target: { value: "half typed" } });
+    fireEvent.blur(box());
+    expect(window.localStorage.getItem(key(ann))).toBe("half typed");
   });
 
   test("a late debounce tick cannot write the sent text back", async () => {
-    const { resolveSend } = show();
+    const ann = annId();
+    const { resolveSend } = show(ann);
     fireEvent.change(box(), { target: { value: "And why?" } });
-    // Send before the 400ms debounce fires.
+    // Send before the 250ms debounce fires.
     fireEvent.click(screen.getByRole("button", { name: "Reply" }));
     await act(async () => {
       resolveSend({});
     });
     expect(box().value).toBe("");
-    // Past the debounce: no persist of the sent text.
+    expect(window.localStorage.getItem(key(ann))).toBeNull();
+    // Past the debounce: nothing resurrects the sent text.
     await act(async () => {
       vi.advanceTimersByTime(1000);
     });
-    expect(api.updateComment).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(key(ann))).toBeNull();
     expect(box().value).toBe("");
   });
 
   test("a failed send keeps the text and still persists it", async () => {
-    const { rejectSend } = show();
+    const ann = annId();
+    const { rejectSend } = show(ann);
     fireEvent.change(box(), { target: { value: "And why?" } });
     fireEvent.click(screen.getByRole("button", { name: "Reply" }));
     await act(async () => {
@@ -98,29 +129,33 @@ describe("ReplyBox draft race", () => {
     await act(async () => {
       vi.advanceTimersByTime(1000);
     });
-    expect(api.updateComment).toHaveBeenCalledWith(REVIEW_ID, ANN_ID, { reply: "And why?" });
+    expect(window.localStorage.getItem(key(ann))).toBe("And why?");
   });
 
   test("discard wins over a pending persist", async () => {
-    show();
+    const ann = annId();
+    show(ann);
     fireEvent.change(box(), { target: { value: "never mind" } });
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     await act(async () => {});
     expect(box().value).toBe("");
+    expect(window.localStorage.getItem(key(ann))).toBeNull();
+    expect(api.updateComment).not.toHaveBeenCalled();
     await act(async () => {
       vi.advanceTimersByTime(1000);
     });
-    expect(api.updateComment).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(key(ann))).toBeNull();
   });
 
-  test("send in flight, then unmount (answer being written): the sent text is never persisted back", async () => {
-    const { resolveSend } = show();
+  test("send in flight, then unmount (answer being written): the sent text is never resurrected", async () => {
+    const ann = annId();
+    const { resolveSend } = show(ann);
     fireEvent.change(box(), { target: { value: "And why?" } });
     fireEvent.click(screen.getByRole("button", { name: "Reply" }));
     // #203: the card hides its reply box while the answer is written, so
     // the box unmounts before the send settles. The unmount flush must
     // not persist the consumed text — that would resurrect it as a
-    // draft on the server, and the remounted box would show it again.
+    // draft, and the remounted box would show it again.
     cleanup();
     await act(async () => {
       resolveSend({});
@@ -128,21 +163,31 @@ describe("ReplyBox draft race", () => {
     await act(async () => {
       vi.advanceTimersByTime(1000);
     });
-    expect(api.updateComment).not.toHaveBeenCalled();
-    // The remounted box (answer arrived, server draft cleared) is empty.
-    show({ serverReply: undefined });
+    expect(window.localStorage.getItem(key(ann))).toBeNull();
+    // The remounted box (answer arrived) is empty.
+    show(ann);
     expect(box().value).toBe("");
   });
 
-  test("unsent text flushes on unmount; server drafts flow back in", async () => {
-    const first = show();
-    void first;
+  test("unsent text flushes on unmount and restores on remount", async () => {
+    const ann = annId();
+    show(ann);
     fireEvent.change(box(), { target: { value: "half typed" } });
     cleanup();
-    expect(api.updateComment).toHaveBeenCalledWith(REVIEW_ID, ANN_ID, { reply: "half typed" });
+    expect(window.localStorage.getItem(key(ann))).toBe("half typed");
 
-    const second = show({ serverReply: "half typed" });
-    void second;
+    show(ann);
     expect(box().value).toBe("half typed");
+  });
+
+  test("the reply and followup boxes keep separate drafts", async () => {
+    const ann = annId();
+    show(ann, { slot: "followup" });
+    fireEvent.change(box(), { target: { value: "followup text" } });
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(window.localStorage.getItem(key(ann, "followup"))).toBe("followup text");
+    expect(window.localStorage.getItem(key(ann, "reply"))).toBeNull();
   });
 });

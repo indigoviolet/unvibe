@@ -389,7 +389,8 @@ export function createThreadInDraft(
     open,
     pinned: false,
     post: true,
-    ...(replies.length === 0 ? { reply: "" } : {}),
+    // Issue #444: no `reply: ""` seed — Reply-box drafts live in the
+    // browser's localStorage, never in the snapshot.
   };
   draft.annotations.push(thread as Thread);
   return thread;
@@ -443,7 +444,8 @@ export function replyInDraft(
   if (!text || text.trim() === "") throw new Error("reply text is required");
   const thread = findThread(draft, commentId);
   pushReplySeq(thread.replies, commentReply(text));
-  thread.reply = "";
+  // Issue #444: the Reply-box draft lives in the browser's
+  // localStorage now; nothing server-side to clear here.
   thread.open = true;
 }
 
@@ -481,33 +483,8 @@ export function setDraftInDraft(
   }
 }
 
-/** Draft helper: unsent Ask follow-up draft (null clears it, #271). */
-export function setFollowupDraftInDraft(
-  draft: WritableDraft<ReviewSnapshot>,
-  commentId: string,
-  text: string | null | undefined,
-): void {
-  const thread = findThread(draft, commentId);
-  if (text === null || text === undefined) {
-    delete thread.followupDraft;
-  } else {
-    thread.followupDraft = text;
-  }
-}
-
-/** Draft helper: unsent reply-box content (null clears it). */
-export function setReplyBoxInDraft(
-  draft: WritableDraft<ReviewSnapshot>,
-  commentId: string,
-  text: string | null | undefined,
-): void {
-  const thread = findThread(draft, commentId);
-  if (text === null || text === undefined) {
-    delete thread.reply;
-  } else {
-    thread.reply = text;
-  }
-}
+// Issue #444: no setFollowupDraftInDraft / setReplyBoxInDraft —
+// Reply-box drafts live in the browser's localStorage, never here.
 
 /** Draft helper: delete a thread. */
 export function deleteInDraft(draft: WritableDraft<ReviewSnapshot>, commentId: string): void {
@@ -731,30 +708,6 @@ export async function updateThreadDraft(
 ): Promise<ReviewSnapshot> {
   return mutateThread(store, reviewId, (draft) => {
     setDraftInDraft(draft, commentId, text);
-  });
-}
-
-/** Set the unsent Ask follow-up draft (null clears it). */
-export async function updateFollowupDraft(
-  store: ReviewStore,
-  reviewId: string,
-  commentId: string,
-  text: string | null | undefined,
-): Promise<ReviewSnapshot> {
-  return mutateThread(store, reviewId, (draft) => {
-    setFollowupDraftInDraft(draft, commentId, text);
-  });
-}
-
-/** Set the unsent reply-box content (null clears it). */
-export async function updateReplyBox(
-  store: ReviewStore,
-  reviewId: string,
-  commentId: string,
-  text: string | null | undefined,
-): Promise<ReviewSnapshot> {
-  return mutateThread(store, reviewId, (draft) => {
-    setReplyBoxInDraft(draft, commentId, text);
   });
 }
 
