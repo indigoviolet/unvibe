@@ -1567,8 +1567,21 @@ export interface Settings {
   defaultGuidePersonaId: string;
   /** Max concurrent sessions per provider (default 16, PRD §12). */
   sessionsPerProvider: number;
-  /** Inline size budget in tokens (L1 budget guess ~40k, PRD §9.1). */
+  /**
+   * Inline size budget in tokens (PRD §9.1): diffs up to this go in
+   * whole; above it the agent fetches code with its tools. Default
+   * 200,000 (DEFAULT_INLINE_BUDGET_TOKENS). Must not exceed
+   * `promptSizeLimitTokens`.
+   */
   inlineBudgetTokens: number;
+  /**
+   * Issue #446: hard cap for one prompt text in tokens. Default
+   * 400,000 (BASE_PROMPT_CAP_TOKENS): sized for the 1M-window models
+   * Unvibe targets, leaving ~600k for the system prompt, tools, fetched
+   * results and long Ask conversations. Lower it for 272K-window
+   * models such as GPT. There are no per-model caps.
+   */
+  promptSizeLimitTokens: number;
   /** Base-rebuild thresholds (PRD §9.4). */
   rebuildSupersededRatio: number;
   rebuildAppendedTokens: number;

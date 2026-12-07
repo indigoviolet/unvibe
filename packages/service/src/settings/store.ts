@@ -5,7 +5,7 @@
  * so parallel review-state work in `store/migrate.ts` never conflicts.
  * Every field has a default; `get()` always returns a complete `Settings`.
  */
-import { defaultPersonas, isUiThemeId, GUIDE_PERSONA_ID, UI_THEME_IDS, validatePersona } from "@unvibe/shared";
+import { BASE_PROMPT_CAP_TOKENS, defaultPersonas, isUiThemeId, GUIDE_PERSONA_ID, UI_THEME_IDS, validatePersona } from "@unvibe/shared";
 import type { ModelPick, Settings } from "@unvibe/shared";
 import type { DatabaseSync } from "../store/db.js";
 
@@ -29,7 +29,10 @@ export const DEFAULT_SETTINGS: Settings = {
   /** Issue #401: which guide-capable persona writes new reviews. */
   defaultGuidePersonaId: "guide",
   sessionsPerProvider: 16,
-  inlineBudgetTokens: 40_000,
+  /** Issue #446: raised from 40k alongside the 400k prompt cap. */
+  inlineBudgetTokens: 200_000,
+  /** Issue #446: hard cap for one prompt text; no per-model caps. */
+  promptSizeLimitTokens: BASE_PROMPT_CAP_TOKENS,
   rebuildSupersededRatio: 0.2,
   rebuildAppendedTokens: 10_000,
   logBatchTokens: 2_000,
@@ -72,8 +75,15 @@ function isModelPick(v: unknown): v is ModelPick {
   );
 }
 
-/** Validate a partial update; returns error messages (empty = valid). */
-export function validateSettings(patch: Record<string, unknown>): string[] {
+/**
+ * Validate a partial update; returns error messages (empty = valid).
+ *
+ * Issue #446: the diff/prompt budget cross-check validates the merged
+ * result (current settings plus patch), so lowering only the prompt
+ * limit below the stored diff limit is rejected too. Callers pass the
+ * current settings; absent, the defaults stand in.
+ */
+export function validateSettings(patch: Record<string, unknown>, current?: Partial<Settings>): string[] {
   const errors: string[] = [];
   const extIds = patch["extensionActiveRepoIds"];
   if (extIds !== undefined && extIds !== null && (!Array.isArray(extIds) || extIds.some((x) => typeof x !== "string"))) {
@@ -142,6 +152,13 @@ export function validateSettings(patch: Record<string, unknown>): string[] {
   };
   int("sessionsPerProvider", 1, 32);
   int("inlineBudgetTokens", 1, 10_000_000);
+  int("promptSizeLimitTokens", 1, 10_000_000);
+  // Issue #446: the whole diff must fit inside the prompt cap.
+  const mergedPrompt = patch["promptSizeLimitTokens"] ?? current?.promptSizeLimitTokens ?? DEFAULT_SETTINGS.promptSizeLimitTokens;
+  const mergedInline = patch["inlineBudgetTokens"] ?? current?.inlineBudgetTokens ?? DEFAULT_SETTINGS.inlineBudgetTokens;
+  if (Number.isInteger(mergedPrompt) && Number.isInteger(mergedInline) && (mergedInline as number) > (mergedPrompt as number)) {
+    errors.push("inlineBudgetTokens must not exceed promptSizeLimitTokens");
+  }
   int("rebuildAppendedTokens", 1, 10_000_000);
   int("logBatchTokens", 1, 10_000_000);
   int("cacheLifetimeMs", 1000, 24 * 60 * 60 * 1000);
@@ -245,7 +262,7 @@ export class SettingsStore {
 
   /** Merge a partial update over current settings and persist it. */
   update(patch: Partial<Settings>): { settings?: Settings; errors?: string[] } {
-    const errors = validateSettings(patch as Record<string, unknown>);
+    const errors = validateSettings(patch as Record<string, unknown>, this.get());
     if (errors.length > 0) return { errors };
     const stmt = this.db.prepare(
       "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
