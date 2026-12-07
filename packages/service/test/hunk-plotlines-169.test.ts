@@ -502,6 +502,10 @@ async function driveBigWith(
     { match: "# Plotline assign", events: textEvents(`Only assignments below.\n\n\`\`\`json\n{"assignments": ${JSON.stringify(assignEntries)}}\n\`\`\`\n`) },
   ]);
   const { app, ctx } = await createApp("tok", { agents: agents as unknown as never, autoPipeline: false });
+  // Issue #446: this fixture's rung targeting was tuned for the old
+  // budgets (bodies overflow a 40k inline limit, summaries an 80k cap).
+  // Pin those budgets so the reader still lands where the test needs it.
+  ctx.settings.update({ inlineBudgetTokens: 40_000, promptSizeLimitTokens: 80_000 });
   seedDb(ctx, id);
   ctx.reviews.putSnapshot(id, snap);
   // Two phases like driveSmall: reader (+ the plotline assign step) first,
