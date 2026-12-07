@@ -140,6 +140,8 @@ export interface PromptReviewSnapshot {
   existingComments: ExistingCommentInput[];
   /** Issue #252: the review's glossary (empty/absent = none named yet). */
   glossary?: import("@unvibe/shared").GlossaryEntry[];
+  /** Issue #443: the review's related PRs (absent = none fetched/found). */
+  relatedPrs?: import("@unvibe/shared").RelatedPr[];
   /** Append-only log, ascending seq (PRD §9.3). */
   log: LogEntry[];
   /**

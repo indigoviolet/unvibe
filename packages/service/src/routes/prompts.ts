@@ -71,7 +71,7 @@ import {
 } from "../prompts/index.js";
 import { renderSystemPrompt } from "../prompts/access.js";
 import { DEFAULT_CARD_INSTRUCTION } from "../prompts/personas.js";
-import { accessModeOf, type AccessMode } from "@unvibe/shared";
+import { accessModeOf, formatRelatedPrsSection, type AccessMode } from "@unvibe/shared";
 import { formatContributionLines } from "../sharedctx/contributions.js";
 import { currentDescriptionHtml, parseDescriptionParagraphs } from "../ingest/description.js";
 
@@ -326,6 +326,9 @@ export function toPromptSnapshot(
     // Issue #252: the reader's glossary rides the snapshot so later turns
     // receive it in their context. Absent = none named yet.
     ...((snap.glossary ?? []).length > 0 ? { glossary: (snap.glossary ?? []).map((g) => ({ ...g })) } : {}),
+    // Issue #443: the review's related PRs ride the snapshot so the
+    // reader prompt renders them. Absent = none fetched/found.
+    ...((snap.relatedPrs ?? []).length > 0 ? { relatedPrs: (snap.relatedPrs ?? []).map((r) => ({ ...r })) } : {}),
     // Issue #168: absent until first fetched (menu or refresh); the agents
     // see every fetched comment whether or not the diff shows them.
     existingComments: (snap.existingComments ?? []).map((c) => ({
@@ -502,6 +505,7 @@ export function expandAll(lib: TemplateLibrary, snapshot: PromptReviewSnapshot, 
         diff_inline: diff.text,
         repo_path: "(worktree path)",
         reviewed_context: "(No prior-review baseline: explain the whole change; write no Since-B section.)",
+        related_prs: formatRelatedPrsSection(snapshot.relatedPrs),
       }),
       cached: false,
     },

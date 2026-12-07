@@ -16,7 +16,8 @@ export {
   refreshRepoReviewStatuses,
   type ReviewStatusesDeps,
 } from "./review-statuses.js";
-export { fetchRepoStacks, parseStacksPage } from "./stacks.js";
+export { fetchOpenPrs, fetchRepoStacks, parseStacksPage, resolveStacksForRepo } from "./stacks.js";
+export { fetchRelatedPrs, filesDiffText } from "./related.js";
 export { listWorktrees, resolveContextRepo } from "./worktrees.js";
 export { pickFolder, type PickFolderOptions } from "./pick-folder.js";
 export {
