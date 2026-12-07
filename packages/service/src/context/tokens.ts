@@ -72,6 +72,17 @@ export const DEFAULT_BASE_PROMPT_CAP_TOKENS = BASE_PROMPT_CAP_TOKENS;
  */
 export const DEFAULT_LEFTOVER_FLOOR_TOKENS = 500;
 
+/**
+ * Minimum room left for L1 after L1b + L2 are measured (issue #445).
+ *
+ * L1 steps down to its cheapest tier (counts source + counts-only diff +
+ * hidden counts + notices) when the remainder is small; that tier runs
+ * ~1k tokens on very large reviews, so 2k reserves it plus margin. When
+ * even this plus the trimmed L1b/L2 minima cannot fit, the review is
+ * genuinely too large and the base pack throws instead of overflowing.
+ */
+export const DEFAULT_MIN_L1_TOKENS = 2_000;
+
 /** Base-growth batch threshold: ~2k tokens per appended batch (PRD §9.3). */
 export const DEFAULT_LOG_BATCH_TOKENS = 2_000;
 
