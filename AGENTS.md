@@ -30,6 +30,7 @@ docs/              design notes and decisions (spikes live on spike/* branches)
 
 ## Rules
 
+- Every view renders its last kept data on first paint and refreshes in the background; nothing previously loaded may render blank while a request is in flight.
 - Defects with an obvious fix that needs no new spend and doesn't change the design or cost: fix them and carry on, then report what you fixed. Don't stop to ask. Stop only for real decisions: spend beyond an approved cap, design or behaviour choices the owner hasn't made, or a quality judgement the owner reserved (e.g. "only if as good as X").
 - Ask the owner before adding anything the issue doesn't ask for: extra agent calls or jobs, duplicate or speculative work, background passes, new mechanisms or settings. When a design choice changes cost, latency or behaviour the owner will see, put it to the owner first (comment on the issue and label it `waiting-for-user-response`) instead of choosing.
 - Nothing outside `packages/service/src/agent/acp/` may import ACP. Everything else uses the `AgentRunner` interface (PRD §6).

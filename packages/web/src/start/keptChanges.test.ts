@@ -1,24 +1,33 @@
 /**
- * Kept PR/branch lists storage (issue #90): versioned key, validation,
- * 10-repo cap, and graceful degradation when storage is unavailable.
+ * Kept start-page storage (issues #90, #383, #447): versioned key, the
+ * single v2 doc holding every section, 10-repo cap, and graceful
+ * degradation when storage is unavailable.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   __resetKeptForTests,
   KEPT_CHANGES_KEY,
-  KEPT_REVIEWS_KEY,
   MAX_KEPT_REPOS,
+  appendChanges,
+  appendKeptPage,
   clearAllKeptLists,
   clearKeptLists,
-  clearKeptReviews,
+  getKeptDemo,
   getKeptLists,
+  getKeptReadiness,
+  getKeptRepos,
   getKeptReviews,
+  getKeptStacks,
   getKeptViewer,
   initialKept,
   keptStatusText,
   pruneKeptLists,
+  setKeptDemo,
   setKeptLists,
+  setKeptReadiness,
+  setKeptRepos,
   setKeptReviews,
+  setKeptStacks,
   setKeptViewer,
 } from "./keptChanges.js";
 
@@ -28,6 +37,52 @@ const ENTRY = {
   branches: [{ kind: "branch" as const, title: "kept-branch", branch: "kept-branch" }],
   fetchNote: null as string | null,
 };
+
+const STACKS = {
+  11: {
+    position: 1,
+    size: 2,
+    rootNumber: 11,
+    colorIndex: 3,
+    source: "inferred" as const,
+    members: [
+      { number: 11, title: "Base", headRefName: "f1", baseRefName: "main" },
+      { number: 12, title: "Top", headRefName: "f2", baseRefName: "f1" },
+    ],
+    baseRefName: "main",
+  },
+};
+
+const REPO = {
+  id: "r1",
+  owner: "acme",
+  name: "app",
+  localPath: "/tmp/app",
+  lastOpened: 7,
+};
+
+const REVIEW = {
+  id: "r1",
+  repoId: "repo-1",
+  repoOwner: "acme",
+  repoName: "app",
+  title: "Fix it",
+  branch: "fix-it",
+  createdAt: 1,
+  lastOpened: 2,
+  versionCount: 1,
+  currentVersion: 1,
+  stale: false,
+  totalHunks: 4,
+  reviewedHunks: 0,
+  pendingComments: 0,
+  guideStatus: "idle" as const,
+  ingestStatus: "ready" as const,
+};
+
+const CHECKS = [
+  { id: "git", label: "Git", status: "ok" as const, summary: "found", fix: "none" },
+];
 
 afterEach(() => {
   localStorage.clear();
@@ -52,7 +107,41 @@ describe("keptChanges storage", () => {
 
     localStorage.setItem(
       KEPT_CHANGES_KEY,
-      JSON.stringify({ version: 1, viewer: null, repos: { r1: { authoring: "oops" } } }),
+      JSON.stringify({ version: 2, viewer: null, perRepo: { r1: { lists: { authoring: "oops" } } } }),
+    );
+    __resetKeptForTests();
+    expect(getKeptLists("r1")).toBeNull();
+  });
+
+  it("never reads the old v1 shape (no backward compatibility)", () => {
+    localStorage.setItem(
+      KEPT_CHANGES_KEY,
+      JSON.stringify({
+        version: 1,
+        viewer: null,
+        repos: { r1: { ...ENTRY, fetchedAt: Date.now() } },
+      }),
+    );
+    __resetKeptForTests();
+    expect(getKeptLists("r1")).toBeNull();
+    expect(getKeptViewer()).toBeNull();
+  });
+
+  it("drops an old-shape (unversioned) entry", () => {
+    localStorage.setItem(
+      KEPT_CHANGES_KEY,
+      JSON.stringify({ version: 0, viewer: null, perRepo: { r1: { lists: { ...ENTRY, fetchedAt: Date.now() } } } }),
+    );
+    __resetKeptForTests();
+    expect(getKeptLists("r1")).toBeNull();
+  });
+
+  it("drops a v1-shaped entry stored under the v2 key", () => {
+    // A v1 doc (repos keyed by repo id) under the v2 key reads as empty:
+    // `perRepo` is absent, so nothing is kept.
+    localStorage.setItem(
+      KEPT_CHANGES_KEY,
+      JSON.stringify({ version: 2, viewer: null, repos: { r1: { ...ENTRY, fetchedAt: Date.now() } } }),
     );
     __resetKeptForTests();
     expect(getKeptLists("r1")).toBeNull();
@@ -90,53 +179,22 @@ describe("keptChanges storage", () => {
     expect(back?.requested[0].reviewScope).toBe("team");
   });
 
-  it("upgrades a stored entry from before the new row fields (never throws)", () => {
-    localStorage.setItem(
-      KEPT_CHANGES_KEY,
-      JSON.stringify({
-        version: 1,
-        viewer: null,
-        repos: {
-          r1: {
-            authoring: [{ kind: "pr", title: "Old PR", prNumber: 99, branch: "kept-branch" }],
-            requested: [{ kind: "pr", title: "Old ask", prNumber: 98 }],
-            branches: [],
-            fetchNote: null,
-            fetchedAt: Date.now(),
-          },
-        },
-      }),
-    );
-    __resetKeptForTests();
-    const back = getKeptLists("r1");
-    expect(back?.authoring[0].prNumber).toBe(99);
-    expect(back?.authoring[0].url).toBeUndefined();
-    expect(back?.requested[0].reviewScope).toBeUndefined();
-  });
-
   it("drops a row with a mistyped new field instead of throwing", () => {
     localStorage.setItem(
       KEPT_CHANGES_KEY,
       JSON.stringify({
-        version: 1,
+        version: 2,
         viewer: null,
-        repos: {
+        perRepo: {
           r1: {
-            ...ENTRY,
-            authoring: [{ kind: "pr", title: "Bad", prNumber: 1, additions: "many" }],
-            fetchedAt: Date.now(),
+            lists: {
+              ...ENTRY,
+              authoring: [{ kind: "pr", title: "Bad", prNumber: 1, additions: "many" }],
+              fetchedAt: Date.now(),
+            },
           },
         },
       }),
-    );
-    __resetKeptForTests();
-    expect(getKeptLists("r1")).toBeNull();
-  });
-
-  it("drops an old-shape (unversioned) entry", () => {
-    localStorage.setItem(
-      KEPT_CHANGES_KEY,
-      JSON.stringify({ version: 0, viewer: null, repos: { r1: { ...ENTRY, fetchedAt: Date.now() } } }),
     );
     __resetKeptForTests();
     expect(getKeptLists("r1")).toBeNull();
@@ -165,7 +223,18 @@ describe("keptChanges storage", () => {
     __resetKeptForTests();
     // Reads degrade to null, writes degrade to a no-op: never throws.
     expect(getKeptLists("r1")).toBeNull();
+    expect(getKeptStacks("r1")).toBeNull();
+    expect(getKeptRepos()).toBeNull();
+    expect(getKeptReviews()).toBeNull();
+    expect(getKeptReadiness()).toBeNull();
+    expect(getKeptDemo()).toBeNull();
     expect(() => setKeptLists("r1", ENTRY)).not.toThrow();
+    expect(() => appendKeptPage("r1", [], [])).not.toThrow();
+    expect(() => setKeptStacks("r1", STACKS)).not.toThrow();
+    expect(() => setKeptRepos([REPO])).not.toThrow();
+    expect(() => setKeptReviews([REVIEW])).not.toThrow();
+    expect(() => setKeptReadiness(CHECKS)).not.toThrow();
+    expect(() => setKeptDemo([])).not.toThrow();
     expect(() => pruneKeptLists(["r1"])).not.toThrow();
     expect(() => clearKeptLists("r1")).not.toThrow();
     expect(() => clearAllKeptLists()).not.toThrow();
@@ -174,9 +243,11 @@ describe("keptChanges storage", () => {
   it("prunes repos no longer in the list and clears a removed repo", () => {
     setKeptLists("keep", ENTRY);
     setKeptLists("gone", ENTRY);
+    setKeptStacks("gone", STACKS);
     pruneKeptLists(["keep"]);
     expect(getKeptLists("keep")).not.toBeNull();
     expect(getKeptLists("gone")).toBeNull();
+    expect(getKeptStacks("gone")).toBeNull();
     clearKeptLists("keep");
     expect(getKeptLists("keep")).toBeNull();
   });
@@ -210,25 +281,88 @@ describe("keptChanges storage", () => {
   });
 });
 
-describe("kept Reviews list (#383)", () => {
-  const REVIEW = {
-    id: "r1",
-    repoId: "repo-1",
-    repoOwner: "acme",
-    repoName: "app",
-    title: "Fix it",
-    branch: "fix-it",
-    createdAt: 1,
-    lastOpened: 2,
-    versionCount: 1,
-    currentVersion: 1,
-    stale: false,
-    totalHunks: 4,
-    reviewedHunks: 0,
-    pendingComments: 0,
-    guideStatus: "idle" as const,
-    ingestStatus: "ready" as const,
-  };
+describe("kept stacks (#447)", () => {
+  it("round-trips stacks per repo with a client fetch time", () => {
+    const before = Date.now();
+    const saved = setKeptStacks("r1", STACKS);
+    expect(saved.fetchedAt).toBeGreaterThanOrEqual(before);
+    expect(getKeptStacks("r1")).toEqual(saved);
+    expect(getKeptStacks("r2")).toBeNull();
+  });
+
+  it("preserves stacks across lists writes and lists across stacks writes", () => {
+    setKeptLists("r1", ENTRY);
+    setKeptStacks("r1", STACKS);
+    expect(getKeptLists("r1")?.authoring[0].prNumber).toBe(99);
+    setKeptLists("r1", { ...ENTRY, fetchNote: "stale clone" });
+    expect(getKeptStacks("r1")?.stacks[11].size).toBe(2);
+    expect(getKeptLists("r1")?.fetchNote).toBe("stale clone");
+  });
+
+  it("drops a mistyped stacks entry instead of throwing", () => {
+    localStorage.setItem(
+      KEPT_CHANGES_KEY,
+      JSON.stringify({
+        version: 2,
+        viewer: null,
+        perRepo: { r1: { stacks: { stacks: { 11: { position: "first" } }, fetchedAt: Date.now() } } },
+      }),
+    );
+    __resetKeptForTests();
+    expect(getKeptStacks("r1")).toBeNull();
+  });
+
+  it("ignores the demo pseudo-repo", () => {
+    setKeptStacks("demo", STACKS);
+    expect(getKeptStacks("demo")).toBeNull();
+  });
+});
+
+describe("appendKeptPage (#447)", () => {
+  it("appends Load-more rows without moving the fetch time", () => {
+    const saved = setKeptLists("r1", ENTRY);
+    const extra = [{ kind: "pr" as const, title: "Late PR", prNumber: 100, branch: "late" }];
+    appendKeptPage("r1", extra, []);
+    const back = getKeptLists("r1");
+    expect(back?.fetchedAt).toBe(saved.fetchedAt);
+    expect(back?.authoring.map((c) => c.prNumber)).toEqual([99, 100]);
+  });
+
+  it("dedupes repeated rows and is a no-op without a kept entry", () => {
+    appendKeptPage("missing", [{ kind: "pr" as const, title: "Late", prNumber: 1 }], []);
+    expect(getKeptLists("missing")).toBeNull();
+    setKeptLists("r1", ENTRY);
+    appendKeptPage("r1", [{ kind: "pr" as const, title: "Kept PR", prNumber: 99, branch: "kept-branch" }], []);
+    expect(getKeptLists("r1")?.authoring).toHaveLength(1);
+  });
+
+  it("appendChanges keys PRs, branches, reviews and demo rows", () => {
+    expect(appendChanges([], [])).toEqual([]);
+    expect(
+      appendChanges(
+        [{ kind: "branch" as const, title: "b", branch: "b" }],
+        [{ kind: "branch" as const, title: "b", branch: "b" }],
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+describe("kept repos, reviews, readiness and demo (#447)", () => {
+  it("round-trips the kept repos list", () => {
+    const before = Date.now();
+    const saved = setKeptRepos([REPO]);
+    expect(saved.fetchedAt).toBeGreaterThanOrEqual(before);
+    expect(getKeptRepos()).toEqual(saved);
+  });
+
+  it("drops a mistyped repos entry instead of throwing", () => {
+    localStorage.setItem(
+      KEPT_CHANGES_KEY,
+      JSON.stringify({ version: 2, viewer: null, repos: { repos: [{ id: 42 }], fetchedAt: Date.now() } }),
+    );
+    __resetKeptForTests();
+    expect(getKeptRepos()).toBeNull();
+  });
 
   it("round-trips the kept reviews with a client fetch time", () => {
     const before = Date.now();
@@ -237,27 +371,20 @@ describe("kept Reviews list (#383)", () => {
     expect(getKeptReviews()).toEqual(saved);
   });
 
-  it("drops malformed or version-mismatched entries instead of throwing", () => {
-    localStorage.setItem(KEPT_REVIEWS_KEY, "not json{{{");
+  it("drops malformed or version-mismatched reviews instead of throwing", () => {
+    localStorage.setItem(KEPT_CHANGES_KEY, "not json{{{");
     __resetKeptForTests();
     expect(getKeptReviews()).toBeNull();
 
     localStorage.setItem(
-      KEPT_REVIEWS_KEY,
-      JSON.stringify({ version: 1, viewer: null, reviews: [{ id: 42 }], fetchedAt: Date.now() }),
-    );
-    __resetKeptForTests();
-    expect(getKeptReviews()).toBeNull();
-
-    localStorage.setItem(
-      KEPT_REVIEWS_KEY,
-      JSON.stringify({ version: 2, viewer: null, reviews: [REVIEW], fetchedAt: Date.now() }),
+      KEPT_CHANGES_KEY,
+      JSON.stringify({ version: 2, viewer: null, reviews: { reviews: [{ id: 42 }], fetchedAt: Date.now() } }),
     );
     __resetKeptForTests();
     expect(getKeptReviews()).toBeNull();
   });
 
-  it("only serves the entry to the viewer stored alongside it", () => {
+  it("only serves the reviews to the viewer stored alongside them", () => {
     setKeptViewer("you");
     setKeptReviews([REVIEW]);
     expect(getKeptReviews()?.reviews).toHaveLength(1);
@@ -268,14 +395,43 @@ describe("kept Reviews list (#383)", () => {
     expect(getKeptReviews()).toBeNull();
   });
 
-  it("clearing everything covers the kept reviews too", () => {
+  it("round-trips the kept readiness checks", () => {
+    const saved = setKeptReadiness(CHECKS);
+    expect(getKeptReadiness()).toEqual(saved);
+  });
+
+  it("drops a mistyped readiness entry instead of throwing", () => {
+    localStorage.setItem(
+      KEPT_CHANGES_KEY,
+      JSON.stringify({
+        version: 2,
+        viewer: null,
+        readiness: { checks: [{ id: "git", status: "fine" }], fetchedAt: Date.now() },
+      }),
+    );
+    __resetKeptForTests();
+    expect(getKeptReadiness()).toBeNull();
+  });
+
+  it("round-trips the kept demo entry", () => {
+    const saved = setKeptDemo([{ kind: "demo" as const, title: "Demo", demo: "urllib3-5020" }]);
+    expect(getKeptDemo()).toEqual(saved);
+  });
+
+  it("clearing everything covers every section too", () => {
+    setKeptLists("r1", ENTRY);
+    setKeptStacks("r1", STACKS);
+    setKeptRepos([REPO]);
     setKeptReviews([REVIEW]);
-    expect(getKeptReviews()).not.toBeNull();
-    clearKeptReviews();
-    expect(getKeptReviews()).toBeNull();
-    setKeptReviews([REVIEW]);
+    setKeptReadiness(CHECKS);
+    setKeptDemo([]);
     clearAllKeptLists();
     __resetKeptForTests();
+    expect(getKeptLists("r1")).toBeNull();
+    expect(getKeptStacks("r1")).toBeNull();
+    expect(getKeptRepos()).toBeNull();
     expect(getKeptReviews()).toBeNull();
+    expect(getKeptReadiness()).toBeNull();
+    expect(getKeptDemo()).toBeNull();
   });
 });

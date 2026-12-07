@@ -1,23 +1,26 @@
 /**
- * Kept PR/branch lists for the start page (issue #90).
+ * Kept start-page data (issues #90, #383, #447).
  *
- * Web-only cache: the last successful `GET /api/repos/:id/changes` payloads
- * per repo live in `localStorage` (so a reload and a return to the start
- * page both show them) with an in-memory copy in front. The service is
- * untouched; the client stamps the fetch time itself.
+ * Web-only cache: the last successful start-page payloads live in
+ * `localStorage` (so a reload and a return to the start page both show
+ * them) with an in-memory copy in front. The service is untouched; the
+ * client stamps the fetch time itself.
  *
  * Storage key, shape and limits:
- * - key `unvibe.start.keptChanges.v1` (versioned; a version mismatch or a
- *   malformed entry is dropped, never thrown on);
- * - shape `{ version: 1, viewer: string | null, repos: Record<repoId,
- *   { authoring, requested, branches, fetchNote, fetchedAt }> }`;
- * - at most the last 10 repos (oldest `fetchedAt` evicted first);
+ * - key `unvibe.start.keptChanges.v2` (versioned; a version mismatch or a
+ *   malformed entry is dropped, never thrown on). v1 (and the old
+ *   `unvibe.start.keptReviews.v1` key) is never read: there is no
+ *   backward compatibility in this repo.
+ * - shape `{ version: 2, viewer, repos, reviews, readiness, demo,
+ *   perRepo }` (see `StoredDoc` below);
+ * - at most the last 10 repos' per-repo entries (oldest `fetchedAt`
+ *   evicted first);
  * - `localStorage` unavailable or full: carry on with the in-memory copy.
  */
-import type { RepoChange, ReviewSummary } from "@unvibe/shared";
+import type { PrStackInfo, ReadinessCheck, Repo, RepoChange, ReviewSummary } from "@unvibe/shared";
 
 /** Versioned key: bump to drop every kept entry at once. */
-export const KEPT_CHANGES_KEY = "unvibe.start.keptChanges.v1";
+export const KEPT_CHANGES_KEY = "unvibe.start.keptChanges.v2";
 
 /** How many repos are kept at most (oldest `fetchedAt` evicted first). */
 export const MAX_KEPT_REPOS = 10;
@@ -30,9 +33,34 @@ export interface KeptLists {
   fetchedAt: number;
 }
 
-type KeptInput = Omit<KeptLists, "fetchedAt">;
+export interface KeptStacks {
+  stacks: Record<number, PrStackInfo>;
+  fetchedAt: number;
+}
 
-interface StoredEntry {
+export interface KeptRepos {
+  repos: Repo[];
+  fetchedAt: number;
+}
+
+export interface KeptReviews {
+  reviews: ReviewSummary[];
+  fetchedAt: number;
+}
+
+export interface KeptReadiness {
+  checks: ReadinessCheck[];
+  fetchedAt: number;
+}
+
+export interface KeptDemo {
+  changes: RepoChange[];
+  fetchedAt: number;
+}
+
+type KeptListsInput = Omit<KeptLists, "fetchedAt">;
+
+interface StoredLists {
   authoring: unknown;
   requested: unknown;
   branches: unknown;
@@ -40,10 +68,44 @@ interface StoredEntry {
   fetchedAt: unknown;
 }
 
+interface StoredStacks {
+  stacks: unknown;
+  fetchedAt: unknown;
+}
+
+interface StoredRepoEntry {
+  lists: unknown;
+  stacks: unknown;
+}
+
+interface StoredRepos {
+  repos: unknown;
+  fetchedAt: unknown;
+}
+
+interface StoredReviews {
+  reviews: unknown;
+  fetchedAt: unknown;
+}
+
+interface StoredReadiness {
+  checks: unknown;
+  fetchedAt: unknown;
+}
+
+interface StoredDemo {
+  changes: unknown;
+  fetchedAt: unknown;
+}
+
 interface StoredDoc {
   version: unknown;
   viewer: unknown;
   repos: unknown;
+  reviews: unknown;
+  readiness: unknown;
+  demo: unknown;
+  perRepo: unknown;
 }
 
 const KINDS = new Set(["pr", "branch", "review", "demo"]);
@@ -81,12 +143,16 @@ function isChangeList(v: unknown): v is RepoChange[] {
   return Array.isArray(v) && v.every(isRepoChange);
 }
 
-function toKeptLists(e: StoredEntry): KeptLists | null {
+function isFetchedAt(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v > 0;
+}
+
+function toKeptLists(e: StoredLists): KeptLists | null {
   if (!isChangeList(e.authoring)) return null;
   if (!isChangeList(e.requested)) return null;
   if (!isChangeList(e.branches)) return null;
   if (e.fetchNote !== null && e.fetchNote !== undefined && typeof e.fetchNote !== "string") return null;
-  if (typeof e.fetchedAt !== "number" || !Number.isFinite(e.fetchedAt) || e.fetchedAt <= 0) return null;
+  if (!isFetchedAt(e.fetchedAt)) return null;
   return {
     authoring: e.authoring,
     requested: e.requested,
@@ -96,72 +162,314 @@ function toKeptLists(e: StoredEntry): KeptLists | null {
   };
 }
 
-function readStorage(): { viewer: string | null; repos: Map<string, KeptLists> } {
-  const empty = { viewer: null as string | null, repos: new Map<string, KeptLists>() };
+function isStackMember(v: unknown): boolean {
+  if (typeof v !== "object" || v === null) return false;
+  const m = v as Record<string, unknown>;
+  return (
+    typeof m.number === "number" &&
+    typeof m.title === "string" &&
+    typeof m.headRefName === "string" &&
+    typeof m.baseRefName === "string"
+  );
+}
+
+function isPrStackInfo(v: unknown): v is PrStackInfo {
+  if (typeof v !== "object" || v === null) return false;
+  const s = v as Record<string, unknown>;
+  if (typeof s.position !== "number" || typeof s.size !== "number") return false;
+  if (typeof s.rootNumber !== "number" || typeof s.colorIndex !== "number") return false;
+  if (s.source !== "native" && s.source !== "inferred") return false;
+  if (!Array.isArray(s.members) || !s.members.every(isStackMember)) return false;
+  if (s.siblings !== undefined && (!Array.isArray(s.siblings) || !s.siblings.every((n) => typeof n === "number")))
+    return false;
+  if (typeof s.baseRefName !== "string") return false;
+  return true;
+}
+
+function toKeptStacks(e: StoredStacks): KeptStacks | null {
+  if (typeof e !== "object" || e === null) return null;
+  const { stacks, fetchedAt } = e as { stacks: unknown; fetchedAt: unknown };
+  if (typeof stacks !== "object" || stacks === null || Array.isArray(stacks)) return null;
+  for (const [k, v] of Object.entries(stacks as Record<string, unknown>)) {
+    if (!/^\d+$/.test(k) || !isPrStackInfo(v)) return null;
+  }
+  if (!isFetchedAt(fetchedAt)) return null;
+  return { stacks: stacks as Record<number, PrStackInfo>, fetchedAt };
+}
+
+function isRepo(v: unknown): v is Repo {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    typeof r.id === "string" &&
+    typeof r.owner === "string" &&
+    typeof r.name === "string" &&
+    typeof r.localPath === "string" &&
+    typeof r.lastOpened === "number" &&
+    (r.detected === undefined || typeof r.detected === "boolean") &&
+    (r.managed === undefined || typeof r.managed === "boolean")
+  );
+}
+
+function toKeptRepos(e: StoredRepos): KeptRepos | null {
+  if (typeof e !== "object" || e === null) return null;
+  const { repos, fetchedAt } = e;
+  if (!Array.isArray(repos) || !repos.every(isRepo)) return null;
+  if (!isFetchedAt(fetchedAt)) return null;
+  return { repos, fetchedAt };
+}
+
+function isReviewSummary(v: unknown): v is ReviewSummary {
+  if (typeof v !== "object" || v === null) return false;
+  const s = v as Record<string, unknown>;
+  return typeof s.id === "string" && typeof s.repoId === "string" && typeof s.title === "string";
+}
+
+function toKeptReviews(e: StoredReviews): KeptReviews | null {
+  if (typeof e !== "object" || e === null) return null;
+  const { reviews, fetchedAt } = e;
+  if (!Array.isArray(reviews) || !reviews.every(isReviewSummary)) return null;
+  if (!isFetchedAt(fetchedAt)) return null;
+  return { reviews, fetchedAt };
+}
+
+function isReadinessCheck(v: unknown): v is ReadinessCheck {
+  if (typeof v !== "object" || v === null) return false;
+  const c = v as Record<string, unknown>;
+  return (
+    typeof c.id === "string" &&
+    typeof c.label === "string" &&
+    (c.status === "ok" || c.status === "warning" || c.status === "error") &&
+    typeof c.summary === "string" &&
+    typeof c.fix === "string" &&
+    (c.settingsAnchor === undefined || typeof c.settingsAnchor === "string")
+  );
+}
+
+function toKeptReadiness(e: StoredReadiness): KeptReadiness | null {
+  if (typeof e !== "object" || e === null) return null;
+  const { checks, fetchedAt } = e;
+  if (!Array.isArray(checks) || !checks.every(isReadinessCheck)) return null;
+  if (!isFetchedAt(fetchedAt)) return null;
+  return { checks, fetchedAt };
+}
+
+function toKeptDemo(e: StoredDemo): KeptDemo | null {
+  if (typeof e !== "object" || e === null) return null;
+  const { changes, fetchedAt } = e;
+  if (!isChangeList(changes)) return null;
+  if (!isFetchedAt(fetchedAt)) return null;
+  return { changes, fetchedAt };
+}
+
+interface KeptDoc {
+  viewer: string | null;
+  repos: KeptRepos | null;
+  reviews: KeptReviews | null;
+  /** Viewer login the kept reviews were stored for (never re-stamped by
+      a later viewer change: a changed login drops them). */
+  reviewsViewer: string | null;
+  readiness: KeptReadiness | null;
+  demo: KeptDemo | null;
+  perRepo: Map<string, { lists: KeptLists | null; stacks: KeptStacks | null }>;
+}
+
+function emptyDoc(): KeptDoc {
+  return { viewer: null, repos: null, reviews: null, reviewsViewer: null, readiness: null, demo: null, perRepo: new Map() };
+}
+
+function readStorage(): KeptDoc {
+  const doc = emptyDoc();
   let raw: string | null = null;
   try {
     raw = localStorage.getItem(KEPT_CHANGES_KEY);
   } catch {
-    return empty;
+    return doc;
   }
-  if (!raw) return empty;
-  let doc: unknown;
+  if (!raw) return doc;
+  let parsed: unknown;
   try {
-    doc = JSON.parse(raw);
+    parsed = JSON.parse(raw);
   } catch {
-    return empty;
+    return doc;
   }
-  const d = doc as StoredDoc;
-  if (typeof d !== "object" || d === null || d.version !== 1) return empty;
-  if (typeof d.repos !== "object" || d.repos === null) return empty;
-  const viewer = typeof d.viewer === "string" ? d.viewer : null;
-  const repos = new Map<string, KeptLists>();
-  for (const [id, entry] of Object.entries(d.repos as Record<string, unknown>)) {
-    if (typeof id !== "string" || id === "" || id === "demo") continue;
-    if (typeof entry !== "object" || entry === null) continue;
-    const kept = toKeptLists(entry as StoredEntry);
-    if (kept) repos.set(id, kept);
+  const d = parsed as StoredDoc;
+  if (typeof d !== "object" || d === null || d.version !== 2) return doc;
+  if (typeof d.viewer === "string") doc.viewer = d.viewer;
+  if (typeof d.repos === "object" && d.repos !== null) {
+    doc.repos = toKeptRepos(d.repos as StoredRepos);
   }
-  return { viewer, repos };
+  if (typeof d.reviews === "object" && d.reviews !== null) {
+    // A changed login must not keep showing the previous user's sessions:
+    // the entry is only valid for the viewer stored alongside it (stamped
+    // when the reviews were kept, never re-stamped by a later viewer change).
+    const stamp = typeof (d.reviews as { viewer?: unknown }).viewer === "string"
+      ? ((d.reviews as { viewer?: unknown }).viewer as string)
+      : null;
+    if (stamp === doc.viewer) {
+      doc.reviews = toKeptReviews(d.reviews as StoredReviews);
+      doc.reviewsViewer = stamp;
+    }
+  }
+  if (typeof d.readiness === "object" && d.readiness !== null) {
+    doc.readiness = toKeptReadiness(d.readiness as StoredReadiness);
+  }
+  if (typeof d.demo === "object" && d.demo !== null) {
+    doc.demo = toKeptDemo(d.demo as StoredDemo);
+  }
+  if (typeof d.perRepo === "object" && d.perRepo !== null) {
+    for (const [id, entry] of Object.entries(d.perRepo as Record<string, unknown>)) {
+      if (typeof id !== "string" || id === "" || id === "demo") continue;
+      if (typeof entry !== "object" || entry === null) continue;
+      const e = entry as StoredRepoEntry;
+      const lists = typeof e.lists === "object" && e.lists !== null ? toKeptLists(e.lists as StoredLists) : null;
+      const stacks = typeof e.stacks === "object" && e.stacks !== null ? toKeptStacks(e.stacks as StoredStacks) : null;
+      if (lists !== null || stacks !== null) doc.perRepo.set(id, { lists, stacks });
+    }
+  }
+  return doc;
 }
 
-function writeStorage(viewer: string | null, repos: Map<string, KeptLists>): void {
+function writeStorage(doc: KeptDoc): void {
   try {
-    const doc = {
-      version: 1,
-      viewer,
-      repos: Object.fromEntries(repos),
+    const stored = {
+      version: 2,
+      viewer: doc.viewer,
+      repos: doc.repos,
+      reviews: doc.reviews === null ? null : { ...doc.reviews, viewer: doc.reviewsViewer },
+      readiness: doc.readiness,
+      demo: doc.demo,
+      perRepo: Object.fromEntries(doc.perRepo),
     };
-    localStorage.setItem(KEPT_CHANGES_KEY, JSON.stringify(doc));
+    localStorage.setItem(KEPT_CHANGES_KEY, JSON.stringify(stored));
   } catch {
     // Unavailable or full (quota): the in-memory copy keeps serving this
-    // page load; the next load simply starts without kept lists.
+    // page load; the next load simply starts without kept data.
   }
 }
 
 // In-memory copy in front of localStorage. `null` = not loaded yet.
-let mem: Map<string, KeptLists> | null = null;
-let memViewer: string | null = null;
-let memLoaded = false;
+let mem: KeptDoc | null = null;
 
-function ensureLoaded(): void {
-  if (memLoaded) return;
-  memLoaded = true;
-  const stored = readStorage();
-  mem = stored.repos;
-  memViewer = stored.viewer;
+function memDoc(): KeptDoc {
+  if (mem === null) mem = readStorage();
+  return mem;
 }
 
-function memMap(): Map<string, KeptLists> {
-  ensureLoaded();
-  return mem ?? (mem = new Map());
+/**
+ * Which section a store call is writing. `saveExcept` refreshes every
+ * other section from storage before writing, so a store that lands after
+ * the storage was cleared (a slow response from the previous page load
+ * completing after a test or a login change wiped it) can never resurrect
+ * the stale in-memory sections alongside its own.
+ */
+type Section =
+  | { kind: "repoLists"; repoId: string }
+  | { kind: "repoStacks"; repoId: string }
+  | { kind: "repos" }
+  | { kind: "reviews" }
+  | { kind: "readiness" }
+  | { kind: "demo" }
+  | { kind: "viewer" };
+
+function sameSection(a: Section, b: Section): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "repoLists" && b.kind === "repoLists") return a.repoId === b.repoId;
+  if (a.kind === "repoStacks" && b.kind === "repoStacks") return a.repoId === b.repoId;
+  return true;
+}
+
+function sectionOf(kind: Section["kind"], repoId?: string): Section {
+  if (kind === "repoLists") return { kind, repoId: repoId ?? "" };
+  if (kind === "repoStacks") return { kind, repoId: repoId ?? "" };
+  return { kind } as Section;
+}
+
+function saveExcept(except: Section): void {
+  if (mem === null) return;
+  try {
+    const stored = readStorage();
+    const m = mem;
+    // Every section except the one being written comes from storage.
+    if (!sameSection(except, sectionOf("viewer"))) m.viewer = stored.viewer;
+    if (!sameSection(except, sectionOf("repos"))) m.repos = stored.repos;
+    if (!sameSection(except, sectionOf("reviews"))) {
+      m.reviews = stored.reviews;
+      m.reviewsViewer = stored.reviewsViewer;
+    }
+    if (!sameSection(except, sectionOf("readiness"))) m.readiness = stored.readiness;
+    if (!sameSection(except, sectionOf("demo"))) m.demo = stored.demo;
+    for (const [id, entry] of stored.perRepo) {
+      const cur = m.perRepo.get(id) ?? { lists: null, stacks: null };
+      m.perRepo.set(id, {
+        lists: sameSection(except, sectionOf("repoLists", id)) ? cur.lists : entry.lists,
+        stacks: sameSection(except, sectionOf("repoStacks", id)) ? cur.stacks : entry.stacks,
+      });
+    }
+    for (const id of [...m.perRepo.keys()]) {
+      if (!stored.perRepo.has(id)) {
+        const cur = m.perRepo.get(id)!;
+        const keepLists = sameSection(except, sectionOf("repoLists", id)) && cur.lists !== null;
+        const keepStacks = sameSection(except, sectionOf("repoStacks", id)) && cur.stacks !== null;
+        if (keepLists || keepStacks) {
+          m.perRepo.set(id, { lists: keepLists ? cur.lists : null, stacks: keepStacks ? cur.stacks : null });
+        } else {
+          m.perRepo.delete(id);
+        }
+      }
+    }
+    // Cap: evict the oldest repo entries beyond the limit (on the merged
+    // map, so a store can never resurrect an entry evicted before it).
+    if (m.perRepo.size > MAX_KEPT_REPOS) {
+      const ageOf = (v: { lists: KeptLists | null; stacks: KeptStacks | null }): number =>
+        Math.min(v.lists?.fetchedAt ?? Infinity, v.stacks?.fetchedAt ?? Infinity);
+      const ordered = [...m.perRepo.entries()].sort((a, b) => ageOf(a[1]) - ageOf(b[1]));
+      for (let i = 0; i < m.perRepo.size - MAX_KEPT_REPOS; i++) {
+        m.perRepo.delete(ordered[i][0]);
+      }
+    }
+    writeStorage(m);
+  } catch {
+    // Unavailable or cleared mid-write: the in-memory copy keeps serving
+    // this page load; the next load simply starts without kept data.
+  }
+}
+
+function refreshAll(): void {
+  // Re-read storage wholesale (used before deletions, so a delete can
+  // never resurrect a stale in-memory section alongside it).
+  try {
+    mem = readStorage();
+  } catch {
+    // Keep the in-memory copy when storage is unreadable.
+  }
+}
+
+function writeMem(): void {
+  if (mem === null) return;
+  try {
+    writeStorage(mem);
+  } catch {
+    // Unavailable or cleared mid-write: the in-memory copy keeps serving
+    // this page load; the next load simply starts without kept data.
+  }
+}
+
+function repoEntry(repoId: string): { lists: KeptLists | null; stacks: KeptStacks | null } {
+  const m = memDoc();
+  let e = m.perRepo.get(repoId);
+  if (!e) {
+    e = { lists: null, stacks: null };
+    m.perRepo.set(repoId, e);
+  }
+  return e;
 }
 
 /** Last successful lists for a repo, or null when nothing usable is kept. */
 export function getKeptLists(repoId: string): KeptLists | null {
   if (!repoId || repoId === "demo") return null;
   try {
-    return memMap().get(repoId) ?? null;
+    return memDoc().perRepo.get(repoId)?.lists ?? null;
   } catch {
     return null;
   }
@@ -186,34 +494,74 @@ export function initialKept(repoKey: string): { repoId: string | null; kept: Kep
 /**
  * Remember a fetch result, stamped with the client-side fetch time.
  * Only call with at least one successful filter (callers keep the old rows
- * for failed filters before calling).
+ * for failed filters before calling). Preserves the kept stacks for the repo.
  */
-export function setKeptLists(repoId: string, input: KeptInput): KeptLists {
+export function setKeptLists(repoId: string, input: KeptListsInput): KeptLists {
   const kept: KeptLists = { ...input, fetchedAt: Date.now() };
   if (!repoId || repoId === "demo") return kept;
   try {
-    const m = memMap();
-    m.set(repoId, kept);
-    // Cap: evict the oldest entries beyond the limit.
-    if (m.size > MAX_KEPT_REPOS) {
-      const ordered = [...m.entries()].sort((a, b) => a[1].fetchedAt - b[1].fetchedAt);
-      for (let i = 0; i < m.size - MAX_KEPT_REPOS; i++) {
-        m.delete(ordered[i][0]);
-      }
-    }
-    writeStorage(memViewer, m);
+    const e = repoEntry(repoId);
+    e.lists = kept;
+    saveExcept(sectionOf("repoLists", repoId));
   } catch {
     // Carry on with the in-memory copy (or without any cache at all).
   }
   return kept;
 }
 
+/**
+ * #447: append Load-more rows to the kept lists without moving the fetch
+ * time (the page, not the refresh, is what is old). No-op when the repo
+ * has no kept entry: without a first page there is nothing to extend.
+ */
+export function appendKeptPage(repoId: string, authoring: RepoChange[], requested: RepoChange[]): void {
+  if (!repoId || repoId === "demo") return;
+  try {
+    const e = memDoc().perRepo.get(repoId);
+    if (!e?.lists) return;
+    e.lists = {
+      ...e.lists,
+      authoring: appendChanges(e.lists.authoring, authoring),
+      requested: appendChanges(e.lists.requested, requested),
+    };
+    saveExcept(sectionOf("repoLists", repoId));
+  } catch {
+    // Carry on: the rendered rows are already updated.
+  }
+}
+
+/**
+ * Deduped append used by `appendKeptPage` (same key as the page's
+ * `appendChanges`: PRs by number, branches by name, reviews by id).
+ */
+export function appendChanges(existing: RepoChange[], fresh: RepoChange[]): RepoChange[] {
+  if (fresh.length === 0) return existing;
+  const keyOf = (c: RepoChange): string => {
+    if (c.kind === "pr" && c.prNumber !== undefined) return `pr:${c.prNumber}`;
+    if (c.kind === "branch" && c.branch) return `branch:${c.branch}`;
+    if (c.kind === "review" && c.reviewId) return `review:${c.reviewId}`;
+    if (c.kind === "demo" && c.demo) return `demo:${c.demo}`;
+    return `title:${c.title}`;
+  };
+  const seen = new Set(existing.map(keyOf));
+  const out = [...existing];
+  for (const c of fresh) {
+    const k = keyOf(c);
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push(c);
+    }
+  }
+  return out;
+}
+
 /** Forget one repo (removed repo, or test teardown). */
 export function clearKeptLists(repoId: string): void {
   try {
-    const m = memMap();
-    if (!m.delete(repoId)) return;
-    writeStorage(memViewer, m);
+    refreshAll();
+    const m = memDoc();
+    if (!m.perRepo.delete(repoId)) return;
+    writeMem();
   } catch {
     // Ignore: caching is best effort.
   }
@@ -222,134 +570,83 @@ export function clearKeptLists(repoId: string): void {
 /** Drop kept entries for repos no longer in the repo list. */
 export function pruneKeptLists(validIds: Iterable<string>): void {
   try {
+    refreshAll();
     const valid = new Set(validIds);
-    const m = memMap();
+    const m = memDoc();
     let changed = false;
-    for (const id of [...m.keys()]) {
+    for (const id of [...m.perRepo.keys()]) {
       if (!valid.has(id)) {
-        m.delete(id);
+        m.perRepo.delete(id);
         changed = true;
       }
     }
-    if (changed) writeStorage(memViewer, m);
+    if (changed) writeMem();
   } catch {
     // Ignore.
   }
 }
 
-/** Forget everything (login changed, or test teardown). Covers the kept
- *  Reviews list too: both belong to the previous viewer. */
-export function clearAllKeptLists(): void {
+/** Last successful stack info for a repo, or null when nothing usable is kept. */
+export function getKeptStacks(repoId: string): KeptStacks | null {
+  if (!repoId || repoId === "demo") return null;
   try {
-    memMap().clear();
-    writeStorage(memViewer, memMap());
-  } catch {
-    // Ignore.
-  }
-  clearKeptReviews();
-}
-
-/** Viewer login stored alongside the kept lists (`gh api user`). */
-export function getKeptViewer(): string | null {
-  try {
-    ensureLoaded();
-    return memViewer;
+    return memDoc().perRepo.get(repoId)?.stacks ?? null;
   } catch {
     return null;
   }
 }
 
-export function setKeptViewer(login: string | null): void {
+/** Remember a stacks fetch result (#447), stamped with the client-side fetch time. */
+export function setKeptStacks(repoId: string, stacks: Record<number, PrStackInfo>): KeptStacks {
+  const kept: KeptStacks = { stacks, fetchedAt: Date.now() };
+  if (!repoId || repoId === "demo") return kept;
   try {
-    ensureLoaded();
-    memViewer = login;
-    writeStorage(memViewer, memMap());
+    repoEntry(repoId).stacks = kept;
+    saveExcept(sectionOf("repoStacks", repoId));
   } catch {
-    // Ignore.
+    // Carry on with the in-memory copy (or without any cache at all).
   }
+  return kept;
 }
 
-/** Reset the in-memory copy (tests only: forces a re-read from storage). */
-export function __resetKeptForTests(): void {
-  mem = null;
-  memViewer = null;
-  memLoaded = false;
-  memReviews = null;
-  memReviewsLoaded = false;
-}
-
-// --- kept Reviews list (#383) --------------------------------------------
-// Same pattern as the kept PR/branch lists above, but one global entry:
-// the Reviews list (`GET /api/reviews`) is repo-scoped on render, not on
-// fetch, so there is nothing per-repo to key on. A login change clears it
-// through the same viewer check the lists use (`clearAllKeptLists` covers
-// both: callers clear both together).
-
-/** Versioned key: bump to drop the kept Reviews entry at once. */
-export const KEPT_REVIEWS_KEY = "unvibe.start.keptReviews.v1";
-
-export interface KeptReviews {
-  reviews: ReviewSummary[];
-  fetchedAt: number;
-}
-
-function isReviewSummary(v: unknown): v is ReviewSummary {
-  if (typeof v !== "object" || v === null) return false;
-  const s = v as Record<string, unknown>;
-  return typeof s.id === "string" && typeof s.repoId === "string" && typeof s.title === "string";
-}
-
-let memReviews: KeptReviews | null = null;
-let memReviewsLoaded = false;
-
-function readReviewsStorage(): KeptReviews | null {
-  let raw: string | null = null;
+/** Last successful repos list, or null when nothing usable is kept. */
+export function getKeptRepos(): KeptRepos | null {
   try {
-    raw = localStorage.getItem(KEPT_REVIEWS_KEY);
+    return memDoc().repos;
   } catch {
     return null;
   }
-  if (!raw) return null;
-  let doc: unknown;
+}
+
+/** Remember a repos fetch result (#447), stamped with the client-side fetch time. */
+export function setKeptRepos(repos: Repo[]): KeptRepos {
+  const kept: KeptRepos = { repos, fetchedAt: Date.now() };
   try {
-    doc = JSON.parse(raw);
+    memDoc().repos = kept;
+    saveExcept(sectionOf("repos"));
   } catch {
-    return null;
+    // Carry on with the in-memory copy (or without any cache at all).
   }
-  if (typeof doc !== "object" || doc === null) return null;
-  const d = doc as { version?: unknown; viewer?: unknown; reviews?: unknown; fetchedAt?: unknown };
-  if (d.version !== 1) return null;
-  if (!Array.isArray(d.reviews) || !d.reviews.every(isReviewSummary)) return null;
-  if (typeof d.fetchedAt !== "number" || !Number.isFinite(d.fetchedAt) || d.fetchedAt <= 0) return null;
-  // A changed login must not keep showing the previous user's sessions:
-  // the entry is only valid for the viewer stored alongside it.
-  const viewer = typeof d.viewer === "string" ? d.viewer : null;
-  try {
-    ensureLoaded();
-  } catch {
-    // Best effort.
-  }
-  if (viewer !== memViewer) return null;
-  return { reviews: d.reviews, fetchedAt: d.fetchedAt };
+  return kept;
 }
 
 /** Last successful Reviews list, or null when nothing usable is kept. */
 export function getKeptReviews(): KeptReviews | null {
-  if (!memReviewsLoaded) {
-    memReviewsLoaded = true;
-    memReviews = readReviewsStorage();
+  try {
+    return memDoc().reviews;
+  } catch {
+    return null;
   }
-  return memReviews;
 }
 
 /** Remember a Reviews fetch result, stamped with the client-side fetch time. */
 export function setKeptReviews(reviews: ReviewSummary[]): KeptReviews {
   const kept: KeptReviews = { reviews, fetchedAt: Date.now() };
-  memReviewsLoaded = true;
-  memReviews = kept;
   try {
-    ensureLoaded();
-    localStorage.setItem(KEPT_REVIEWS_KEY, JSON.stringify({ version: 1, viewer: memViewer, ...kept }));
+    const m = memDoc();
+    m.reviews = kept;
+    m.reviewsViewer = m.viewer;
+    saveExcept(sectionOf("reviews"));
   } catch {
     // Unavailable or full (quota): the in-memory copy keeps serving this
     // page load; the next load simply starts without kept reviews.
@@ -359,13 +656,88 @@ export function setKeptReviews(reviews: ReviewSummary[]): KeptReviews {
 
 /** Forget the kept Reviews list (login changed, or test teardown). */
 export function clearKeptReviews(): void {
-  memReviewsLoaded = true;
-  memReviews = null;
   try {
-    localStorage.removeItem(KEPT_REVIEWS_KEY);
+    refreshAll();
+    memDoc().reviews = null;
+    writeMem();
   } catch {
     // Ignore: caching is best effort.
   }
+}
+
+/** Last successful readiness checks, or null when nothing usable is kept. */
+export function getKeptReadiness(): KeptReadiness | null {
+  try {
+    return memDoc().readiness;
+  } catch {
+    return null;
+  }
+}
+
+/** Remember a readiness fetch result (#447), stamped with the client-side fetch time. */
+export function setKeptReadiness(checks: ReadinessCheck[]): KeptReadiness {
+  const kept: KeptReadiness = { checks, fetchedAt: Date.now() };
+  try {
+    memDoc().readiness = kept;
+    saveExcept(sectionOf("readiness"));
+  } catch {
+    // Carry on with the in-memory copy (or without any cache at all).
+  }
+  return kept;
+}
+
+/** Last successful demo entry, or null when nothing usable is kept. */
+export function getKeptDemo(): KeptDemo | null {
+  try {
+    return memDoc().demo;
+  } catch {
+    return null;
+  }
+}
+
+/** Remember a demo-entry fetch result (#447), stamped with the client-side fetch time. */
+export function setKeptDemo(changes: RepoChange[]): KeptDemo {
+  const kept: KeptDemo = { changes, fetchedAt: Date.now() };
+  try {
+    memDoc().demo = kept;
+    saveExcept(sectionOf("demo"));
+  } catch {
+    // Carry on with the in-memory copy (or without any cache at all).
+  }
+  return kept;
+}
+
+/** Forget everything (login changed, or test teardown). */
+export function clearAllKeptLists(): void {
+  try {
+    mem = emptyDoc();
+    writeMem();
+  } catch {
+    // Ignore.
+  }
+}
+
+/** Viewer login stored alongside the kept data (`gh api user`). */
+export function getKeptViewer(): string | null {
+  try {
+    return memDoc().viewer;
+  } catch {
+    return null;
+  }
+}
+
+export function setKeptViewer(login: string | null): void {
+  try {
+    memDoc().viewer = login;
+    saveExcept(sectionOf("viewer"));
+  } catch {
+    // Ignore.
+  }
+}
+
+/** Reset the in-memory copy (tests only: forces a re-read from storage). */
+export function __resetKeptForTests(): void {
+  mem = null;
 }
 
 function ageWord(ms: number): string {

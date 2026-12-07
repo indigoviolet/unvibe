@@ -1623,4 +1623,99 @@ test.describe("L1 progressive start page (#383)", () => {
       expect.soft(fetchStarts()).toBe(1);
     });
   });
+
+  test("reload keeps every section while all responses are held, then updates in place", async ({ page }) => {
+    test.setTimeout(240_000);
+    const active = svc;
+    if (!active) throw new Error("no service");
+    const altMarker = path.join(logDir, "alt");
+
+    await test.step("seed visit: every section loads", async () => {
+      rmSync(altMarker, { force: true });
+      // The fake holds review-requested searches behind its own marker;
+      // this test holds responses at the route level instead, so release it.
+      writeFileSync(path.join(logDir, "release383"), "go\n");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await serviceStart(page, active, repoId, "acme/progapp");
+      const reviews = page.locator('[aria-label="Reviews"]');
+      // PR lists, branches block, reviews, demo entry, readiness.
+      await expect.soft(page.getByText("Progapp folded-header fix")).toBeVisible({ timeout: 30_000 });
+      await expect.soft(page.getByText("Team progapp ask")).toBeVisible({ timeout: 30_000 });
+      await expect.soft(page.getByText("Recent branches")).toBeVisible({ timeout: 30_000 });
+      await expect.soft(reviews.getByText(reviewTitle, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect.soft(page.getByTestId("demo-entry")).toBeVisible({ timeout: 15_000 });
+      // Stack markers from the repoStacks call.
+      await expect.soft(page.getByTestId("stack-badge").first()).toContainText("/3", { timeout: 30_000 });
+      // Readiness fills in after first paint (Ready, or a callout in this env).
+      await expect
+        .soft(page.getByTestId("readiness-ready").or(page.locator('[data-testid^="readiness-callout-"]').first()))
+        .toBeVisible({ timeout: 30_000 });
+      // The repo selector names the repo from the repos call.
+      await expect.soft(page.getByLabel("Repo", { exact: true })).toContainText("acme/progapp");
+    });
+
+    await test.step("change the stub data, then reload with every start-page response held", async () => {
+      // Observable updates for the release half: retitled PRs (the alt
+      // marker), a smaller stack, and one more review created via the API.
+      const repos = await apiJson(active, "GET", "/api/repos");
+      const clonePath = (repos.json as { repos: { id: string; localPath: string }[] }).repos.find(
+        (r) => r.id === repoId,
+      )?.localPath;
+      if (!clonePath) throw new Error("managed clone missing from /api/repos");
+      await git(clonePath, "checkout", "-b", "extra-feature");
+      writeFileSync(path.join(clonePath, "extra.txt"), "extra\n");
+      await git(clonePath, "add", ".");
+      await git(clonePath, "commit", "-m", "extra");
+      const extra = await apiJson(active, "POST", "/api/reviews", { repoId, branch: "extra-feature" });
+      const extraId = (extra.json as { review: { id: string } }).review.id;
+      await awaitIngestReady(active, extraId);
+      writeFileSync(altMarker, "v2\n");
+      // Hold every start-page API response until released: nothing fresh
+      // may land, so only kept copies can render. No sleeps — the gate
+      // below resolves each held route.
+      let release!: () => void;
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      await page.route("**/api/**", async (route) => {
+        await gate;
+        await route.continue();
+      });
+      try {
+        await page.reload();
+        const reviews = page.locator('[aria-label="Reviews"]');
+        await expect.soft(page.getByRole("heading", { name: "Reviews" })).toBeVisible({ timeout: 30_000 });
+        // Repo selector from the kept repos list.
+        await expect.soft(page.getByLabel("Repo", { exact: true })).toContainText("acme/progapp", {
+          timeout: 15_000,
+        });
+        // Kept PR rows, not the retitled ones.
+        await expect.soft(page.getByText("Progapp folded-header fix")).toBeVisible({ timeout: 15_000 });
+        await expect.soft(page.getByText("Progapp folded-header fix (updated)")).toHaveCount(0);
+        // Kept stack markers (a stack of 3), before repoStacks lands.
+        await expect.soft(page.getByTestId("stack-badge").first()).toContainText("/3", { timeout: 15_000 });
+        // Kept Reviews rows + demo entry, before /api/reviews lands.
+        await expect.soft(reviews.getByText(reviewTitle, { exact: true })).toBeVisible({ timeout: 15_000 });
+        await expect.soft(page.getByTestId("demo-entry")).toBeVisible({ timeout: 15_000 });
+        // Kept readiness, before /api/readiness lands.
+        await expect
+          .soft(page.getByTestId("readiness-ready").or(page.locator('[data-testid^="readiness-callout-"]').first()))
+          .toBeVisible({ timeout: 15_000 });
+        // The new data is nowhere yet: nothing landed.
+        await expect.soft(page.getByText("Progapp folded-header fix (updated)")).toHaveCount(0);
+        await expect.soft(reviews.getByText("extra-feature", { exact: true })).toHaveCount(0);
+
+        await test.step("release: everything updates in place", async () => {
+          release();
+          await expect.soft(page.getByText("Progapp folded-header fix (updated)")).toBeVisible({
+            timeout: 30_000,
+          });
+          await expect.soft(page.getByTestId("stack-badge").first()).toContainText("/2", { timeout: 30_000 });
+          await expect.soft(reviews.getByText("extra-feature", { exact: true })).toBeVisible({ timeout: 30_000 });
+        });
+      } finally {
+        await page.unroute("**/api/**");
+      }
+    });
+  });
 });

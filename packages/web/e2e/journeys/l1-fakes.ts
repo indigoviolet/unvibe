@@ -545,7 +545,18 @@ if [ "$1" = "api" ] && [ "$2" = "user" ]; then echo 'reviewer'; exit 0; fi
 if [ "$1" = "auth" ] && [ "$2" = "status" ]; then echo "e2e stub: logged in as reviewer"; exit 0; fi
 if [ "$1" = "api" ] && [ "$2" = "graphql" ]; then
   case "$*" in
-    *pullRequests\\(*|*pullRequest\\(number:*)
+    *pullRequests\\(*)
+      # Stack nodes for the kept-stacks journey (#447): PRs 11-13 form
+      # one implicit chain. With the alt marker the top PR is gone, so
+      # the kept 1/3 badges update to a stack of 2 in place.
+      if [ -f "$LOG/alt" ]; then
+        echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":12,"title":"Reviewer asks for your progapp review (updated)","headRefName":"ask-direct","baseRefName":"fold-fix","isCrossRepository":false,"stack":null,"stackEntry":null},{"number":11,"title":"Progapp folded-header fix (updated)","headRefName":"fold-fix","baseRefName":"main","isCrossRepository":false,"stack":null,"stackEntry":null}]}}}}'
+      else
+        echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":13,"title":"Team progapp ask","headRefName":"ask-team","baseRefName":"ask-direct","isCrossRepository":false,"stack":null,"stackEntry":null},{"number":12,"title":"Reviewer asks for your progapp review","headRefName":"ask-direct","baseRefName":"fold-fix","isCrossRepository":false,"stack":null,"stackEntry":null},{"number":11,"title":"Progapp folded-header fix","headRefName":"fold-fix","baseRefName":"main","isCrossRepository":false,"stack":null,"stackEntry":null}]}}}}'
+      fi
+      exit 0
+      ;;
+    *pullRequest\\(number:*)
       echo '{"data":{"repository":{}}}'
       exit 0
       ;;
@@ -567,15 +578,18 @@ if [ "$1" = "api" ] && [ "$2" = "graphql" ]; then
               done
               ;;
           esac
+          # #447: with the alt marker the second visit serves retitled
+          # rows, so the kept rows visibly update in place on release.
+          if [ -f "$LOG/alt" ]; then SFX=" (updated)"; else SFX=""; fi
           case "$*" in
             *"user-review-requested:@me"*)
-              echo '{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"__typename":"PullRequest","number":12,"title":"Reviewer asks for your progapp review","author":{"login":"teammate"},"updatedAt":"2026-10-01T00:00:00Z","headRefName":"ask-direct","additions":3,"deletions":1,"changedFiles":2,"url":"https://github.com/acme/progapp/pull/12","state":"OPEN","isDraft":false,"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"reviewer"}}]},"latestReviews":{"nodes":[]}}]}}}'
+              echo '{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"__typename":"PullRequest","number":12,"title":"Reviewer asks for your progapp review'"$SFX"'","author":{"login":"teammate"},"updatedAt":"2026-10-01T00:00:00Z","headRefName":"ask-direct","additions":3,"deletions":1,"changedFiles":2,"url":"https://github.com/acme/progapp/pull/12","state":"OPEN","isDraft":false,"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"reviewer"}}]},"latestReviews":{"nodes":[]}}]}}}'
               ;;
             *"review-requested:@me"*)
-              echo '{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"__typename":"PullRequest","number":13,"title":"Team progapp ask","author":{"login":"teammate"},"updatedAt":"2026-10-01T00:00:00Z","headRefName":"ask-team","additions":5,"deletions":2,"changedFiles":3,"url":"https://github.com/acme/progapp/pull/13","state":"OPEN","isDraft":false,"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"Team","slug":"core"}}]},"latestReviews":{"nodes":[]}}]}}}'
+              echo '{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"__typename":"PullRequest","number":13,"title":"Team progapp ask'"$SFX"'","author":{"login":"teammate"},"updatedAt":"2026-10-01T00:00:00Z","headRefName":"ask-team","additions":5,"deletions":2,"changedFiles":3,"url":"https://github.com/acme/progapp/pull/13","state":"OPEN","isDraft":false,"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"Team","slug":"core"}}]},"latestReviews":{"nodes":[]}}]}}}'
               ;;
             *"author:"*)
-              echo '{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"__typename":"PullRequest","number":11,"title":"Progapp folded-header fix","author":{"login":"reviewer"},"updatedAt":"2026-10-01T00:00:00Z","headRefName":"fold-fix","additions":7,"deletions":1,"changedFiles":1,"url":"https://github.com/acme/progapp/pull/11","state":"OPEN","isDraft":false,"reviewRequests":{"nodes":[]},"latestReviews":{"nodes":[]}}]}}}'
+              echo '{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"__typename":"PullRequest","number":11,"title":"Progapp folded-header fix'"$SFX"'","author":{"login":"reviewer"},"updatedAt":"2026-10-01T00:00:00Z","headRefName":"fold-fix","additions":7,"deletions":1,"changedFiles":1,"url":"https://github.com/acme/progapp/pull/11","state":"OPEN","isDraft":false,"reviewRequests":{"nodes":[]},"latestReviews":{"nodes":[]}}]}}}'
               ;;
             *) echo '{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}' ;;
           esac

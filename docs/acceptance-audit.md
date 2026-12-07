@@ -269,6 +269,19 @@ UI); nothing below was edited by this pass.
   pruned and a changed login clears them. No contract change.
   `start/keptChanges.test.ts`, `start/StartPage.kept.test.tsx`,
   `e2e/start.spec.ts` kept-rows section).
+- Kept whole start page (#447) — met: the same module now keeps every
+  start-page section in one versioned store
+  (`unvibe.start.keptChanges.v2`; the v1 shape and the old
+  `unvibe.start.keptReviews.v1` key are never read): per-repo lists +
+  stack markers, and global repos list, Reviews list, readiness checks
+  and demo entry. First paint renders the kept copies; the network
+  refresh replaces them underneath and a failed refresh keeps what is
+  shown. Load-more pages join the kept rows without moving the fetch
+  time; typed author searches never touch the kept lists. Writes are
+  per-section, so a late response from a previous page load can never
+  resurrect cleared data. Covered by `start/keptChanges.test.ts`,
+  `start/StartPage.kept.test.tsx` and the `l1-start.spec.ts` #383
+  "reload keeps every section" journey.
 - Native folder picker (#26) — met: `POST /api/repos/pick-folder`
   (frontmost osascript dialog / zenity→kdialog with cancelled/unavailable
   outcomes, `pick-folder.test.ts`) plus the `BrowseFolderButton`
