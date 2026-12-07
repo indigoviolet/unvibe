@@ -356,8 +356,103 @@ function memDoc(): KeptDoc {
   return mem;
 }
 
-function save(): void {
-  if (mem !== null) writeStorage(mem);
+/**
+ * Which section a store call is writing. `saveExcept` refreshes every
+ * other section from storage before writing, so a store that lands after
+ * the storage was cleared (a slow response from the previous page load
+ * completing after a test or a login change wiped it) can never resurrect
+ * the stale in-memory sections alongside its own.
+ */
+type Section =
+  | { kind: "repoLists"; repoId: string }
+  | { kind: "repoStacks"; repoId: string }
+  | { kind: "repos" }
+  | { kind: "reviews" }
+  | { kind: "readiness" }
+  | { kind: "demo" }
+  | { kind: "viewer" };
+
+function sameSection(a: Section, b: Section): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "repoLists" && b.kind === "repoLists") return a.repoId === b.repoId;
+  if (a.kind === "repoStacks" && b.kind === "repoStacks") return a.repoId === b.repoId;
+  return true;
+}
+
+function sectionOf(kind: Section["kind"], repoId?: string): Section {
+  if (kind === "repoLists") return { kind, repoId: repoId ?? "" };
+  if (kind === "repoStacks") return { kind, repoId: repoId ?? "" };
+  return { kind } as Section;
+}
+
+function saveExcept(except: Section): void {
+  if (mem === null) return;
+  try {
+    const stored = readStorage();
+    const m = mem;
+    // Every section except the one being written comes from storage.
+    if (!sameSection(except, sectionOf("viewer"))) m.viewer = stored.viewer;
+    if (!sameSection(except, sectionOf("repos"))) m.repos = stored.repos;
+    if (!sameSection(except, sectionOf("reviews"))) {
+      m.reviews = stored.reviews;
+      m.reviewsViewer = stored.reviewsViewer;
+    }
+    if (!sameSection(except, sectionOf("readiness"))) m.readiness = stored.readiness;
+    if (!sameSection(except, sectionOf("demo"))) m.demo = stored.demo;
+    for (const [id, entry] of stored.perRepo) {
+      const cur = m.perRepo.get(id) ?? { lists: null, stacks: null };
+      m.perRepo.set(id, {
+        lists: sameSection(except, sectionOf("repoLists", id)) ? cur.lists : entry.lists,
+        stacks: sameSection(except, sectionOf("repoStacks", id)) ? cur.stacks : entry.stacks,
+      });
+    }
+    for (const id of [...m.perRepo.keys()]) {
+      if (!stored.perRepo.has(id)) {
+        const cur = m.perRepo.get(id)!;
+        const keepLists = sameSection(except, sectionOf("repoLists", id)) && cur.lists !== null;
+        const keepStacks = sameSection(except, sectionOf("repoStacks", id)) && cur.stacks !== null;
+        if (keepLists || keepStacks) {
+          m.perRepo.set(id, { lists: keepLists ? cur.lists : null, stacks: keepStacks ? cur.stacks : null });
+        } else {
+          m.perRepo.delete(id);
+        }
+      }
+    }
+    // Cap: evict the oldest repo entries beyond the limit (on the merged
+    // map, so a store can never resurrect an entry evicted before it).
+    if (m.perRepo.size > MAX_KEPT_REPOS) {
+      const ageOf = (v: { lists: KeptLists | null; stacks: KeptStacks | null }): number =>
+        Math.min(v.lists?.fetchedAt ?? Infinity, v.stacks?.fetchedAt ?? Infinity);
+      const ordered = [...m.perRepo.entries()].sort((a, b) => ageOf(a[1]) - ageOf(b[1]));
+      for (let i = 0; i < m.perRepo.size - MAX_KEPT_REPOS; i++) {
+        m.perRepo.delete(ordered[i][0]);
+      }
+    }
+    writeStorage(m);
+  } catch {
+    // Unavailable or cleared mid-write: the in-memory copy keeps serving
+    // this page load; the next load simply starts without kept data.
+  }
+}
+
+function refreshAll(): void {
+  // Re-read storage wholesale (used before deletions, so a delete can
+  // never resurrect a stale in-memory section alongside it).
+  try {
+    mem = readStorage();
+  } catch {
+    // Keep the in-memory copy when storage is unreadable.
+  }
+}
+
+function writeMem(): void {
+  if (mem === null) return;
+  try {
+    writeStorage(mem);
+  } catch {
+    // Unavailable or cleared mid-write: the in-memory copy keeps serving
+    // this page load; the next load simply starts without kept data.
+  }
 }
 
 function repoEntry(repoId: string): { lists: KeptLists | null; stacks: KeptStacks | null } {
@@ -408,16 +503,7 @@ export function setKeptLists(repoId: string, input: KeptListsInput): KeptLists {
     const m = memDoc();
     const e = repoEntry(repoId);
     e.lists = kept;
-    // Cap: evict the oldest entries beyond the limit.
-    if (m.perRepo.size > MAX_KEPT_REPOS) {
-      const ageOf = (v: { lists: KeptLists | null; stacks: KeptStacks | null }): number =>
-        Math.min(v.lists?.fetchedAt ?? Infinity, v.stacks?.fetchedAt ?? Infinity);
-      const ordered = [...m.perRepo.entries()].sort((a, b) => ageOf(a[1]) - ageOf(b[1]));
-      for (let i = 0; i < m.perRepo.size - MAX_KEPT_REPOS; i++) {
-        m.perRepo.delete(ordered[i][0]);
-      }
-    }
-    save();
+    saveExcept(sectionOf("repoLists", repoId));
   } catch {
     // Carry on with the in-memory copy (or without any cache at all).
   }
@@ -439,7 +525,7 @@ export function appendKeptPage(repoId: string, authoring: RepoChange[], requeste
       authoring: appendChanges(e.lists.authoring, authoring),
       requested: appendChanges(e.lists.requested, requested),
     };
-    save();
+    saveExcept(sectionOf("repoLists", repoId));
   } catch {
     // Carry on: the rendered rows are already updated.
   }
@@ -473,9 +559,10 @@ export function appendChanges(existing: RepoChange[], fresh: RepoChange[]): Repo
 /** Forget one repo (removed repo, or test teardown). */
 export function clearKeptLists(repoId: string): void {
   try {
+    refreshAll();
     const m = memDoc();
     if (!m.perRepo.delete(repoId)) return;
-    save();
+    writeMem();
   } catch {
     // Ignore: caching is best effort.
   }
@@ -484,6 +571,7 @@ export function clearKeptLists(repoId: string): void {
 /** Drop kept entries for repos no longer in the repo list. */
 export function pruneKeptLists(validIds: Iterable<string>): void {
   try {
+    refreshAll();
     const valid = new Set(validIds);
     const m = memDoc();
     let changed = false;
@@ -493,7 +581,7 @@ export function pruneKeptLists(validIds: Iterable<string>): void {
         changed = true;
       }
     }
-    if (changed) save();
+    if (changed) writeMem();
   } catch {
     // Ignore.
   }
@@ -515,7 +603,7 @@ export function setKeptStacks(repoId: string, stacks: Record<number, PrStackInfo
   if (!repoId || repoId === "demo") return kept;
   try {
     repoEntry(repoId).stacks = kept;
-    save();
+    saveExcept(sectionOf("repoStacks", repoId));
   } catch {
     // Carry on with the in-memory copy (or without any cache at all).
   }
@@ -536,7 +624,7 @@ export function setKeptRepos(repos: Repo[]): KeptRepos {
   const kept: KeptRepos = { repos, fetchedAt: Date.now() };
   try {
     memDoc().repos = kept;
-    save();
+    saveExcept(sectionOf("repos"));
   } catch {
     // Carry on with the in-memory copy (or without any cache at all).
   }
@@ -559,7 +647,7 @@ export function setKeptReviews(reviews: ReviewSummary[]): KeptReviews {
     const m = memDoc();
     m.reviews = kept;
     m.reviewsViewer = m.viewer;
-    save();
+    saveExcept(sectionOf("reviews"));
   } catch {
     // Unavailable or full (quota): the in-memory copy keeps serving this
     // page load; the next load simply starts without kept reviews.
@@ -570,8 +658,9 @@ export function setKeptReviews(reviews: ReviewSummary[]): KeptReviews {
 /** Forget the kept Reviews list (login changed, or test teardown). */
 export function clearKeptReviews(): void {
   try {
+    refreshAll();
     memDoc().reviews = null;
-    save();
+    writeMem();
   } catch {
     // Ignore: caching is best effort.
   }
@@ -591,7 +680,7 @@ export function setKeptReadiness(checks: ReadinessCheck[]): KeptReadiness {
   const kept: KeptReadiness = { checks, fetchedAt: Date.now() };
   try {
     memDoc().readiness = kept;
-    save();
+    saveExcept(sectionOf("readiness"));
   } catch {
     // Carry on with the in-memory copy (or without any cache at all).
   }
@@ -612,7 +701,7 @@ export function setKeptDemo(changes: RepoChange[]): KeptDemo {
   const kept: KeptDemo = { changes, fetchedAt: Date.now() };
   try {
     memDoc().demo = kept;
-    save();
+    saveExcept(sectionOf("demo"));
   } catch {
     // Carry on with the in-memory copy (or without any cache at all).
   }
@@ -623,7 +712,7 @@ export function setKeptDemo(changes: RepoChange[]): KeptDemo {
 export function clearAllKeptLists(): void {
   try {
     mem = emptyDoc();
-    save();
+    writeMem();
   } catch {
     // Ignore.
   }
@@ -641,7 +730,7 @@ export function getKeptViewer(): string | null {
 export function setKeptViewer(login: string | null): void {
   try {
     memDoc().viewer = login;
-    save();
+    saveExcept(sectionOf("viewer"));
   } catch {
     // Ignore.
   }
