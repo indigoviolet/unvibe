@@ -66,6 +66,12 @@
       "file": "hunk-scratch-beta.md"
     },
     {
+      "kind": "hunk",
+      "key": "related-hunk",
+      "pattern": "h:app\\.py:06a4817708701ec0",
+      "file": "hunk-related-prs.md"
+    },
+    {
       "kind": "concept-page",
       "key": "obs-fold",
       "file": "concept-obs-fold.md"
