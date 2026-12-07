@@ -68,7 +68,7 @@ export async function registerSettings(app: FastifyInstance, deps: RouteDeps = {
   app.put("/api/settings", async (req, reply) => {
     if (!deps.settings) return reply.code(501).send(TODO);
     const patch = ((req.body ?? {}) as Partial<Settings>) ?? {};
-    const syncErrors = validateSettings(patch as Record<string, unknown>);
+    const syncErrors = validateSettings(patch as Record<string, unknown>, deps.settings.get());
     if (syncErrors.length > 0) return reply.code(400).send({ errors: syncErrors });
     // Issue #401: the default guide must name an enabled guide-capable
     // persona (its fork holds `reader.md`); the built-in Guide always

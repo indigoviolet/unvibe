@@ -15,7 +15,7 @@ const settings: Settings = {
   small: { provider: "claude", model: "mock-small", effort: "" },
   personas: [MOCK_GUIDE],
   defaultGuidePersonaId: "guide",
-  sessionsPerProvider: 4, inlineBudgetTokens: 40000, rebuildSupersededRatio: 0.2,
+  sessionsPerProvider: 4, inlineBudgetTokens: 40000, promptSizeLimitTokens: 400000, rebuildSupersededRatio: 0.2,
   rebuildAppendedTokens: 10000, logBatchTokens: 2000, cacheLifetimeMs: 300000,
   idleExitMinutes: 10, hunkSummaryLimit: 50, versionPickerEnabled: false, fullAccess: false,
   fullAccessAcknowledgedAt: null, autoGoDeeper: true, recordTraces: false, experimental: { explainTerms: false, markdownDocs: false },

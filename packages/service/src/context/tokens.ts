@@ -44,8 +44,12 @@ export function countCodePoints(text: string): number {
 }
 import { BASE_PROMPT_CAP_TOKENS } from "@unvibe/shared";
 
-/** Starting guess for the L1 inline budget: ~40k tokens of diff (PRD §9.1). */
-export const DEFAULT_INLINE_BUDGET_TOKENS = 40_000;
+/**
+ * Default L1 inline budget: diffs up to ~200k tokens go in whole (PRD §9.1).
+ * Above it the agent fetches code with its tools. Issue #446: raised from
+ * 40k alongside the 400k prompt cap (see BASE_PROMPT_CAP_TOKENS).
+ */
+export const DEFAULT_INLINE_BUDGET_TOKENS = 200_000;
 
 /**
  * Hard cap for one L1 prompt text in tokens (issue #107).

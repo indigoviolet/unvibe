@@ -38,9 +38,18 @@ const CAP = DEFAULT_BASE_PROMPT_CAP_TOKENS;
 
 const FILE_COUNT = 156;
 const HUNKS_PER_FILE = 2;
-const CARD_COUNT = 160;
-/** ~3KB of prose per card, so the guide alone exceeds the cap. */
+/**
+ * Padding per hunk so the whole diff is ~0.6x the cap: too big for what the
+ * trimmed guide leaves, so L1 has to step down from the full rung (#446).
+ */
+const HUNK_PAD = "x ".repeat(Math.ceil((CAP * 0.6 * 4) / (FILE_COUNT * HUNKS_PER_FILE) / 2)).trim();
+/** ~3KB of prose per card (~780 tokens at 4 chars/token). */
 const CARD_BODY = "word ".repeat(625).trim();
+/**
+ * Enough cards that the guide alone is ~1.5x the cap, derived from the cap
+ * so the fixture keeps tripping the trim path when the cap moves (#446).
+ */
+const CARD_COUNT = Math.ceil((CAP * 1.5) / 780);
 const FINDING_COUNT = 6;
 const FINDING_BODY = "finding words ".repeat(75).trim();
 
@@ -62,7 +71,7 @@ function bigReviewSnapshot(): ReviewSnapshot {
         added: 2,
         removed: 1,
         lines: [
-          { kind: "ctx", oldLine: h * 10 + 1, newLine: h * 10 + 1, text: `before ${f} ${h}` },
+          { kind: "ctx", oldLine: h * 10 + 1, newLine: h * 10 + 1, text: `before ${f} ${h} ${HUNK_PAD}` },
           { kind: "del", oldLine: h * 10 + 2, text: `old ${f} ${h}` },
           { kind: "add", newLine: h * 10 + 2, text: `new ${f} ${h}` },
           { kind: "add", newLine: h * 10 + 3, text: `extra ${f} ${h}` },

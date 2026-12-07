@@ -1703,7 +1703,7 @@ export class Pipeline {
     }
     // Issue #393: the ladder budgets for the review's Guide persona model.
     const promptSnap = toPromptSnapshot(snapshot, { model: this.mainRoleFor(settings, snapshot).model });
-    const pack = buildBasePack(promptSnap, instructions, { inlineBudgetTokens: settings.inlineBudgetTokens });
+    const pack = buildBasePack(promptSnap, instructions, { inlineBudgetTokens: settings.inlineBudgetTokens, baseCapTokens: settings.promptSizeLimitTokens });
     return `Read the base context below and reply with exactly \`ready\` and nothing else.\n\n${pack.user}`;
   }
 
@@ -2078,6 +2078,7 @@ export class Pipeline {
       ? null
       : buildBasePack(toPromptSnapshot(snapshot, { model: role.model }), instructions, {
           inlineBudgetTokens: settings.inlineBudgetTokens,
+          baseCapTokens: settings.promptSizeLimitTokens,
         });
     const packText = isDocument
       ? await this.basePackTextFor(snapshot, instructions, settings)
@@ -2320,7 +2321,7 @@ export class Pipeline {
     const promptSnap = toPromptSnapshot(snapshot, { model: mainRole.model });
     // One ladder call for both halves (issue #107): source + diff come
     // from the same rung, so the reader prompt stays under the hard cap.
-    const ladder = buildLadder(promptSnap, { inlineBudgetTokens: settings.inlineBudgetTokens });
+    const ladder = buildLadder(promptSnap, { inlineBudgetTokens: settings.inlineBudgetTokens, baseCapTokens: settings.promptSizeLimitTokens });
     const source = ladder.source;
     const diff = ladder.diff;
     const lib = this.libFor(reviewId);
@@ -3554,7 +3555,7 @@ export class Pipeline {
     // IDs the reader saw (inlined + summarized). Anything assigned or
     // visible stays out of the follow-up.
     const promptSnap = toPromptSnapshot(snapshot, { model: this.mainRoleFor(settings, snapshot).model });
-    const ladder = buildLadder(promptSnap, { inlineBudgetTokens: settings.inlineBudgetTokens });
+    const ladder = buildLadder(promptSnap, { inlineBudgetTokens: settings.inlineBudgetTokens, baseCapTokens: settings.promptSizeLimitTokens });
     const seen = new Set([...ladder.inlinedHunkIds, ...ladder.summarizedHunkIds]);
     const unassigned = snapshot.files.flatMap((f) =>
       f.hunks

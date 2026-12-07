@@ -209,7 +209,14 @@ describe("auto go-deeper (#217)", () => {
       { match: "Seeded direction", events: textEvents(FILL) },
       { match: "# Plotline assign", events: textEvents("{\"assignments\": {}}\n") },
     ]);
-    const { app, ctx, id } = await setup(agents, true, { sessionsPerProvider: 1 });
+    // Issue #446: the seeded 400k-char header only exceeds the old 80k
+    // prompt cap. Pin the old budgets so the hunk stays unseen (assign
+    // territory) and the plotline-assign job still runs.
+    const { app, ctx, id } = await setup(agents, true, {
+      sessionsPerProvider: 1,
+      inlineBudgetTokens: 40_000,
+      promptSizeLimitTokens: 80_000,
+    });
     try {
       // Seed a finished guide with one pending placeholder, named
       // plotlines, and a diff too large for the reader to have seen its
