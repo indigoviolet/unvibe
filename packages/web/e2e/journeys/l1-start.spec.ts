@@ -1703,7 +1703,7 @@ test.describe("L1 progressive start page (#383)", () => {
           .toBeVisible({ timeout: 15_000 });
         // The new data is nowhere yet: nothing landed.
         await expect.soft(page.getByText("Progapp folded-header fix (updated)")).toHaveCount(0);
-        await expect.soft(reviews.getByText("extra-feature")).toHaveCount(0);
+        await expect.soft(reviews.getByText("extra-feature", { exact: true })).toHaveCount(0);
 
         await test.step("release: everything updates in place", async () => {
           release();
@@ -1711,7 +1711,7 @@ test.describe("L1 progressive start page (#383)", () => {
             timeout: 30_000,
           });
           await expect.soft(page.getByTestId("stack-badge").first()).toContainText("/2", { timeout: 30_000 });
-          await expect.soft(reviews.getByText("extra-feature")).toBeVisible({ timeout: 30_000 });
+          await expect.soft(reviews.getByText("extra-feature", { exact: true })).toBeVisible({ timeout: 30_000 });
         });
       } finally {
         await page.unroute("**/api/**");
