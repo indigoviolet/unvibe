@@ -1479,9 +1479,10 @@ test.describe("visual tour passes", () => {
           }),
         );
         // Issue #376 added the hunk-summary-limit row (now one checkbox
-        // row + seven number rows); the per-row layout asserts below
-        // cover the new row unchanged.
-        expect(rows.length, "limits: one checkbox row + seven number rows").toBe(8);
+        // row + seven number rows); issue #446 adds the prompt-size-limit
+        // row (one checkbox row + eight number rows). The per-row layout
+        // asserts below cover new rows unchanged.
+        expect(rows.length, "limits: one checkbox row + eight number rows").toBe(9);
         for (const [i, row] of rows.entries()) {
           expect(row.label, `limits row ${i}: label`).not.toBeNull();
           expect(row.help, `limits row ${i}: help`).not.toBeNull();
@@ -1495,7 +1496,7 @@ test.describe("visual tour passes", () => {
           if (i > 0) expect(row.borderTop, `limits row ${i}: hairline separator`).toBe("1px");
         }
         const widths = rows.flatMap((r) => (r.input ? [r.input.w] : []));
-        expect(widths.length, "limits: seven number inputs").toBe(7);
+        expect(widths.length, "limits: eight number inputs").toBe(8);
         expect(Math.max(...widths) - Math.min(...widths), "limits: consistent number-input widths").toBeLessThanOrEqual(1);
         const inputXs = rows.flatMap((r) => (r.input ? [r.input.x] : []));
         expect(Math.max(...inputXs) - Math.min(...inputXs), "limits: number inputs share the same left edge").toBeLessThanOrEqual(1);
