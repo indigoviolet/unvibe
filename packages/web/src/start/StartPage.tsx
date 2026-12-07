@@ -72,15 +72,25 @@ import { Toast, toast } from "../floating/Toast.js";
 import { Tooltip } from "../floating/Tooltip.js";
 import { ScreenTopBar } from "../shell/ScreenTopBar.js";
 import {
+  appendChanges,
+  appendKeptPage,
   clearAllKeptLists,
+  getKeptDemo,
   getKeptLists,
+  getKeptReadiness,
+  getKeptRepos,
   getKeptReviews,
+  getKeptStacks,
   getKeptViewer,
   initialKept,
   keptStatusText,
   pruneKeptLists,
+  setKeptDemo,
   setKeptLists,
+  setKeptReadiness,
+  setKeptRepos,
   setKeptReviews,
+  setKeptStacks,
   setKeptViewer,
 } from "./keptChanges.js";
 import { StackBadge } from "./StackBadge.js";
@@ -161,33 +171,6 @@ export function matchesAuthor(rowAuthor: string | undefined, filter: string): bo
  * Author → row count across the requested-review groups (#228): the
  * only lists the filter reads. Each row occurrence counts.
  */
-/**
- * #310: append a newly fetched page to the shown rows, dropping rows
- * already present (a later page can repeat an earlier row near a page
- * boundary, and a changed filter can refetch page one). PRs key by
- * number, branches and reviews by their own ids.
- */
-export function appendChanges(existing: RepoChange[], fresh: RepoChange[]): RepoChange[] {
-  if (fresh.length === 0) return existing;
-  const keyOf = (c: RepoChange): string => {
-    if (c.kind === "pr" && c.prNumber !== undefined) return `pr:${c.prNumber}`;
-    if (c.kind === "branch" && c.branch) return `branch:${c.branch}`;
-    if (c.kind === "review" && c.reviewId) return `review:${c.reviewId}`;
-    if (c.kind === "demo" && c.demo) return `demo:${c.demo}`;
-    return `title:${c.title}`;
-  };
-  const seen = new Set(existing.map(keyOf));
-  const out = [...existing];
-  for (const c of fresh) {
-    const k = keyOf(c);
-    if (!seen.has(k)) {
-      seen.add(k);
-      out.push(c);
-    }
-  }
-  return out;
-}
-
 /**
  * #310: fold one filter's next-page token into the paging state.
  * `token` null means that filter's search is exhausted (its keys clear);
@@ -638,7 +621,7 @@ function AuthorCombobox({
 
 export function StartPage(): React.JSX.Element {
   const navigate = useNavigate();
-  const [repos, setRepos] = useState<Repo[]>([]);
+  const [repos, setRepos] = useState<Repo[]>(() => getKeptRepos()?.repos ?? []);
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     try {
       const saved = localStorage.getItem(REPO_KEY);
@@ -684,9 +667,12 @@ export function StartPage(): React.JSX.Element {
   const [reposLoaded, setReposLoaded] = useState(false);
   // True when GET /api/repos itself failed (offline service).
   const [reposError, setReposError] = useState(false);
-  const [demo, setDemo] = useState<RepoChange[]>([]);
+  const [demo, setDemo] = useState<RepoChange[]>(() => getKeptDemo()?.changes ?? []);
   // #321: stack info per PR number for the selected repo (load/Refresh only).
-  const [stacks, setStacks] = useState<Record<number, PrStackInfo>>({});
+  // #447: kept per repo like the lists, so the markers show on first paint.
+  const [stacks, setStacks] = useState<Record<number, PrStackInfo>>(
+    () => (initial.repoId ? getKeptStacks(initial.repoId)?.stacks : undefined) ?? {},
+  );
   const [opening, setOpening] = useState<string | null>(null);
 
   // Prior sessions (front-screen list, filtered to the selected repo
@@ -733,7 +719,8 @@ export function StartPage(): React.JSX.Element {
   const [authorSearch, setAuthorSearch] = useState<string | null>(null);
 
   // Readiness (fills in after render; never blocks).
-  const [readiness, setReadiness] = useState<ReadinessCheck[] | null>(null);
+  // #447: the last successful checks show on first paint.
+  const [readiness, setReadiness] = useState<ReadinessCheck[] | null>(() => getKeptReadiness()?.checks ?? null);
   const [checking, setChecking] = useState(false);
 
   const loadSessions = useCallback(async () => {
@@ -772,7 +759,6 @@ export function StartPage(): React.JSX.Element {
     setMoreError(null);
     setPageCursors({});
     const kept = getKeptLists(id);
-    const hadKept = kept !== null;
     // #297/#307: capture whether this load is a typed author search.
     // A search-scoped response is never written to the kept lists —
     // neither on the current repo nor (below) on a repo this load went
@@ -780,10 +766,26 @@ export function StartPage(): React.JSX.Element {
     // narrowed search (a search matching nothing would otherwise keep
     // an empty requested list that reads exactly like this bug).
     const searched = authorSearch !== null;
+    if (kept !== null) {
+      // #447: a newly selected repo (or a remount) first-paints its kept
+      // copy synchronously; the fetch below only refreshes underneath.
+      // A typed search never shows kept default rows (it narrows
+      // server-side instead).
+      if (!searched) {
+        setAuthoring(kept.authoring);
+        setRequested(kept.requested);
+        setBranches(kept.branches);
+        setFetchNote(kept.fetchNote);
+        setKeptFetchedAt(kept.fetchedAt);
+      }
+      const keptStacks = getKeptStacks(id);
+      if (keptStacks) setStacks(keptStacks.stacks);
+      setListsFor(id);
+    }
     // A background refresh shows its quiet sign; a first load keeps the
     // existing "Loading…" state (no kept age to describe) and marks
     // every section pending so nothing renders until its response lands.
-    if (hadKept) {
+    if (kept !== null) {
       setRefreshing(true);
       setPendingSections(null);
     } else {
@@ -799,7 +801,19 @@ export function StartPage(): React.JSX.Element {
     // sessions reload below picks up what it stored.
     const statusRefresh = api.refreshReviewStatuses(id).catch(() => null);
     // #321: stack data rides the same load/Refresh (one paged query per repo).
-    void api.repoStacks(id).then((r) => { if (loadSeq.current === seq) setStacks(r.stacks); }).catch(() => {});
+    // #447: the result replaces the kept copy, on screen and in storage.
+    // A failed refresh keeps the markers already shown.
+    void api.repoStacks(id).then((r) => {
+      if (loadSeq.current !== seq) return;
+      setStacks(r.stacks);
+      try {
+        setKeptStacks(id, r.stacks);
+      } catch {
+        // Storage is best effort; the rendered markers are already updated.
+      }
+    }).catch(() => {
+      // Best effort: a failed refresh keeps the shown markers.
+    });
     // #383: the one managed-clone fetch per load, off the critical path.
     // Nothing waits on it: the fetch runs while the lists land, and only
     // once every list has settled does its outcome apply below (branches
@@ -986,6 +1000,8 @@ export function StartPage(): React.JSX.Element {
       setAuthorSearch(null);
       setListsHaveMore(false);
       setMoreError(null);
+      const keptStacks = getKeptStacks(id);
+      setStacks(keptStacks?.stacks ?? {});
       const kept = getKeptLists(id);
       if (kept) {
         setAuthoring(kept.authoring);
@@ -1096,6 +1112,16 @@ export function StartPage(): React.JSX.Element {
     }
     setAuthoring((prev) => appendChanges(prev, a.value.changes));
     setRequested((prev) => appendChanges(prev, r.value.changes));
+    // #447: the appended page joins the kept default view (fetch time
+    // untouched), so a reload first-paints every loaded page, not just
+    // the first. A typed search never touches the kept lists (#307).
+    if (authorSearch === null) {
+      try {
+        appendKeptPage(selectedId, a.value.changes, r.value.changes);
+      } catch {
+        // Storage is best effort; the rendered rows are already updated.
+      }
+    }
     setPageCursors((prev) =>
       mergePageCursors(mergePageCursors(prev, "authoring", a.value.cursor), "review-requested", r.value.cursor),
     );
@@ -1129,6 +1155,14 @@ export function StartPage(): React.JSX.Element {
         if (cancelled) return;
         setRepos(r.repos);
         setReposLoaded(true);
+        setReposError(false);
+        // #447: the last successful repos list shows on first paint; a
+        // failed refresh keeps it with the note below.
+        try {
+          setKeptRepos(r.repos);
+        } catch {
+          // Storage is best effort; the rendered list is already updated.
+        }
         // Kept lists (#90) must not outlive their repo: drop entries for
         // repos no longer listed (removed repo, changed login's list).
         try {
@@ -1169,23 +1203,39 @@ export function StartPage(): React.JSX.Element {
       });
     // Demo entry (repo-less `demo` change): no tokens, same pipeline path.
     // It renders as a row inside the Reviews list (see below).
+    // #447: the last successful entry shows on first paint.
     api
       .repoChanges("demo")
       .then((r) => {
-        if (!cancelled) setDemo(r.changes.filter((c) => c.kind === "demo"));
+        if (cancelled) return;
+        const changes = r.changes.filter((c) => c.kind === "demo");
+        setDemo(changes);
+        try {
+          setKeptDemo(changes);
+        } catch {
+          // Storage is best effort; the rendered entry is already updated.
+        }
       })
       .catch(() => {
-        // Demo unavailable: the entry stays hidden.
+        // Demo unavailable: the kept entry (if any) stays shown.
       });
     void loadSessions();
     // Readiness fills in after first paint (never blocks page load).
+    // #447: the last successful checks show on first paint; a failed
+    // refresh keeps them.
     api
       .readiness()
       .then((r) => {
-        if (!cancelled) setReadiness(r.checks);
+        if (cancelled) return;
+        setReadiness(r.checks);
+        try {
+          setKeptReadiness(r.checks);
+        } catch {
+          // Storage is best effort; the rendered callouts are already updated.
+        }
       })
       .catch(() => {
-        if (!cancelled) setReadiness(null);
+        // Readiness unknown (offline/gh down): keep what is shown.
       });
     return () => {
       cancelled = true;
@@ -1284,6 +1334,11 @@ export function StartPage(): React.JSX.Element {
     try {
       const r = await api.readiness(true);
       setReadiness(r.checks);
+      try {
+        setKeptReadiness(r.checks);
+      } catch {
+        // Storage is best effort; the rendered callouts are already updated.
+      }
     } catch (err) {
       toast(`Couldn't re-check: ${friendlyError(err)}`);
     } finally {
@@ -1698,7 +1753,10 @@ export function StartPage(): React.JSX.Element {
               waits on the lists; the lists track loading / loaded / failed
               per selection below it. Document reviews live on the
               documents screen (the top-bar icon). */}
-          {!reposLoaded || realRepos.length === 0 ? (
+          {/* #447: the kept repos list renders before the fetch settles,
+              so the selector and everything below show on first paint.
+              A failed refresh keeps it with the note below. */}
+          {realRepos.length === 0 ? (
             reposLoaded ? (
               <div data-testid="no-repos">
                 <div className="divider">Repos</div>
@@ -1726,6 +1784,11 @@ export function StartPage(): React.JSX.Element {
             </>
           ) : (
             <>
+              {reposError ? (
+                <p className="hint" role="alert" data-testid="repos-error">
+                  Couldn&apos;t refresh the repo list — showing the last known repos.
+                </p>
+              ) : null}
               {renderPrOpener()}
               {ghProblem ? (
                 <p className="hint" data-testid="newreview-gh-hint">
