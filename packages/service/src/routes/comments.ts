@@ -161,7 +161,7 @@ export async function registerComments(app: FastifyInstance, ctx?: ServiceContex
     if (typeof body !== "object" || Array.isArray(body)) {
       return reply.code(400).send({ error: "invalid comment patch body" });
     }
-    const { post, draft, open, reply: replyBox, followupDraft, pinned } = body as typeof body & { followupDraft?: string | null };
+    const { post, draft, open, pinned } = body;
     if (post !== undefined && typeof post !== "boolean") {
       return reply.code(400).send({ error: "post must be a boolean" });
     }
@@ -171,16 +171,13 @@ export async function registerComments(app: FastifyInstance, ctx?: ServiceContex
     if (open !== undefined && typeof open !== "boolean") {
       return reply.code(400).send({ error: "open must be a boolean" });
     }
-    if (replyBox !== undefined && replyBox !== null && typeof replyBox !== "string") {
-      return reply.code(400).send({ error: "reply must be a string or null" });
-    }
-    if (followupDraft !== undefined && followupDraft !== null && typeof followupDraft !== "string") {
-      return reply.code(400).send({ error: "followupDraft must be a string or null" });
-    }
+    // Issue #444: no `reply`/`followupDraft` — Reply-box drafts live in
+    // the browser's localStorage, never in the snapshot. Unknown fields
+    // are ignored (old clients' saves simply stop arriving).
     if (pinned !== undefined && typeof pinned !== "boolean") {
       return reply.code(400).send({ error: "pinned must be a boolean" });
     }
-    if (post === undefined && draft === undefined && open === undefined && replyBox === undefined && followupDraft === undefined && pinned === undefined) {
+    if (post === undefined && draft === undefined && open === undefined && pinned === undefined) {
       return reply.code(400).send({ error: "nothing to update" });
     }
     if (!reviews.getSnapshot(id)) return reply.code(404).send({ error: `unknown review ${id}` });
@@ -189,9 +186,10 @@ export async function registerComments(app: FastifyInstance, ctx?: ServiceContex
         const found = (draftState.annotations as Array<Thread>).find((a) => a.id === commentId);
         if (!found) throw new Error(`unknown comment ${commentId}`);
         // Issue #273/#339: one thread kind — post/draft (Outbox), open,
-        // reply/followupDraft boxes, and pin apply to every thread,
-        // whatever kind of reply started it. Submit and the Outbox only
-        // ever carry kind === "comment" replies (never agent text).
+        // and pin apply to every thread, whatever kind of reply started
+        // it. Submit and the Outbox only ever carry kind === "comment"
+        // replies (never agent text). Issue #444: the Reply-box draft
+        // fields are gone (browser localStorage now).
         if (found.type !== "thread" && found.type !== "link") {
           throw new Error(`unknown comment ${commentId}`);
         }
@@ -202,16 +200,6 @@ export async function registerComments(app: FastifyInstance, ctx?: ServiceContex
           delete found.draft;
         } else if (draft !== undefined) {
           found.draft = draft;
-        }
-        if (replyBox === null) {
-          delete found.reply;
-        } else if (replyBox !== undefined) {
-          found.reply = replyBox;
-        }
-        if (followupDraft === null) {
-          delete found.followupDraft;
-        } else if (followupDraft !== undefined) {
-          found.followupDraft = followupDraft;
         }
       });
     } catch (err) {

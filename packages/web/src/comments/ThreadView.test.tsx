@@ -96,7 +96,7 @@ describe("ThreadView reply box", () => {
     expect(screen.getByLabelText("Reply")).toHaveValue("unsent draft");
   });
 
-  test("Discard clears the follow-up draft on an existing thread", async () => {
+  test("Discard clears the follow-up draft locally, with no server draft write", async () => {
     const found = useReview.getState().snapshot?.annotations[0] as Thread;
     const updateSpy = vi.spyOn(api, "updateComment").mockResolvedValue({ ok: true });
     render(<MemoryRouter><ThreadView reviewId={REVIEW_ID} thread={found} /></MemoryRouter>);
@@ -104,7 +104,10 @@ describe("ThreadView reply box", () => {
       const box = screen.getByLabelText("Reply") as HTMLTextAreaElement;
       fireEvent.change(box, { target: { value: "to clear" } });
       fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-      expect(updateSpy).toHaveBeenCalledWith(REVIEW_ID, found.id, { followupDraft: null });
+      // Issue #444: the draft lives in localStorage now — Discard never
+      // PATCHes a draft field, and clears the stored value.
+      expect(updateSpy).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem(`unvibe:draft:${REVIEW_ID}:${found.id}:followup`)).toBeNull();
       await vi.advanceTimersByTimeAsync(500);
       expect(screen.getByLabelText("Reply")).toHaveValue("");
     } finally {
@@ -135,7 +138,7 @@ describe("ThreadView reply box", () => {
   });
 
   test("a new comment offers Save and deletes on Discard", async () => {
-    const fresh = thread({ replies: [], reply: "" });
+    const fresh = thread({ replies: [] });
     useReview.getState().setSnapshot({ ...useReview.getState().snapshot!, annotations: [fresh] });
     const deleteSpy = vi.spyOn(api, "deleteComment").mockResolvedValue({ ok: true });
     render(<MemoryRouter><ThreadView reviewId={REVIEW_ID} thread={fresh} /></MemoryRouter>);

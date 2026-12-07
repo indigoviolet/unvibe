@@ -2359,16 +2359,19 @@ test.describe("L4 ask writing and recovery (slow replay)", () => {
       const draft = card.getByPlaceholder(/Ask a follow-up/);
       await expect.soft(draft).toBeVisible();
       await draft.fill("One more thing about folds?");
-      // The client shows working at once; kill only once the server-side
-      // turn is filling AND the typed draft has reached the server (the
-      // box debounces its persist), so the restart reliably marks the
-      // turn failed with the draft stored.
+      // Issue #444: the draft lives in the browser's localStorage now
+      // (keyed by review + thread), never on the server. Kill only once
+      // the server-side turn is filling AND the debounced draft has
+      // reached localStorage, so the restart reliably marks the turn
+      // failed with the draft stored.
+      const threadId = await card.getAttribute("data-thread");
+      expect(threadId).toBeTruthy();
+      const storageKey = `unvibe:draft:${reviewId}:${threadId}:followup`;
       await expect
         .soft.poll(
           async () => {
             const snap = (await apiJson(s, "GET", `/api/reviews/${reviewId}`)).json as {
               annotations?: {
-                reply?: string;
                 replies?: { question: string | null; working: string | null }[];
               }[];
             };
@@ -2376,14 +2379,18 @@ test.describe("L4 ask writing and recovery (slow replay)", () => {
             const filling = anns
               .flatMap((a) => a.replies ?? [])
               .some((t) => t.question === "And a bare LF?" && t.working !== null);
-            const drafted = anns.some((a) => (a as { followupDraft?: string }).followupDraft === "One more thing about folds?");
-            return filling && drafted;
+            const drafted = await page.evaluate((k) => window.localStorage.getItem(k), storageKey);
+            return filling && drafted === "One more thing about folds?";
           },
           { timeout: 60_000 },
         )
         .toBe(true);
+      // Restart on the SAME port: localStorage is per-origin, and the
+      // draft must still be there after the restart (as in production,
+      // where the port is stable).
+      const oldPort = new URL(s.origin).port;
       s.killHard();
-      s = await startService(slowDir, { agent: "replay", extraEnv: SLOW_ENV, label: "l4slow" });
+      s = await startService(slowDir, { agent: "replay", extraEnv: SLOW_ENV, label: "l4slow", port: oldPort });
       slow = s;
     });
 
