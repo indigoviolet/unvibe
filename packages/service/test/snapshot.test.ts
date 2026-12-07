@@ -31,8 +31,9 @@ describe("snapshot build", () => {
     // (issue #387: slower rewrites run on demand, which the builder
     // does not consume). Journey-only manifest entries (the #413
     // explain-pass reply, the keyed #417/#430 reader replies) are not
-    // demo content and are skipped by the builder.
-    expect(counts).toHaveLength(60);
+    // demo content and are skipped by the builder. Keyed hunk replies
+    // (the #417 scratch hunks, the #443 related-PRs hunk) are counted.
+    expect(counts).toHaveLength(61);
     expect(snapshot.files.map((f) => [f.fileKey, f.hunks.length])).toEqual([
       ["src-urllib3-connection.py", 2],
       ["test-test_connection.py", 3],
