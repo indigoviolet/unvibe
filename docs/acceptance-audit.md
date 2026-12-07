@@ -5038,3 +5038,43 @@ muse-spark-1.3-contributor plus the prompt hash of the shipped prompts.
   seeded thread set); the L-series journeys, tour scenes and the
   static-demo spec assert the new guide text; the visual tour was
   reviewed frame by frame.
+
+## Addendum: #443 — Related PRs card (branch `feat/related-prs-card`)
+
+- **Which PRs:** this PR's stack chain plus PRs explicitly referenced in
+  its description or diff (`#123`, `owner/repo#123`,
+  `https://github.com/owner/repo/pull/123`). No overlap/related-by-files
+  PRs. Stack detection reuses the #321 logic through ONE shared source:
+  `fetchOpenPrs` (the one paged GraphQL query) + `resolveStacksForRepo`
+  (native wins, inferred fills the rest via the new shared
+  `mergeStackSources`) serve both the start page's stack markers and the
+  card; start-page markers keep working unchanged.
+- **Data:** fetched at open (ingest, before the pipeline starts so the
+  reader sees it) and on Pull (refresh), no background polling. Stored
+  as optional `relatedPrs` on the snapshot (number, repo, title, state,
+  base/head, URL, description trimmed to 600 chars, relation
+  earlier/later/referenced with stack position/size) — optional, so
+  `DATA_FORMAT` stays 12. The guide card is never rewritten on Pull
+  (#413); Re-do picks the new data up.
+- **Reader (no extra agent call):** a `related_prs` prompt variable
+  carries the context section (up to 10 PRs, ~600 chars of description
+  each, ~6k chars total) plus the card instruction; it renders `""`
+  without related PRs, so the no-related render is byte-identical to
+  today's (prompt goldens unchanged, no `UPDATE_GOLDENS` diff). The
+  Related PRs card lands third, immediately after "The central idea"
+  (index 1 would steal the `central` card id and fail the required-shape
+  check — the issue's "right after The problem" read as right after the
+  opening pair). Each PR is a plain external Markdown link (existing
+  render: `target="_blank"`, never in-app), so no new link-token kind.
+  The #430 required-shape check is unchanged: the card is optional, never
+  required.
+- Evidence: shared `test/related-prs.test.ts` (extraction incl.
+  cross-repo/dedupe/self-reference, trim, section, shells) and
+  `test/stacks.test.ts` (merge: native wins, inferred fills); service
+  `test/reader-related-prs-443.test.ts` (fake runner: section present
+  only with related PRs; card link external); journey
+  `e2e/journeys/j443-related-prs.spec.ts` (real service, replay +
+  stub `gh` stack: stored order 11-earlier/13-later/20/21-referenced,
+  prompt section, card third with links in order); frame
+  `packages/web/visual-tour/related-prs-1440-light.png` (1440 light
+  Default, inspected). Full gates not yet run.

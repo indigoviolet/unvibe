@@ -21,6 +21,12 @@
     },
     {
       "kind": "reader",
+      "key": "related-prs",
+      "pattern": "related-prs-marker",
+      "file": "reader-related-prs.md"
+    },
+    {
+      "kind": "reader",
       "key": "shape-onecard-a",
       "pattern": "shape-alpha-marker-one",
       "file": "reader-shape-onecard-a.md"
