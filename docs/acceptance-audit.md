@@ -1507,11 +1507,20 @@ needed (that deviation is closed, not added).
   same cap; reader, base, second-opinion, prompt preview and debug page
   all build from the one ladder call; the explain pass caps
   `x_hunks`. Under the budgets every builder is byte-identical to
-  before (`prompt-goldens.test.ts` unchanged). Follow-up: the cap holds
-  for the assembled base message, not per section — `buildBasePack`
-  gives hunk summaries only what is left of the cap after L1+L1b+L2
-  (floor 500 tokens so counts always fit) and asserts the total; the
-  prompts preview and `changed_hunks` budget leftovers the same way.
+  before (`prompt-goldens.test.ts` unchanged). (#445) The cap holds for
+  the whole assembled pack, not per section: `buildBasePack` measures
+  L1b + L2 first and gives L1 what's left (reserving room for L1's
+  cheapest tier plus the 500-token summaries floor), so L1 steps down
+  its existing rungs as the guide grows; when L1b and L2 alone exceed
+  the cap they trim by their own rules first — L2 summarises finding
+  bodies away, then cuts later cards to titles, then pins drop oldest
+  first — each with the same "left out to fit" notice style (pins name
+  `get_code`); hunk summaries keep getting only the leftover. The pack
+  never throws for size: the plain error naming the PR size survives
+  only for the genuinely impossible case (fixed content alone exceeds
+  the budget). Under the budgets every layer is byte-identical to
+  before. The prompts preview and `changed_hunks` budget leftovers the
+  same way as before.
   Cost: rungs render lazily in order (small reviews pay for the first
   rung only), token counting is allocation-free (`countCodePoints`),
   and `capChangedHunks` keeps a running total instead of re-joining per
