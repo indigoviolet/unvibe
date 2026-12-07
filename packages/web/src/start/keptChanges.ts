@@ -500,7 +500,6 @@ export function setKeptLists(repoId: string, input: KeptListsInput): KeptLists {
   const kept: KeptLists = { ...input, fetchedAt: Date.now() };
   if (!repoId || repoId === "demo") return kept;
   try {
-    const m = memDoc();
     const e = repoEntry(repoId);
     e.lists = kept;
     saveExcept(sectionOf("repoLists", repoId));
