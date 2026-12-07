@@ -8,7 +8,7 @@ import { JobQueue } from "../src/jobs/queue.js";
 import { createApp } from "../src/server.js";
 import { DEFAULT_SETTINGS, SettingsStore, StaticModelCatalog, type ModelCatalog, type OfferedModels, type OfferedThinking } from "../src/settings/index.js";
 import type { ModelInfo } from "@unvibe/shared";
-import { GUIDE_PERSONA_ID } from "@unvibe/shared";
+import { BASE_PROMPT_CAP_TOKENS, GUIDE_PERSONA_ID } from "@unvibe/shared";
 
 function makeStore(): SettingsStore {
   const db = openDatabase(":memory:");
@@ -81,6 +81,34 @@ describe("SettingsStore", () => {
       expect.stringContaining("experimental must be"),
     ]);
     expect(store.get().experimental).toEqual({ explainTerms: false, markdownDocs: true });
+  });
+
+  it("budgets default to the raised caps; the diff limit cannot exceed the prompt cap (issue #446)", () => {
+    const store = makeStore();
+    expect(store.get().promptSizeLimitTokens).toBe(BASE_PROMPT_CAP_TOKENS);
+    expect(store.get().promptSizeLimitTokens).toBe(400_000);
+    expect(store.get().inlineBudgetTokens).toBe(200_000);
+    // Both at once, diff above prompt: rejected, nothing persists.
+    expect(store.update({ promptSizeLimitTokens: 10_000, inlineBudgetTokens: 20_000 }).errors).toMatchObject([
+      expect.stringContaining("inlineBudgetTokens"),
+    ]);
+    expect(store.get().promptSizeLimitTokens).toBe(400_000);
+    // Lowering only the prompt limit below the stored diff limit is
+    // rejected too: the merged result is validated, not just the patch.
+    expect(store.update({ inlineBudgetTokens: 50_000 }).errors).toBeUndefined();
+    expect(store.update({ promptSizeLimitTokens: 40_000 }).errors).toMatchObject([
+      expect.stringContaining("inlineBudgetTokens"),
+    ]);
+    expect(store.get().promptSizeLimitTokens).toBe(400_000);
+    // Consistent lowers pass; non-integers and zero fail.
+    expect(store.update({ promptSizeLimitTokens: 40_000, inlineBudgetTokens: 30_000 }).errors).toBeUndefined();
+    expect(store.get().promptSizeLimitTokens).toBe(40_000);
+    // Zero fails the range check and, with the stored 30k diff limit,
+    // the cross-check too (both messages are kept). A fraction fails
+    // only the integer check (the cross-check needs integers).
+    expect(store.update({ promptSizeLimitTokens: 0 }).errors).toHaveLength(2);
+    expect(store.update({ promptSizeLimitTokens: 1.5 }).errors).toHaveLength(1);
+    expect(store.get().promptSizeLimitTokens).toBe(40_000);
   });
 
   it("persists the hunk summary limit and rejects out-of-range values (issue #376)", () => {
@@ -259,6 +287,52 @@ describe("settings + jobs routes", () => {
 
       const missing = await app.inject({ method: "GET", url: "/api/models", headers: auth });
       expect(missing.statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("PUT /api/settings rejects a diff limit above the prompt limit (issue #446)", async () => {
+    const db = openDatabase(":memory:");
+    migrate(db);
+    const { app } = await createApp("tok", {settings: new SettingsStore(db),
+      models: new StaticModelCatalog(),
+      jobs: new JobQueue(), autoPipeline: false});
+    const auth = { authorization: "Bearer tok" };
+    try {
+      const both = await app.inject({
+        method: "PUT",
+        url: "/api/settings",
+        headers: auth,
+        payload: { promptSizeLimitTokens: 5000, inlineBudgetTokens: 6000 },
+      });
+      expect(both.statusCode).toBe(400);
+      expect(both.json().errors).toEqual(expect.arrayContaining([expect.stringContaining("inlineBudgetTokens")]));
+      // Lowering only the prompt limit below the stored diff limit fails too.
+      const lower = await app.inject({
+        method: "PUT",
+        url: "/api/settings",
+        headers: auth,
+        payload: { inlineBudgetTokens: 8000 },
+      });
+      expect(lower.statusCode).toBe(200);
+      const bad = await app.inject({
+        method: "PUT",
+        url: "/api/settings",
+        headers: auth,
+        payload: { promptSizeLimitTokens: 7000 },
+      });
+      expect(bad.statusCode).toBe(400);
+      // A consistent pair saves and reads back.
+      const good = await app.inject({
+        method: "PUT",
+        url: "/api/settings",
+        headers: auth,
+        payload: { promptSizeLimitTokens: 9000, inlineBudgetTokens: 8000 },
+      });
+      expect(good.statusCode).toBe(200);
+      expect(good.json().promptSizeLimitTokens).toBe(9000);
+      expect(good.json().inlineBudgetTokens).toBe(8000);
     } finally {
       await app.close();
     }

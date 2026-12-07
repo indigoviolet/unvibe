@@ -354,7 +354,14 @@ export interface PromptsRouteDeps {
    * Issue #393: `personas` (when present) names the entries behind
    * `GET /api/prompt-forks`.
    */
-  settings?: { get(): { fullAccess: boolean; personas?: Persona[] } };
+  settings?: {
+    get(): {
+      fullAccess: boolean;
+      personas?: Persona[];
+      inlineBudgetTokens?: number;
+      promptSizeLimitTokens?: number;
+    };
+  };
 }
 
 /** An expanded prompt with its layer spans (extends the shared contract). */
@@ -421,7 +428,13 @@ const PH = {
 };
 
 /** Expand every template against the snapshot. Pure given the library. */
-export function expandAll(lib: TemplateLibrary, snapshot: PromptReviewSnapshot, access: AccessMode = "lockdown"): ExpandedPrompt[] {
+/** Issue #446: budget overrides for the `?review=` preview (the Debug page passes the live settings). */
+export interface ExpandBudgets {
+  inlineBudgetTokens?: number;
+  baseCapTokens?: number;
+}
+
+export function expandAll(lib: TemplateLibrary, snapshot: PromptReviewSnapshot, access: AccessMode = "lockdown", budgets: ExpandBudgets = {}): ExpandedPrompt[] {
   const render = (name: string, values: RenderValues): string => {
     const t = lib.get(name);
     if (!t) throw new Error(`prompt template missing: ${name}`);
@@ -432,12 +445,13 @@ export function expandAll(lib: TemplateLibrary, snapshot: PromptReviewSnapshot, 
   // the lock-down wording, or the full-access allowed/forbidden list.
   const l0 = renderSystemPrompt(lib, access);
   // One ladder call (issue #107): the preview shows the same capped halves
-  // the pipeline sends, from the same rung.
-  const ladder = buildLadder(snapshot);
+  // the pipeline sends, from the same rung. Issue #446: the live budgets,
+  // so the preview matches the pack agents receive.
+  const ladder = buildLadder(snapshot, { ...budgets });
   const blurb = ladder.source;
   const diff = ladder.diff;
   const l1full = { text: ladder.text };
-  const l1b = buildL1bPinned(snapshot.pinnedCode);
+  const l1b = buildL1bPinned(snapshot.pinnedCode, { ...(budgets.baseCapTokens !== undefined ? { baseCapTokens: budgets.baseCapTokens } : {}) });
   const guide = buildGuideSection(snapshot);
   const concepts = buildConceptsSection(snapshot);
   const glossary = buildGlossarySection(snapshot);
@@ -447,8 +461,9 @@ export function expandAll(lib: TemplateLibrary, snapshot: PromptReviewSnapshot, 
     charTokenEstimator.estimateTokens(ladder.text) +
     charTokenEstimator.estimateTokens(l1b) +
     charTokenEstimator.estimateTokens(`${guide}\n${concepts}\n${glossary}`);
+  const cap = budgets.baseCapTokens ?? DEFAULT_BASE_PROMPT_CAP_TOKENS;
   const hunkSummaries = buildHunkSummaries(snapshot, {
-    baseCapTokens: Math.max(DEFAULT_LEFTOVER_FLOOR_TOKENS, DEFAULT_BASE_PROMPT_CAP_TOKENS - previewUsed),
+    baseCapTokens: Math.max(DEFAULT_LEFTOVER_FLOOR_TOKENS, cap - previewUsed),
   });
   const changeList = formatChangeList(
     filterChangeList(snapshot.log, { lastSeenSeq: 0 }).slice(-10),
@@ -644,7 +659,11 @@ export async function registerPrompts(
       if (!snapshot) return reply.code(404).send({ error: `unknown review ${query.review}` });
       try {
         const access = deps.settings ? accessModeOf(deps.settings.get()) : "lockdown";
-        (body as PromptsResponse & { expanded: ExpandedPrompt[] }).expanded = expandAll(lib, snapshot, access);
+        const stored = deps.settings?.get();
+        (body as PromptsResponse & { expanded: ExpandedPrompt[] }).expanded = expandAll(lib, snapshot, access, {
+          ...(stored?.inlineBudgetTokens !== undefined ? { inlineBudgetTokens: stored.inlineBudgetTokens } : {}),
+          ...(stored?.promptSizeLimitTokens !== undefined ? { baseCapTokens: stored.promptSizeLimitTokens } : {}),
+        });
       } catch (err) {
         return reply
           .code(500)

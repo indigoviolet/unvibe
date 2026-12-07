@@ -84,6 +84,8 @@ export interface ExplainPassDeps {
    */
   guidePersonaId?: string;
   lens?: string;
+  /** Issue #446: hard cap for `{{x_hunks}}`; defaults to the prompt cap constant. */
+  promptCapTokens?: number;
 }
 
 /** Format one hunk for the `{{x_hunks}}` variable. */
@@ -321,7 +323,14 @@ export function enqueueExplainPass(
       const live = deps.reviews.getSnapshot(opts.reviewId) ?? snapshot;
       const baseline = opts.baseline ?? resolveSinceBaseline(live);
       const since = opts.since ?? live.sinceHunks ?? { added: [], changed: [] };
-      const vars = buildExplainVariables(live, since, { baseline });
+      const vars = buildExplainVariables(
+        live,
+        since,
+        {
+          baseline,
+          ...(deps.promptCapTokens !== undefined ? { capTokens: deps.promptCapTokens } : {}),
+        },
+      );
       // Issue #393: fork template + the review's Guide persona lens
       // (built-in: shared template, no lens — exactly as before).
       const forkGuide = deps.guidePersonaId !== undefined && deps.guidePersonaId !== GUIDE_PERSONA_ID;

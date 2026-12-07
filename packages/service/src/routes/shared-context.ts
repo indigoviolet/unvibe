@@ -82,6 +82,9 @@ export async function registerSharedContext(app: FastifyInstance, ctx: Ctx): Pro
       ...(settings?.inlineBudgetTokens !== undefined
         ? { inlineBudgetTokens: settings.inlineBudgetTokens }
         : {}),
+      ...(settings?.promptSizeLimitTokens !== undefined
+        ? { baseCapTokens: settings.promptSizeLimitTokens }
+        : {}),
     });
 
     const stats = ctx.sharedctx?.statsForReview(id) ?? [];

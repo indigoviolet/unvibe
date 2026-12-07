@@ -174,7 +174,13 @@ describe("L1 ladder (#107)", () => {
   });
 
   it("drops guide-cited hunks last, with a notice, when they alone exceed the cap", () => {
-    const giant = Array.from({ length: 20000 }, (_, i) => ({ kind: "add" as const, text: `line ${i} pad pad pad pad` }));
+    // Fixed-width 48-char lines (~12 tokens each); enough of them that
+    // the single hunk alone exceeds the cap, derived from the cap (#446).
+    const lines = Math.ceil((DEFAULT_BASE_PROMPT_CAP_TOKENS * 4) / 48) + 50;
+    const giant = Array.from({ length: lines }, (_, i) => ({
+      kind: "add" as const,
+      text: `L${String(i).padStart(6, "0")} ${"x".repeat(40)}`,
+    }));
     const snap = testSnapshot(1, 1);
     snap.files[0].hunks[0].lines = giant;
     snap.files[0].hunks[0].citedByGuide = true;
@@ -195,8 +201,12 @@ describe("L1 ladder (#107)", () => {
   });
 
   it("caps the hunk-summaries section: cited rows survive, the rest become counts", () => {
+    // Enough summary rows (~18 tokens each) that the section alone
+    // exceeds the cap, derived from the cap (#446).
+    const files = Math.ceil(DEFAULT_BASE_PROMPT_CAP_TOKENS / 40) + 200;
+    const total = files * 3;
     const citedFile = "src-mod0.py";
-    const snap = testSnapshot(3000, 3, {
+    const snap = testSnapshot(files, 3, {
       summaries: true,
       cited: new Set([`${citedFile}:hx-${citedFile}-0`]),
     });
@@ -205,7 +215,7 @@ describe("L1 ladder (#107)", () => {
     expect(a).toBe(b);
     expect(charTokenEstimator.estimateTokens(a)).toBeLessThanOrEqual(DEFAULT_BASE_PROMPT_CAP_TOKENS);
     expect(a).toContain(`Summary of src/mod0.py hunk 0.`);
-    expect(a).toContain("- hunks: 9000 (9000 with summaries)");
+    expect(a).toContain(`- hunks: ${total} (${total} with summaries)`);
     expect(a).toContain("get_hunk");
   });
 });
