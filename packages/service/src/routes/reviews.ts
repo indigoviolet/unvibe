@@ -1233,6 +1233,8 @@ export async function registerReviews(
       if (resolved.baseline.kind === "version" && resolved.baseline.version >= snapshot.review.currentVersion) {
         return reply.code(409).send({ error: "Nothing to explain: X is the current head" });
       }
+      // Issue #446: the explain pass caps `{{x_hunks}}` at the prompt size limit.
+      const explainCap = (deps as RouteDeps).settings?.get()?.promptSizeLimitTokens;
       const job = enqueueExplainPass(
         {
           jobs: deps.jobs,
@@ -1244,6 +1246,7 @@ export async function registerReviews(
           model,
           effort,
           ...(explainGuideId !== undefined ? { guidePersonaId: explainGuideId, lens: explainLens } : {}),
+          ...(explainCap !== undefined ? { promptCapTokens: explainCap } : {}),
         },
         { reviewId: id, toVersion: snapshot.review.currentVersion, baseline: resolved.baseline, since: resolved.since },
       );
