@@ -414,6 +414,9 @@ export async function runConversationTurn(
     variables = minimalTurnVariables(latest, opts.anchor, { ...minimalInput, threadText: opts.transcript ?? "(none)" });
   }
   const capture = captureJobId();
+  // Issue #453: finished-block high-water mark for the onPartial gate
+  // below (persist only when the count grows). Per turn by closure.
+  let lastPartialBlocks = 0;
   const replay = isReplayRunner(pipeline.runner) ? { kind: opts.replayKind } : undefined;
   // Connection retry (#51): a continued turn that observably hits a dead
   // review-MCP URL falls back to a fresh fork with the full first-turn
@@ -470,6 +473,12 @@ export async function runConversationTurn(
       // matches one block.
       const blocks = dedupeBlockIds(cards.flatMap((c) => c.blocks));
       if (blocks.length === 0) return;
+      // Issue #453: persist only when the finished block count grows —
+      // not on every text delta that merely extends the last block. The
+      // streaming text stays live through WS text events; the snapshot
+      // catches up here and at the final apply.
+      if (blocks.length <= lastPartialBlocks) return;
+      lastPartialBlocks = blocks.length;
       void reviews
         .mutate(reviewId, (draft) => {
           const found = (draft.annotations as unknown as Thread[]).find((a) => a.id === annotationId);
@@ -556,7 +565,7 @@ export async function runConversationTurn(
         found.jobId = undefined;
         // Promoted mid-fill: the page card is the visible copy.
         mirrorPromotedAnswer(draft, replyId);
-      });
+      }, "conversation-final");
       // New turn content enters the log in full (PRD §9.3 `new-card`).
       // Awaited so tests observe the entry once the fill settles. Runs
       // before the promoted-turn drop below: the event is built from the
@@ -608,7 +617,7 @@ export async function runConversationTurn(
         // A failed promoted turn stays retryable from the page: its
         // (emptied) blocks still mirror (issue #152).
         mirrorPromotedAnswer(draft, replyId);
-      });
+      }, "conversation-error");
       // Failures produce no shared knowledge: visible error only, no log.
       return message;
     },

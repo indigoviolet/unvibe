@@ -34,7 +34,7 @@ import { postureFor } from "@unvibe/shared";
 import { hasLeadingNarration, stripLeadingNarration } from "@unvibe/shared";
 import { GUIDE_PERSONA_ID } from "@unvibe/shared";
 import { validateTarget } from "../validate/index.js";
-import type { HunkReplyResult, HunkSummaryCandidate } from "@unvibe/shared";
+import type { HunkReplyResult, HunkScoreLevel, HunkSummaryCandidate } from "@unvibe/shared";
 import { attachPartialUsage, DegradedConnError, DegradedTurnError, partialUsageOf, RetryableError, type PartialUsageCarrier } from "../jobs/errors.js";
 import type { JobQueue } from "../jobs/index.js";
 import { McpRegistry } from "../mcp/index.js";
@@ -353,6 +353,15 @@ export type TurnDisposition =
   | { kind: "fail-conn"; message: string }
   | { kind: "fail-empty"; message: string }
   | { kind: "keep"; reason: string };
+
+/**
+ * Issue #453 batching windows: usage totals flush at most every second
+ * per review (and always at job/stage end); hunk summaries batch on a
+ * short window (and always at hunk-pass end). The streaming UI stays
+ * live through WS text events; snapshots catch up within the window.
+ */
+const USAGE_FLUSH_MS = 1000;
+const HUNK_FLUSH_MS = 500;
 
 /**
  * Fence-tag language for a pinned path. No shared helper exists (pin
@@ -1632,6 +1641,20 @@ export class Pipeline {
    * routine, and a one-line change is never mechanical. Hiding still
    * follows `hiddenReason` alone — the score never hides or unhides.
    */
+  /**
+   * Issue #453: pending hunk summaries per review. A lone summary
+   * flushes at once (on-demand clicks stay instant); a burst batches on
+   * a short window and always at hunk-pass end — one mutate per flush,
+   * each summary still stored exactly once.
+   */
+  private pendingHunks = new Map<
+    string,
+    {
+      items: Array<{ contentHash: string; summary: string | undefined; hiddenReason: string | null; score: HunkScoreLevel }>;
+      timer?: NodeJS.Timeout;
+    }
+  >();
+
   private async applyHunkSummary(reviewId: string, contentHash: string, result: HunkReplyResult): Promise<void> {
     let hiddenReason = result.hiddenReason;
     const live = this.opts.reviews.getSnapshot(reviewId);
@@ -1640,22 +1663,65 @@ export class Pipeline {
       hiddenReason = null;
     }
     const score = resolveHunkScore(result.score, { isOneLine });
-    await this.opts.reviews.mutate(reviewId, (draft) => {
-      let state = draft.hunkStates.find((s) => s.contentHash === contentHash);
-      if (!state) {
-        state = { contentHash, folded: false, reviewed: false };
-        draft.hunkStates.push(state);
-      }
-      if (result.summary !== undefined) {
-        state.summary = result.summary;
-      }
-      state.score = score;
-      const fileHunk = draft.files.flatMap((f) => f.hunks).find((h) => h.contentHash === contentHash);
-      if (fileHunk) {
-        if (hiddenReason) fileHunk.hiddenReason = hiddenReason;
-        else delete fileHunk.hiddenReason;
-      }
-    }, "hunk-summary");
+    const pending = this.pendingHunks.get(reviewId) ?? { items: [] };
+    pending.items.push({ contentHash, summary: result.summary, hiddenReason, score });
+    this.pendingHunks.set(reviewId, pending);
+    // A lone summarizer flushes at once; a burst waits for the window.
+    // The current job is still open here, so "one or fewer" means alone.
+    const openSummarizers = this.opts.jobs
+      .listReviewStates(reviewId)
+      .filter(
+        (j) =>
+          (j.kind === "hunk-pass" || j.kind === "summarize") &&
+          (j.state === "queued" || j.state === "running" || j.state === "backing-off"),
+      ).length;
+    if (openSummarizers <= 1) {
+      await this.flushHunks(reviewId);
+      return;
+    }
+    if (pending.timer === undefined) {
+      pending.timer = setTimeout(() => {
+        pending.timer = undefined;
+        void this.flushHunks(reviewId);
+      }, HUNK_FLUSH_MS);
+      pending.timer.unref?.();
+    }
+  }
+
+  /** Flush a review's pending hunk summaries in one mutate. Never throws. */
+  async flushHunks(reviewId: string): Promise<void> {
+    const pending = this.pendingHunks.get(reviewId);
+    if (!pending || pending.items.length === 0) return;
+    if (pending.timer !== undefined) {
+      clearTimeout(pending.timer);
+      pending.timer = undefined;
+    }
+    this.pendingHunks.delete(reviewId);
+    const items = pending.items;
+    try {
+      await this.opts.reviews.mutate(reviewId, (draft) => {
+        for (const { contentHash, summary, hiddenReason, score } of items) {
+          let state = draft.hunkStates.find((s) => s.contentHash === contentHash);
+          if (!state) {
+            state = { contentHash, folded: false, reviewed: false };
+            draft.hunkStates.push(state);
+          }
+          if (summary !== undefined) {
+            state.summary = summary;
+          }
+          state.score = score;
+          const fileHunk = draft.files.flatMap((f) => f.hunks).find((h) => h.contentHash === contentHash);
+          if (fileHunk) {
+            if (hiddenReason) fileHunk.hiddenReason = hiddenReason;
+            else delete fileHunk.hiddenReason;
+          }
+        }
+      }, "hunk-summary");
+    } catch (err) {
+      console.warn(
+        `Pipeline: flushing ${items.length} hunk summaries for ${reviewId} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   // -- internals ------------------------------------------------------
@@ -2155,6 +2221,9 @@ export class Pipeline {
    * their job settles. Never rejects (`ingestTurn` is best-effort).
    */
   async finishBookkeeping(reviewId: string, task: () => Promise<void>): Promise<void> {
+    // Issue #453: the turn's usage lands with its bookkeeping, before
+    // the job settles — totals are never stale past job end.
+    await this.flushUsage(reviewId);
     const prev = this.bookkeepingTails.get(reviewId) ?? Promise.resolve();
     const cur = prev.then(task).then(
       () => undefined,
@@ -3296,7 +3365,7 @@ export class Pipeline {
   private autoSummaryBudgetUsed(reviewId: string, versionN: number): number {
     const base = `v${versionN}`;
     let used = 0;
-    for (const job of this.opts.jobs.listByReview(reviewId)) {
+    for (const job of this.opts.jobs.listReviewStates(reviewId)) {
       if (job.kind !== "hunk-pass" || job.state === "cancelled") continue;
       if ((job.dedupeKey?.split("|") ?? [])[3] === base) used++;
     }
@@ -3372,7 +3441,7 @@ export class Pipeline {
     );
     if (cited.size === 0) return [];
     const raiseQueuedCited = (hashes: ReadonlySet<string>): void => {
-      for (const job of this.opts.jobs.listByReview(reviewId)) {
+      for (const job of this.opts.jobs.listReviewStates(reviewId)) {
         if (job.kind !== "hunk-pass" || job.state !== "queued") continue;
         const anchor = job.dedupeKey?.split("|", 1)[0] ?? "";
         if (anchor.startsWith("hunk:") && hashes.has(anchor.slice("hunk:".length))) {
@@ -3513,7 +3582,7 @@ export class Pipeline {
       this.hunkPassCompleted.set(reviewId, completed);
       if (completed < expectedJobs) return;
       const errored = this.opts.jobs
-        .listByReview(reviewId)
+        .listReviewStates(reviewId)
         .some((j) => j.kind === "hunk-pass" && j.state === "error");
       if (!errored) this.setStage(reviewId, "hunk-pass", "done");
     } catch {
@@ -3540,7 +3609,7 @@ export class Pipeline {
     const plotlines = snapshot.plotlines ?? [];
     if (plotlines.length === 0) return [];
     const attempted = this.opts.jobs
-      .listByReview(reviewId)
+      .listReviewStates(reviewId)
       .some(
         (j) =>
           j.kind === "plotline-assign" &&
@@ -3947,9 +4016,17 @@ export class Pipeline {
     return null;
   }
 
-  private isCitedByGuide(reviewId: string, contentHash: string): boolean {
-    const snapshot = this.opts.reviews.getSnapshot(reviewId);
-    if (!snapshot) return false;
+  /**
+   * Issue #453: content hashes cited by the guide, rebuilt only when the
+   * snapshot rev moves. `isCitedByGuide` runs per hunk (hundreds of calls
+   * per pass over an unchanged guide); only card edits change the answer.
+   */
+  private citedHunksCache = new Map<string, { rev: number; hashes: Set<string> }>();
+
+  private citedHunks(reviewId: string, snapshot: ReviewSnapshot): Set<string> {
+    const hit = this.citedHunksCache.get(reviewId);
+    if (hit && hit.rev === snapshot.rev) return hit.hashes;
+    const hashes = new Set<string>();
     const targets = new Set<string>();
     for (const page of snapshot.pages) {
       for (const card of page.cards) {
@@ -3958,21 +4035,31 @@ export class Pipeline {
         }
       }
     }
+    const aliases = aliasesForReview(snapshot, this.opts.fixturesDir);
     for (const t of targets) {
       const parsed = parseId(t);
       if (!parsed) continue;
-      if (parsed.kind === "h" && parsed.contentHash === contentHash) return true;
+      if (parsed.kind === "h") {
+        hashes.add(parsed.contentHash);
+        continue;
+      }
       if (parsed.kind === "diff") {
-        const aliases = aliasesForReview(snapshot, this.opts.fixturesDir);
         const fk = aliases[parsed.fileKey] ?? parsed.fileKey;
         const file = snapshot.files.find((f) => f.fileKey === fk);
         if (!file) continue;
-        const hunk = file.hunks.find((h) => h.contentHash === contentHash);
-        if (!hunk) continue;
-        if (parsed.start <= hunk.newEnd && parsed.end >= hunk.newStart) return true;
+        for (const hunk of file.hunks) {
+          if (parsed.start <= hunk.newEnd && parsed.end >= hunk.newStart) hashes.add(hunk.contentHash);
+        }
       }
     }
-    return false;
+    this.citedHunksCache.set(reviewId, { rev: snapshot.rev, hashes });
+    return hashes;
+  }
+
+  private isCitedByGuide(reviewId: string, contentHash: string): boolean {
+    const snapshot = this.opts.reviews.getSnapshot(reviewId);
+    if (!snapshot) return false;
+    return this.citedHunks(reviewId, snapshot).has(contentHash);
   }
 
   private isOneLineChange(snapshot: ReviewSnapshot, contentHash: string): boolean {
@@ -4084,10 +4171,59 @@ export class Pipeline {
     if (carrier.partialUsageReported) return;
     carrier.partialUsageReported = true;
     ctx.reportUsage(usage);
-    await this.recordUsage(reviewId, usage);
+    this.recordUsage(reviewId, usage);
+    // Issue #453: an erroring turn's counted usage lands before the job
+    // settles as error (the partial-usage test reads it right after).
+    await this.flushUsage(reviewId);
   }
 
-  private async recordUsage(reviewId: string, usage: TokenUsage): Promise<void> {
+  /**
+   * Issue #453: pending usage totals per review. `recordUsage` only
+   * accumulates; one `usage-record` mutate flushes at most every
+   * `USAGE_FLUSH_MS`, at job end (`finishBookkeeping`,
+   * `reportPartialUsage`) and at stage transitions — never lost, rarely
+   * written. Callers may keep awaiting it (resolves at once).
+   */
+  private pendingUsage = new Map<
+    string,
+    { inputTokens: number; cachedReadTokens: number; cachedWriteTokens: number; outputTokens: number; timer?: NodeJS.Timeout }
+  >();
+  private lastUsageFlush = new Map<string, number>();
+
+  private recordUsage(reviewId: string, usage: TokenUsage): void {
+    const p = this.pendingUsage.get(reviewId) ?? {
+      inputTokens: 0,
+      cachedReadTokens: 0,
+      cachedWriteTokens: 0,
+      outputTokens: 0,
+    };
+    p.inputTokens += usage.inputTokens;
+    p.cachedReadTokens += usage.cachedReadTokens;
+    p.cachedWriteTokens += usage.cachedWriteTokens;
+    p.outputTokens += usage.outputTokens;
+    this.pendingUsage.set(reviewId, p);
+    const last = this.lastUsageFlush.get(reviewId) ?? 0;
+    if (Date.now() - last >= USAGE_FLUSH_MS) {
+      void this.flushUsage(reviewId);
+    } else if (p.timer === undefined) {
+      p.timer = setTimeout(() => {
+        p.timer = undefined;
+        void this.flushUsage(reviewId);
+      }, USAGE_FLUSH_MS);
+      p.timer.unref?.();
+    }
+  }
+
+  /** Flush a review's pending usage totals in one mutate. Never throws. */
+  async flushUsage(reviewId: string): Promise<void> {
+    const p = this.pendingUsage.get(reviewId);
+    if (!p) return;
+    if (p.timer !== undefined) {
+      clearTimeout(p.timer);
+      p.timer = undefined;
+    }
+    this.pendingUsage.delete(reviewId);
+    this.lastUsageFlush.set(reviewId, Date.now());
     try {
       await this.opts.reviews.mutate(reviewId, (draft) => {
         const t = draft.usageTotals ?? {
@@ -4097,10 +4233,10 @@ export class Pipeline {
           outputTokens: 0,
           createdAt: draft.review.createdAt,
         };
-        t.inputTokens += usage.inputTokens;
-        t.cachedReadTokens += usage.cachedReadTokens;
-        t.cachedWriteTokens += usage.cachedWriteTokens;
-        t.outputTokens += usage.outputTokens;
+        t.inputTokens += p.inputTokens;
+        t.cachedReadTokens += p.cachedReadTokens;
+        t.cachedWriteTokens += p.cachedWriteTokens;
+        t.outputTokens += p.outputTokens;
         // Read share (#125, M0 pitfall #2): input counts uncached input
         // only; writes never count as hits.
         const total = t.inputTokens + t.cachedReadTokens + t.cachedWriteTokens;
@@ -4168,6 +4304,13 @@ export class Pipeline {
   }
 
   private setStage(reviewId: string, stage: string, state: "pending" | "running" | "done" | "error", error?: string): void {
+    // Issue #453: a settling stage flushes pending usage and hunk
+    // summaries, so totals and summaries are current when the stage
+    // (and the guide build) ends. No-ops when nothing is pending.
+    if (state === "done" || state === "error") {
+      void this.flushUsage(reviewId);
+      void this.flushHunks(reviewId);
+    }
     void this.opts.reviews
       .mutate(reviewId, (draft) => {
         if (!draft.pipeline) {
@@ -4185,7 +4328,7 @@ export class Pipeline {
 
   private maybeMarkStageDone(reviewId: string, stage: "critic" | "hunk-pass", expectedJobs: number): void {
     try {
-      const jobs = this.opts.jobs.listByReview(reviewId);
+      const jobs = this.opts.jobs.listReviewStates(reviewId);
       const kinds: Record<string, JobKind[]> = { critic: ["critic"], "hunk-pass": ["hunk-pass"] };
       const relevant = jobs.filter((j) => (kinds[stage] as string[]).includes(j.kind));
       // Called on the success path inside a relevant job's run(), before the
