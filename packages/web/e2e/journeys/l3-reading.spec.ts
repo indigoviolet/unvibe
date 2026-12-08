@@ -84,6 +84,8 @@ import {
   git,
   makeScratchRepo,
   realGitPath,
+  seedSnapshotReview,
+  serviceSeedUtils,
   stampDataFormat,
   writeFakeGh,
   writeFakeGitOffline,
@@ -95,6 +97,7 @@ import {
   D2_MIN_VERSION,
   parseReply,
   type DiagramBlock,
+  type ReviewSnapshot,
 } from "@unvibe/shared";
 
 test.use({ channel: "chromium" });
@@ -2675,7 +2678,8 @@ test.describe("L3 demo guide reading", () => {
         });
         const db = new DatabaseSync(path.join(badData, "unvibe.db"));
         try {
-          db.exec(`CREATE TABLE IF NOT EXISTS review_snapshots (review_id TEXT PRIMARY KEY, rev INTEGER NOT NULL, snapshot JSON NOT NULL, updated_at INTEGER NOT NULL);`);
+          // Issue #454: tables come from the service's own migrate.
+          serviceSeedUtils().migrate(db);
           db.prepare("INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(review_id) DO UPDATE SET rev = excluded.rev, snapshot = excluded.snapshot")
             .run("l3-d2-seed", seeded.rev, JSON.stringify(seeded), Date.now());
           stampDataFormat(db);
@@ -3225,39 +3229,19 @@ function seedD2Review(dataDir: string): void {
       status: "unavailable",
     },
   } as DiagramBlock);
+  // Issue #454: rows come from the shared seeder (service-owned migrate
+  // + summary code), never copied DDL.
+  seedSnapshotReview({
+    dataDir,
+    reviewId: D2_SEED_REVIEW_ID,
+    repoId: "seed-repo",
+    repoOwner: "seed",
+    repoName: "repo",
+    localPath: "/tmp",
+    snapshot: seeded as unknown as ReviewSnapshot,
+  });
   const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
   try {
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS review_snapshots (
-        review_id TEXT PRIMARY KEY,
-        rev INTEGER NOT NULL,
-        snapshot JSON NOT NULL,
-        updated_at INTEGER NOT NULL
-      );`,
-    );
-    db.prepare(
-      "INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, ?, ?, ?) " +
-        "ON CONFLICT(review_id) DO UPDATE SET rev = excluded.rev, snapshot = excluded.snapshot",
-    ).run(D2_SEED_REVIEW_ID, seeded.rev, JSON.stringify(seeded), Date.now());
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS repos (
-        id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL,
-        local_path TEXT NOT NULL, last_opened INTEGER NOT NULL DEFAULT 0
-      );
-      CREATE TABLE IF NOT EXISTS reviews (
-        id TEXT PRIMARY KEY, repo_id TEXT NOT NULL REFERENCES repos(id),
-        branch TEXT NOT NULL, pr_number INTEGER, current_version INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL, data JSON NOT NULL DEFAULT '{}'
-      );`,
-    );
-    db.prepare(
-      "INSERT INTO repos (id, owner, name, local_path, last_opened) VALUES (?, ?, ?, ?, ?) " +
-        "ON CONFLICT(id) DO NOTHING",
-    ).run("seed-repo", "seed", "repo", "/tmp", Date.now());
-    db.prepare(
-      "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT(id) DO NOTHING",
-    ).run(D2_SEED_REVIEW_ID, "seed-repo", "main", 5020, 1, Date.now(), JSON.stringify({}));
     stampDataFormat(db);
   } finally {
     db.close();

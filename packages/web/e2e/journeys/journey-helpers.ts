@@ -1,14 +1,99 @@
 /** Shared helpers for the #188 journeys (real built service only). */
 import { expect, type Page } from "@playwright/test";
-import { DATA_FORMAT } from "@unvibe/shared";
+import { DATA_FORMAT, type ReviewFile, type ReviewSnapshot } from "@unvibe/shared";
 import { execFile, execFileSync, execSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import type { RunningService } from "../service-harness.js";
+
+/**
+ * Service-owned seed helpers (issue #454): the built service dist
+ * (`mise run build` first) re-exports its migrate + summary code so
+ * e2e seeders never copy DDL or derivation rules again — a second
+ * copy is exactly what went stale on the batch B schema change.
+ * `require` (not `import`) so typecheck passes on a clean tree with
+ * no `dist/` yet; every journey boots the built service first, so the
+ * file exists whenever a seeder runs.
+ */
+interface SeedUtils {
+  migrate(db: DatabaseSync): number[];
+  saveVersionFiles(db: DatabaseSync, reviewId: string, n: number, files: ReviewFile[]): void;
+  deriveReviewSummary(snapshot: ReviewSnapshot, storedTitle: string): Record<string, unknown>;
+  writeReviewSummary(db: DatabaseSync, reviewId: string, summary: Record<string, unknown>): void;
+}
+
+let seedUtils: SeedUtils | null = null;
+
+/**
+ * Seed one review's rows straight into a data dir (issue #257/#454):
+ * repos + reviews + versions + files-stripped snapshot + version files
+ * + derived summary columns, through the service's own migrate and
+ * summary code. The stored shape mirrors production writes; callers
+ * still stamp the format themselves (j311 seeds unstamped on purpose).
+ */
+export function seedSnapshotReview(opts: {
+  dataDir: string;
+  reviewId: string;
+  repoId: string;
+  repoOwner: string;
+  repoName: string;
+  localPath: string;
+  snapshot: ReviewSnapshot;
+}): void {
+  const seed = serviceSeedUtils();
+  const db = new DatabaseSync(path.join(opts.dataDir, "unvibe.db"));
+  try {
+    seed.migrate(db);
+    db.prepare(
+      "INSERT INTO repos (id, owner, name, local_path, last_opened) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+    ).run(opts.repoId, opts.repoOwner, opts.repoName, opts.localPath, Date.now());
+    const full = opts.snapshot;
+    const files = full.files ?? [];
+    const versionIdMapping = (full.version?.idMapping ?? {}) as Record<string, string>;
+    const stripped = {
+      ...full,
+      files: [],
+      version: { ...full.version, idMapping: {} },
+      review: {
+        ...full.review,
+        versions: (full.review.versions ?? []).map((v) => ({ ...v, idMapping: {} })),
+      },
+    };
+    db.prepare(
+      "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(opts.reviewId, opts.repoId, full.review.branch, full.review.prNumber ?? null, full.review.currentVersion, full.review.createdAt, Date.now(), "{}");
+    db.prepare(
+      "INSERT INTO versions (review_id, n, head_sha, merge_base_sha, base_ref, fetched_at, id_mapping) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(opts.reviewId, full.version.n, full.version.headSha, full.version.mergeBaseSha, full.version.baseRef, full.version.fetchedAt, JSON.stringify(versionIdMapping));
+    db.prepare(
+      "INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, ?, ?, ?) " +
+        "ON CONFLICT(review_id) DO UPDATE SET rev = excluded.rev, snapshot = excluded.snapshot",
+    ).run(opts.reviewId, full.rev, JSON.stringify(stripped), Date.now());
+    seed.saveVersionFiles(db, opts.reviewId, full.version.n, files);
+    seed.writeReviewSummary(db, opts.reviewId, seed.deriveReviewSummary(stripped, ""));
+  } finally {
+    db.close();
+  }
+}
+
+export function serviceSeedUtils(): SeedUtils {
+  if (!seedUtils) {
+    const distPath = fileURLToPath(new URL("../../../service/dist/seed.cjs", import.meta.url));
+    try {
+      seedUtils = createRequire(import.meta.url)(distPath) as SeedUtils;
+    } catch (err) {
+      throw new Error(
+        `e2e seeder needs the built service seed entry (${distPath}): run \`mise run build\` first (${(err as Error).message})`,
+      );
+    }
+  }
+  return seedUtils;
+}
 
 const exec = promisify(execFile);
 
@@ -173,46 +258,19 @@ export function createSeededDemoReview(dataDir: string, reviewId = "seeded-demo"
   // key) for demo reviews. Seed the same repoId so on-demand replay fills
   // (explain/ask/depth) verify exactly like the live pipeline's.
   seeded.review.repoId = "demo";
+  // Issue #454: rows come from the shared seeder (service-owned migrate
+  // + summary code), never copied DDL.
+  seedSnapshotReview({
+    dataDir,
+    reviewId,
+    repoId: "demo",
+    repoOwner: "demo",
+    repoName: "urllib3-5020",
+    localPath: path.dirname(DEMO_FIXTURE_DIR),
+    snapshot: seeded as unknown as ReviewSnapshot,
+  });
   const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
   try {
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS repos (
-        id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL,
-        local_path TEXT NOT NULL, last_opened INTEGER NOT NULL DEFAULT 0,
-        managed INTEGER NOT NULL DEFAULT 0
-      );
-      CREATE TABLE IF NOT EXISTS reviews (
-        id TEXT PRIMARY KEY, repo_id TEXT NOT NULL REFERENCES repos(id),
-        branch TEXT NOT NULL, pr_number INTEGER,
-        current_version INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL, data JSON NOT NULL DEFAULT '{}'
-      );
-      CREATE TABLE IF NOT EXISTS versions (
-        review_id TEXT NOT NULL REFERENCES reviews(id), n INTEGER NOT NULL,
-        head_sha TEXT NOT NULL, merge_base_sha TEXT NOT NULL,
-        base_ref TEXT NOT NULL, fetched_at INTEGER NOT NULL,
-        id_mapping JSON NOT NULL DEFAULT '{}', PRIMARY KEY (review_id, n)
-      );
-      CREATE TABLE IF NOT EXISTS review_snapshots (
-        review_id TEXT PRIMARY KEY,
-        rev INTEGER NOT NULL,
-        snapshot JSON NOT NULL,
-        updated_at INTEGER NOT NULL
-      );`,
-    );
-    db.prepare(
-      "INSERT INTO repos (id, owner, name, local_path, last_opened) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
-    ).run("demo", "demo", "urllib3-5020", path.dirname(DEMO_FIXTURE_DIR), Date.now());
-    db.prepare(
-      "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).run(reviewId, "demo", seeded.review.branch ?? "main", seeded.review.prNumber ?? null, seeded.version.n, seeded.review.createdAt ?? Date.now(), "{}");
-    db.prepare(
-      "INSERT INTO versions (review_id, n, head_sha, merge_base_sha, base_ref, fetched_at, id_mapping) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).run(reviewId, seeded.version.n, seeded.version.headSha, seeded.version.mergeBaseSha, seeded.version.baseRef, seeded.version.fetchedAt ?? Date.now(), "{}");
-    db.prepare(
-      "INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, ?, ?, ?) " +
-        "ON CONFLICT(review_id) DO UPDATE SET rev = excluded.rev, snapshot = excluded.snapshot",
-    ).run(reviewId, seeded.rev, JSON.stringify(seeded), Date.now());
     stampDataFormat(db);
   } finally {
     db.close();

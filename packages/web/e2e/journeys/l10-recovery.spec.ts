@@ -35,7 +35,7 @@ import { cpuThrottleFromEnv } from "../cpu-throttle.js";
 import { DATA_FORMAT } from "@unvibe/shared";
 import { SERVICE_ENTRY, startService, type RunningService } from "../service-harness.js";
 import { selectText } from "../select-text.js";
-import { apiJson, createDemoReview, fakeServicePath, makeScratchRepo, realGitPath, writeFakeGitOffline, writeFakeShell } from "./journey-helpers.js";
+import { apiJson, createDemoReview, fakeServicePath, makeScratchRepo, realGitPath, serviceSeedUtils, writeFakeGitOffline, writeFakeShell } from "./journey-helpers.js";
 
 test.beforeEach(async ({ page }) => {
   await cpuThrottleFromEnv(page);
@@ -241,9 +241,9 @@ async function seedDataDir(withDraft: boolean): Promise<string> {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l10reset-data-"));
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
-  db.exec(
-    "CREATE TABLE review_snapshots (review_id TEXT PRIMARY KEY, rev INTEGER NOT NULL, snapshot JSON NOT NULL, updated_at INTEGER NOT NULL)",
-  );
+  // Issue #454: tables come from the service's own migrate. The dir
+  // stays unstamped on purpose: the flow under test is the reset notice.
+  serviceSeedUtils().migrate(db);
   db.prepare("INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, ?, ?, ?)").run(
     "rv_old",
     1,
