@@ -30,6 +30,7 @@ import type { ReviewSnapshot, StatePatchOp } from "@unvibe/shared";
 import type { EventBus } from "../events.js";
 import { transaction, type DatabaseSync } from "../store/index.js";
 import { immerPatchesToOps } from "./patch.js";
+import { benchEnabled, noteSnapshotWrite } from "../bench.js";
 
 // Immer's patch plugin is opt-in; every mutate below needs it.
 enablePatches();
@@ -117,11 +118,13 @@ export class ReviewStore {
     const headRev = baseRev + 1;
     const snapshot: ReviewSnapshot = { ...next, rev: headRev };
     const ops = immerPatchesToOps(patches);
+    const body = JSON.stringify(snapshot);
+    if (benchEnabled) noteSnapshotWrite(body.length);
 
     transaction(this.db, () => {
       this.db
         .prepare("UPDATE review_snapshots SET rev = ?, snapshot = ?, updated_at = ? WHERE review_id = ?")
-        .run(headRev, JSON.stringify(snapshot), Date.now(), reviewId);
+        .run(headRev, body, Date.now(), reviewId);
     });
 
     // Publish only after the durable commit.

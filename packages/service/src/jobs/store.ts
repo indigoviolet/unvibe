@@ -8,6 +8,7 @@
  */
 import type { Job, JobState } from "@unvibe/shared";
 import type { DatabaseSync } from "../store/db.js";
+import { benchEnabled, noteJobWrite } from "../bench.js";
 
 const TERMINAL: ReadonlySet<JobState> = new Set(["done", "error", "cancelled"]);
 
@@ -121,6 +122,8 @@ export class JobStore implements JobPersistence {
       ...(job.attemptTimings !== undefined ? { attemptTimings: job.attemptTimings } : {}),
       ...(job.turns !== undefined ? { turns: job.turns } : {}),
     };
+    const body = JSON.stringify(data);
+    if (benchEnabled) noteJobWrite(body.length);
     this.db
       .prepare(
         `INSERT INTO jobs (id, review_id, kind, model, priority, state, session_id, data)
@@ -138,7 +141,7 @@ export class JobStore implements JobPersistence {
         job.priority,
         job.state,
         job.sessionId ?? null,
-        JSON.stringify(data),
+        body,
       );
   }
 
