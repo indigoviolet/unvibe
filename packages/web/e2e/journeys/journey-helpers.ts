@@ -264,8 +264,12 @@ export function createSeededDemoReview(dataDir: string, reviewId = "seeded-demo"
     dataDir,
     reviewId,
     repoId: "demo",
-    repoOwner: "demo",
-    repoName: "urllib3-5020",
+    // The service's own demo repo row (routes/reviews.ts) is
+    // urllib3/urllib3. Both inserts skip on conflict, so whichever runs
+    // first on a shared service names the demo's repo; a different
+    // owner/name here made copied permalinks depend on test order.
+    repoOwner: "urllib3",
+    repoName: "urllib3",
     localPath: path.dirname(DEMO_FIXTURE_DIR),
     snapshot: seeded as unknown as ReviewSnapshot,
   });
