@@ -33,8 +33,11 @@ export interface DerivedSummary {
   totalHunks: number;
   reviewedHunks: number;
   pendingComments: number;
+  /** All core stages done. */
   guideReady: boolean;
+  /** Set only when a core stage errored. */
   pipelineError?: string | undefined;
+  hasCards: boolean;
   prState?: PrState | undefined;
   reviewDecision?: PrReviewDecision | undefined;
   webPageKey?: string | undefined;
@@ -73,18 +76,22 @@ export function deriveReviewSummary(
   const prNumber = snapshot.review.prNumber ?? null;
   const prState = prNumber !== null ? prStateFromGh(snapshot.description?.state, snapshot.description?.isDraft) : undefined;
   const reviewDecision = prNumber !== null ? snapshot.description?.reviewDecision : undefined;
-  // Guide readiness for the list (no snapshot parse at read time):
-  // all core stages done, or cards with no core error behind them.
+  // Guide status fallbacks for the list (no snapshot parse at read time),
+  // the same rules the list applied to the snapshot before #454: all core
+  // stages done → ready; a core-stage error → error (first stored error
+  // message); otherwise cards alone mean ready unless the pipeline is off.
   const stages = snapshot.pipeline?.stages as
     | Record<string, "pending" | "running" | "done" | "error">
     | undefined;
   const core = CORE_STAGES.map((s) => stages?.[s] ?? "pending");
-  const coreError = core.some((v) => v === "error");
+  const guideReady = stages !== undefined && core.every((v) => v === "done");
+  let pipelineError: string | undefined;
+  if (stages !== undefined && core.some((v) => v === "error")) {
+    const errs = snapshot.pipeline?.errors;
+    const first = errs ? Object.values(errs)[0] : undefined;
+    pipelineError = typeof first === "string" ? first : "A pipeline stage failed";
+  }
   const hasCards = (snapshot.pages ?? []).some((p) => (p.cards ?? []).length > 0);
-  const guideReady = core.every((v) => v === "done") || (hasCards && !coreError);
-  const pipelineErrors = snapshot.pipeline?.errors;
-  const pipelineError =
-    pipelineErrors !== undefined ? Object.values(pipelineErrors).find((e) => typeof e === "string") : undefined;
   const web = isWebReview(snapshot) ? snapshot.web : undefined;
   let webHost: string | undefined;
   if (web) {
@@ -105,7 +112,8 @@ export function deriveReviewSummary(
     reviewedHunks,
     pendingComments,
     guideReady,
-    ...(typeof pipelineError === "string" ? { pipelineError } : {}),
+    ...(pipelineError !== undefined ? { pipelineError } : {}),
+    hasCards,
     ...(prState !== undefined ? { prState } : {}),
     ...(reviewDecision !== undefined ? { reviewDecision } : {}),
     ...(web ? { webPageKey: web.pageKey } : {}),
@@ -123,7 +131,7 @@ export function writeReviewSummary(
   db.prepare(
     `UPDATE reviews SET kind = ?, title = ?, ingest_status = ?, ingest_step = ?, ingest_error = ?,
        stale = ?, total_hunks = ?, reviewed_hunks = ?, pending_comments = ?,
-       guide_ready = ?, pipeline_error = ?,
+       guide_ready = ?, pipeline_error = ?, has_cards = ?,
        pr_state = ?, pr_review_decision = ?, web_page_key = ?, web_host = ?, web_questions = ?
      WHERE id = ?`,
   ).run(
@@ -138,6 +146,7 @@ export function writeReviewSummary(
     summary.pendingComments,
     summary.guideReady ? 1 : 0,
     summary.pipelineError ?? null,
+    summary.hasCards ? 1 : 0,
     summary.prState ?? null,
     summary.reviewDecision ?? null,
     summary.webPageKey ?? null,

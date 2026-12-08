@@ -63,6 +63,7 @@ export const MIGRATIONS: Migration[] = [
         pending_comments INTEGER NOT NULL DEFAULT 0,
         guide_ready INTEGER NOT NULL DEFAULT 0,
         pipeline_error TEXT,
+        has_cards INTEGER NOT NULL DEFAULT 0,
         pr_state TEXT,
         pr_review_decision TEXT,
         web_page_key TEXT,

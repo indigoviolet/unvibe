@@ -40,6 +40,7 @@ interface ReviewRow {
   reviewed_hunks: number;
   pending_comments: number;
   guide_ready: number;
+  has_cards: number;
   pipeline_error: string | null;
   pr_state: string | null;
   pr_review_decision: string | null;
@@ -70,6 +71,7 @@ interface GuideColumns {
   kind: string;
   guideReady: boolean;
   pipelineError?: string | undefined;
+  hasCards: boolean;
 }
 
 function guideStatusFor(
@@ -110,6 +112,7 @@ function guideStatusFor(
   // review bar counts live jobs, so the list must too. While work runs
   // the liveJobs branch above already reports it.
   if (pipelineDisabled) return { status: "disabled", detail: "Pipeline disabled (UNVIBE_AGENT=none)" };
+  if (cols.hasCards) return { status: "ready" };
   return { status: "idle", detail: "Guide not started yet" };
 }
 
@@ -131,7 +134,7 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
         `SELECT r.id, r.repo_id, r.branch, r.pr_number, r.current_version, r.created_at,
                 r.kind, r.title, r.last_opened, r.ingest_status, r.ingest_step, r.ingest_error,
                 r.stale, r.total_hunks, r.reviewed_hunks, r.pending_comments,
-                r.guide_ready, r.pipeline_error, r.pr_state, r.pr_review_decision,
+                r.guide_ready, r.has_cards, r.pipeline_error, r.pr_state, r.pr_review_decision,
                 r.web_page_key, r.web_host, r.web_questions,
                 repos.owner AS owner, repos.name AS name
          FROM reviews r
@@ -162,6 +165,7 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
       {
         kind: row.kind,
         guideReady: row.guide_ready === 1,
+        hasCards: row.has_cards === 1,
         ...(row.pipeline_error != null ? { pipelineError: row.pipeline_error } : {}),
       },
       liveJobs,
