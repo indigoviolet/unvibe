@@ -76,7 +76,6 @@ describe("guide status newest-per-kind (#453)", () => {
     const s = summaries([
       job("reader", "error", "reader blew up"),
       job("reader", "done"),
-      job("base", "done"),
       job("critic", "done"),
       job("hunk-pass", "done"),
     ]);
@@ -87,7 +86,6 @@ describe("guide status newest-per-kind (#453)", () => {
     const s = summaries([
       job("reader", "done"),
       job("reader", "error", "reader blew up again"),
-      job("base", "done"),
       job("critic", "done"),
       job("hunk-pass", "done"),
     ]);
@@ -98,7 +96,6 @@ describe("guide status newest-per-kind (#453)", () => {
   it("a non-core error never fails the guide", () => {
     const s = summaries([
       job("reader", "done"),
-      job("base", "done"),
       job("critic", "done"),
       job("hunk-pass", "done"),
       job("ask", "error", "ask blew up"),

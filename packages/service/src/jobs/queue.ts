@@ -454,7 +454,10 @@ export class JobQueue {
     }
     return [...seen.values()]
       .sort((a, b) => a.seq - b.seq)
-      .map(({ seq: _seq, ...rest }) => rest);
+      .map(({ seq, ...rest }: JobStatus & { seq: number }) => {
+        void seq;
+        return rest;
+      });
   }
 
   /**
@@ -702,12 +705,14 @@ export class JobQueue {
         rows.push({ ...toStatus(saved), seq: this.seq++ });
         this.finishedIndex.set(reviewId, rows);
       }
-      // Last N finished per review stay full entries (run undefined, as
-      // before — they never execute, never count as active). The entry
-      // shares its rollup row's seq so status order matches finish order.
+      // Last N finished per review plus the newest finished of every
+      // kind stay full entries (run undefined, as before — they never
+      // execute, never count as active), mirroring the steady-state
+      // retention in noteFinished. The entry shares its rollup row's seq
+      // so status order matches finish order.
       const rows = this.finishedIndex.get(reviewId) ?? [];
       const seqById = new Map(rows.map((r) => [r.id, r.seq]));
-      const keepIds = new Set(rows.slice(-MAX_RETAINED_FINISHED).map((r) => r.id));
+      const keepIds = JobQueue.retainedIds(rows);
       for (const saved of list) {
         if (!keepIds.has(saved.id) || this.entries.has(saved.id)) continue;
         this.entries.set(saved.id, {
@@ -1247,6 +1252,23 @@ export class JobQueue {
   }
 
   /**
+   * Issue #453 retention: the last N finished rows plus the newest row
+   * of every kind stay full entries; the rest demote to rollup-only.
+   * Shared by steady-state settle and restart recovery so both paths
+   * retain the same set.
+   */
+  private static retainedIds(rows: Array<JobStatus & { seq: number }>): Set<string> {
+    const keep = new Set(rows.slice(-MAX_RETAINED_FINISHED).map((r) => r.id));
+    const seenKinds = new Set<string>();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (seenKinds.has(rows[i].kind)) continue;
+      seenKinds.add(rows[i].kind);
+      keep.add(rows[i].id);
+    }
+    return keep;
+  }
+
+  /**
    * Issue #453: record a terminal job in the finished rollup, then
    * demote full finished entries beyond the retention cap (last N plus
    * newest per kind) to rollup-only. The DB keeps every full body; rows
@@ -1264,16 +1286,7 @@ export class JobQueue {
     if (at >= 0) rows[at] = row;
     else rows.push(row);
     // Newest per kind always stays a full entry (status exactness).
-    const newestIds = new Set<string>();
-    const seenKinds = new Set<string>();
-    for (let i = rows.length - 1; i >= 0; i--) {
-      if (seenKinds.has(rows[i].kind)) continue;
-      seenKinds.add(rows[i].kind);
-      newestIds.add(rows[i].id);
-    }
-    const keepFrom = Math.max(0, rows.length - MAX_RETAINED_FINISHED);
-    const keepIds = new Set(newestIds);
-    for (let i = keepFrom; i < rows.length; i++) keepIds.add(rows[i].id);
+    const keepIds = JobQueue.retainedIds(rows);
     for (const [id, e] of this.entries) {
       if (e.reviewId !== reviewId || !isTerminal(e.job.state)) continue;
       if (!keepIds.has(id)) {

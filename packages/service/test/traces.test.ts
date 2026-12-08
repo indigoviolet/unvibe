@@ -383,8 +383,9 @@ describe("traces (#356)", () => {
 
   it("#453: sqlite seam returns the raw statement while off, records while on", () => {
     const dir = tempDir();
+    let rec: TraceRecorder | null = null;
     try {
-      const rec = new TraceRecorder(dir);
+      rec = new TraceRecorder(dir);
       setActiveTracer(rec);
       // Establish clean state through the switch (earlier tests may
       // have left global recording on): on, then off again.
@@ -408,7 +409,7 @@ describe("traces (#356)", () => {
       }
     } finally {
       try {
-        rec.setEnabled(false);
+        rec?.setEnabled(false);
       } catch {
         // Best effort: leave no global recording behind.
       }

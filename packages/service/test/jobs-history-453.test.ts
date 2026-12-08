@@ -33,6 +33,7 @@ describe("jobs history across prune and restart (#453)", () => {
         first.ctx.jobs.enqueue({
           reviewId: "rv_hist",
           kind: i % 5 === 0 ? "reader" : "ask",
+          provider: "replay",
           model: "m",
           effort: "small",
           priority: 0,

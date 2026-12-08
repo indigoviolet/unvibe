@@ -373,16 +373,16 @@ describe("GET /api/reviews + DELETE /api/reviews/:id", () => {
         await awaitReady(app, id);
         // Simulate stored state: no PR title on the row, chosen root title in the snapshot.
         ctx.db.prepare("UPDATE reviews SET data = ? WHERE id = ?").run(JSON.stringify({ title: "" }), id);
-        const snap = ctx.reviews.getSnapshot(id);
-        expect(snap).not.toBeNull();
         // Fresh reviews have no root page until the reader runs; add one like the runner does.
-        const existing = snap!.pages.find((p) => p.id === "root");
-        if (existing) {
-          existing.title = rootTitle;
-        } else {
-          snap!.pages.unshift({ id: "root", kind: "root", title: rootTitle, cards: [] });
-        }
-        ctx.reviews.putSnapshot(id, snap!);
+        // Snapshots are read-only (#453 cache): edit through mutate, never in place.
+        await ctx.reviews.mutate(id, (draft) => {
+          const existing = draft.pages.find((p) => p.id === "root");
+          if (existing) {
+            existing.title = rootTitle;
+          } else {
+            draft.pages.unshift({ id: "root", kind: "root", title: rootTitle, cards: [] });
+          }
+        });
         return id;
       }
 

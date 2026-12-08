@@ -131,7 +131,11 @@ export class ReviewStore {
    */
   putSnapshot(reviewId: string, snapshot: ReviewSnapshot): void {
     const rev = snapshot.rev >= 1 ? Math.floor(snapshot.rev) : 1;
-    const stored: ReviewSnapshot = { ...snapshot, rev };
+    // Clone on the way in: the cache must never alias the caller's
+    // object (a later mutate freezes shared subtrees through immer's
+    // structural sharing, which would freeze the caller's object too).
+    // Puts are cold-path (ingest/create), so the clone is never hot.
+    const stored: ReviewSnapshot = { ...structuredClone(snapshot), rev };
     transaction(this.db, () => {
       this.db
         .prepare(

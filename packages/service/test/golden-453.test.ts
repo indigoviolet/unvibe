@@ -85,7 +85,7 @@ async function buildFixture() {
   const jobs: Job[] = [
     job("rv_a", "jb_01", "reader", "error", 1, "reader blew up"),
     job("rv_a", "jb_02", "reader", "done", 2),
-    job("rv_a", "jb_03", "base", "done", 3),
+    job("rv_a", "jb_03", "concept", "done", 3),
     job("rv_a", "jb_04", "critic", "done", 4),
     job("rv_a", "jb_05", "ask", "error", 5, "ask blew up"),
     job("rv_a", "jb_06", "hunk-pass", "done", 6),
@@ -149,8 +149,14 @@ describe("golden GET equality (#453)", () => {
           void guideDetail;
           return rest;
         }),
-        a: (({ jobs, ...rest }) => rest)(a as Record<string, unknown>),
-        b: (({ jobs, ...rest }) => rest)(b as Record<string, unknown>),
+        a: (({ jobs: _jobsA, ...rest }) => {
+          void _jobsA;
+          return rest;
+        })(a as Record<string, unknown>),
+        b: (({ jobs: _jobsB, ...rest }) => {
+          void _jobsB;
+          return rest;
+        })(b as Record<string, unknown>),
       };
       expect(normalize(stripped)).toMatchSnapshot();
     } finally {

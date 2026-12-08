@@ -75,7 +75,7 @@ async function waitFor(
 
 /** Minimal RFC 6902 applier mirroring the web client's patch semantics. */
 function applyOps(doc: unknown, ops: StatePatchOp[]): unknown {
-  let root = JSON.parse(JSON.stringify(doc)) as unknown;
+  const root = JSON.parse(JSON.stringify(doc)) as unknown;
   for (const op of ops) {
     const segments = op.path
       .split("/")
