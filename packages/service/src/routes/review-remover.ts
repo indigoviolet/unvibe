@@ -39,6 +39,13 @@ export function createReviewRemover(ctx: ServiceContext, deps: RouteDeps): Revie
         : {}),
     }, id);
     if (!result.deleted) return false;
+    // #453: the rows are gone, so the cached snapshot must go too — a
+    // review added again for the same change starts from the fresh row.
+    try {
+      ctx.reviews.drop(id);
+    } catch {
+      // Best effort: the rows are already gone.
+    }
     // #115: finished jobs outlive the delete (their rows are gone but the
     // queue still lists them), so drop the review's entries too — a review
     // added again for the same change starts with no jobs.

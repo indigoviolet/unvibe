@@ -371,9 +371,10 @@ export function buildApp(opts: BuildAppOptions): AppContext {
       // quietly (no save, no FOREIGN KEY error). The snapshot row is
       // removed in the same transaction as the review row, so its
       // absence means the review is gone; a lookup failure is not.
+      // Issue #453: a cache key hit or PK probe — never a full parse.
       isReviewGone: (reviewId) => {
         try {
-          return reviews.getSnapshot(reviewId) === null;
+          return !reviews.exists(reviewId);
         } catch {
           return false;
         }

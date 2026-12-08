@@ -788,6 +788,12 @@ export async function registerReviews(
       if (await removeReview(id)) reviewsRemoved += 1;
     }
     deleteAllReviewRows(ctx.db);
+    // #453: every row is gone — drop the whole snapshot cache.
+    try {
+      ctx.reviews.clear();
+    } catch {
+      // Best effort: the rows are already gone.
+    }
     const body: ResetDataResponse = { ok: true, reviewsRemoved };
     return body;
   });

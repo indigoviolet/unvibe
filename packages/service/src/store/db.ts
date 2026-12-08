@@ -25,8 +25,26 @@ class TracedDatabaseSync extends sqlite.DatabaseSync {
   }
 }
 
+/**
+ * Pragmas applied to every read-write open (issue #453): WAL keeps
+ * readers off the writer's lock and lets commits append instead of
+ * rewriting, with NORMAL sync (WAL is crash-safe without FULL fsync on
+ * every commit). Works on macOS and Linux (`node:sqlite` file DBs).
+ * `:memory:` DBs skip pragmas (WAL is a no-op there). Read-only opens
+ * never set pragmas — a read-only handle cannot change the journal mode.
+ */
 export function openDatabase(file: string): DatabaseSync {
-  return new TracedDatabaseSync(file);
+  const db = new TracedDatabaseSync(file);
+  if (file !== ":memory:") {
+    try {
+      db.exec("PRAGMA journal_mode=WAL");
+      db.exec("PRAGMA synchronous=NORMAL");
+    } catch {
+      // A filesystem that refuses WAL (or a locked/odd path) keeps the
+      // default rollback journal: slower, never broken.
+    }
+  }
+  return db;
 }
 
 /** Read-only open (#311 format check / Outbox export of a data dir the service must not touch). */
