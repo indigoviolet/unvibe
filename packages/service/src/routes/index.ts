@@ -23,6 +23,7 @@ import { registerViewer } from "./viewer.js";
 import { registerDiagnostics } from "./diagnostics.js";
 import { registerUpdate } from "./update.js";
 import { registerDataFormat } from "./data-format.js";
+import { registerBench } from "./bench.js";
 import { registerView } from "./view.js";
 import { registerTraces } from "./traces.js";
 
@@ -77,6 +78,7 @@ export async function registerRoutes(
   });
   await registerJobs(app, deps);
   await registerEvents(app, ctx.bus);
+  await registerBench(app);
   if (deps.mcp) await registerMcp(app, deps.mcp);
 }
 

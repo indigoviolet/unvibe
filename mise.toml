@@ -218,6 +218,11 @@ description = "SIGKILL mid-stage, restart, resume against the built service"
 depends = ["build"]
 run = "node scripts/restart-resilience.mjs"
 
+[tasks."bench:storage"]
+description = "Storage + performance bench on the built service (issue #452): fixture, guide build + ask streaming, report to test-results/"
+depends = ["build"]
+run = "node scripts/bench-storage.mjs"
+
 [tasks.gate]
 description = "Pre-merge gate: every gate in sequence (one full run at a time per DEVELOPMENT.md; no lock script by owner decision)"
 run = '''
