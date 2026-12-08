@@ -74,8 +74,10 @@ function makeRunner(fake: FakeCommandRunner) {
   };
 }
 
-async function addRepo(app: { inject: (opts: never) => Promise<never> }, headers: Record<string, string>, dir: string): Promise<string> {
-  const added = await (app.inject as unknown as (o: object) => Promise<{ json: () => unknown }>)({
+type App = Awaited<ReturnType<typeof createApp>>["app"];
+
+async function addRepo(app: App, headers: Record<string, string>, dir: string): Promise<string> {
+  const added = await app.inject({
     method: "POST",
     url: "/api/repos",
     headers,
@@ -85,14 +87,10 @@ async function addRepo(app: { inject: (opts: never) => Promise<never> }, headers
   return repos.find((r) => r.id !== "demo")!.id;
 }
 
-async function waitReady(
-  app: { inject: (opts: never) => Promise<never> },
-  headers: Record<string, string>,
-  id: string,
-): Promise<void> {
+async function waitReady(app: App, headers: Record<string, string>, id: string): Promise<void> {
   const start = Date.now();
   for (;;) {
-    const got = await (app.inject as unknown as (o: object) => Promise<{ json: () => unknown }>)({
+    const got = await app.inject({
       method: "GET",
       url: `/api/reviews/${id}`,
       headers,
@@ -114,7 +112,7 @@ describe("refresh failure reasons (#449)", () => {
     try {
       process.env.UNVIBE_REPO_ROOTS = "";
       const repoId = await addRepo(app, authed, dir);
-      const created = await (app.inject as unknown as (o: object) => Promise<{ statusCode: number; json: () => unknown }>)({
+      const created = await app.inject({
         method: "POST",
         url: "/api/reviews",
         headers: authed,
@@ -123,7 +121,7 @@ describe("refresh failure reasons (#449)", () => {
       expect([201, 202]).toContain(created.statusCode);
       const id = (created.json() as { review: { id: string } }).review.id;
       // The auto-refresh-on-open fires this early: the ingest is running.
-      const fast = await (app.inject as unknown as (o: object) => Promise<{ statusCode: number; json: () => unknown }>)({
+      const fast = await app.inject({
         method: "POST",
         url: `/api/reviews/${id}/refresh`,
         headers: authed,
@@ -144,7 +142,7 @@ describe("refresh failure reasons (#449)", () => {
     try {
       process.env.UNVIBE_REPO_ROOTS = "";
       const repoId = await addRepo(app, authed, dir);
-      const created = await (app.inject as unknown as (o: object) => Promise<{ statusCode: number; json: () => unknown }>)({
+      const created = await app.inject({
         method: "POST",
         url: "/api/reviews",
         headers: authed,
@@ -154,7 +152,7 @@ describe("refresh failure reasons (#449)", () => {
       await waitReady(app, authed, id);
       // Offline now: gh fails the way the real CLI does (nonzero + stderr).
       fake.enqueue({ cmd: "gh", stdout: "", stderr: "unable to access 'https://github.com/': Could not resolve host", code: 1 });
-      const refreshed = await (app.inject as unknown as (o: object) => Promise<{ statusCode: number; json: () => unknown }>)({
+      const refreshed = await app.inject({
         method: "POST",
         url: `/api/reviews/${id}/refresh`,
         headers: authed,
@@ -177,7 +175,7 @@ describe("refresh failure reasons (#449)", () => {
     try {
       process.env.UNVIBE_REPO_ROOTS = "";
       const repoId = await addRepo(app, authed, dir);
-      const created = await (app.inject as unknown as (o: object) => Promise<{ statusCode: number; json: () => unknown }>)({
+      const created = await app.inject({
         method: "POST",
         url: "/api/reviews",
         headers: authed,
@@ -188,7 +186,7 @@ describe("refresh failure reasons (#449)", () => {
       // Exit 0 but not JSON (a wrapper's notice, a truncated pipe): the
       // old code surfaced the raw SyntaxError, which the web can't map.
       fake.enqueue({ cmd: "gh", stdout: "this is not json", stderr: "", code: 0 });
-      const refreshed = await (app.inject as unknown as (o: object) => Promise<{ statusCode: number; json: () => unknown }>)({
+      const refreshed = await app.inject({
         method: "POST",
         url: `/api/reviews/${id}/refresh`,
         headers: authed,
@@ -211,7 +209,7 @@ describe("refresh failure reasons (#449)", () => {
     try {
       process.env.UNVIBE_REPO_ROOTS = "";
       const repoId = await addRepo(app, authed, dir);
-      const created = await (app.inject as unknown as (o: object) => Promise<{ statusCode: number; json: () => unknown }>)({
+      const created = await app.inject({
         method: "POST",
         url: "/api/reviews",
         headers: authed,
@@ -222,7 +220,7 @@ describe("refresh failure reasons (#449)", () => {
       // The branch is gone from the fork: gh still reports the PR, but the
       // commit is nowhere to be found (not in the pull ref, not locally).
       fake.enqueue(view("0123456789abcdef0123456789abcdef01234567"));
-      const refreshed = await (app.inject as unknown as (o: object) => Promise<{ statusCode: number; json: () => unknown }>)({
+      const refreshed = await app.inject({
         method: "POST",
         url: `/api/reviews/${id}/refresh`,
         headers: authed,
