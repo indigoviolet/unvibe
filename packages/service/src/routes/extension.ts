@@ -104,11 +104,18 @@ export async function registerExtensionRoutes(
     const ids = s?.extensionActiveRepoIds ?? all.slice(0, 3).map((r) => r.id);
     return { all, active: all.filter((r) => ids.includes(r.id)) };
   };
+  // Issue #454: web reviews are found by the summary column — no
+  // snapshot scan. The snapshot still joins its files on read.
   const findWebReview = (key: string): { id: string; snapshot: ReviewSnapshot } | null => {
-    const rows = ctx.db.prepare("SELECT review_id FROM review_snapshots").all() as { review_id: string }[];
+    let rows: { id: string }[];
+    try {
+      rows = ctx.db.prepare("SELECT id FROM reviews WHERE web_page_key = ?").all(key) as { id: string }[];
+    } catch {
+      return null;
+    }
     for (const row of rows) {
-      const snap = ctx.reviews.getSnapshot(row.review_id);
-      if (snap?.web && snap.web.pageKey === key) return { id: row.review_id, snapshot: snap };
+      const snap = ctx.reviews.getSnapshot(row.id);
+      if (snap?.web && snap.web.pageKey === key) return { id: row.id, snapshot: snap };
     }
     return null;
   };

@@ -7,7 +7,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { Job, ReviewSnapshot } from "@unvibe/shared";
+import { EventBus } from "../src/events.js";
 import { listReviewSummaries } from "../src/reviews/list.js";
+import { ReviewStore } from "../src/state/store.js";
 import { migrate } from "../src/store/index.js";
 
 function snapshot(): ReviewSnapshot {
@@ -58,9 +60,8 @@ function summaries(jobs: Job[]) {
     db.prepare(
       "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, 1, 1, ?)",
     ).run("rv_x", "rp_1", "feature", null, JSON.stringify({}));
-    db.prepare("INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, 1, ?, 1)").run(
-      "rv_x", JSON.stringify(snapshot()),
-    );
+    // Issue #454: the real write path derives the summary columns.
+    new ReviewStore(db, new EventBus()).putSnapshot("rv_x", snapshot());
     const out = listReviewSummaries({
       db,
       jobsByReviews: () => new Map([["rv_x", jobs]]),

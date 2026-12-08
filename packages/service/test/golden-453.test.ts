@@ -16,8 +16,10 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Job, ReviewSnapshot } from "@unvibe/shared";
+import { EventBus } from "../src/events.js";
 import { JobStore } from "../src/jobs/store.js";
 import { createApp } from "../src/server.js";
+import { ReviewStore } from "../src/state/store.js";
 import { migrate } from "../src/store/index.js";
 
 const TOKEN = "tok-golden-453";
@@ -70,15 +72,22 @@ async function buildFixture() {
   db.prepare(
     "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, 1, ?, ?)",
   ).run("rv_a", "rp_g", "feature", 9, 1700000000000, JSON.stringify({ title: "Stored A" }));
-  db.prepare("INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, 1, ?, ?)").run(
-    "rv_a", JSON.stringify(snapshot("rv_a")), 1700000000000,
-  );
+  // Issue #454: snapshots go through the real write path so the summary
+  // columns derive exactly as the service writes them.
+  const reviews = new ReviewStore(db, new EventBus());
+  reviews.putSnapshot("rv_a", snapshot("rv_a"));
   db.prepare(
     "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, 1, ?, ?)",
   ).run("rv_b", "rp_g", "feature", null, 1700000000001, JSON.stringify({}));
-  db.prepare("INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, 1, ?, ?)").run(
-    "rv_b", JSON.stringify(snapshot("rv_b", { pipeline: { stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending" } }, pages: [] })), 1700000000001,
-  );
+  reviews.putSnapshot("rv_b", snapshot("rv_b", { pipeline: { stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending" } }, pages: [] }));
+  // Production reviews always have their versions rows (ingest
+  // completion writes version 1); the old fallback read 0 here only
+  // because the fixture omitted them.
+  for (const id of ["rv_a", "rv_b"]) {
+    db.prepare(
+      "INSERT INTO versions (review_id, n, head_sha, merge_base_sha, base_ref, fetched_at, id_mapping) VALUES (?, 1, 'h', 'm', 'main', 1, '{}')",
+    ).run(id);
+  }
   // 15 finished jobs on rv_a: an old reader error superseded by a newer
   // done reader, plus hunk/ask history.
   const store = new JobStore(db);

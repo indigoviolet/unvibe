@@ -20,12 +20,7 @@ export interface DeleteReviewDeps {
 
 const REVIEW_TABLES = [
   "versions",
-  "files",
-  "hunks",
-  "pages",
-  "contributions",
   "jobs",
-  "log_entries",
   "review_snapshots",
   "review_version_files",
   "sharedctx_bases",
@@ -61,9 +56,12 @@ export function listReviewIds(db: DatabaseSync): string[] {
  */
 export function deleteAllReviewRows(db: DatabaseSync): void {
   transaction(db, () => {
+    // Issue #454: side tables keyed by other columns go first / too.
+    if (tableExists(db, "job_blobs")) db.prepare("DELETE FROM job_blobs").run();
     for (const table of [...REVIEW_TABLES, "reviews"]) {
-      db.prepare(`DELETE FROM ${table}`).run();
+      if (tableExists(db, table)) db.prepare(`DELETE FROM ${table}`).run();
     }
+    if (tableExists(db, "sharedctx_cursors")) db.prepare("DELETE FROM sharedctx_cursors").run();
   });
 }
 
@@ -126,8 +124,18 @@ export async function deleteReviewLocal(
     }
   }
   transaction(db, () => {
+    // Issue #454: job blobs reference jobs rows, so they go first.
+    if (tableExists(db, "job_blobs")) {
+      db.prepare(
+        "DELETE FROM job_blobs WHERE job_id IN (SELECT id FROM jobs WHERE review_id = ?)",
+      ).run(reviewId);
+    }
     for (const table of REVIEW_TABLES) {
-      db.prepare(`DELETE FROM ${table} WHERE review_id = ?`).run(reviewId);
+      if (tableExists(db, table)) db.prepare(`DELETE FROM ${table} WHERE review_id = ?`).run(reviewId);
+    }
+    // Issue #454: cursors are keyed by conversation, scoped by review.
+    if (tableExists(db, "sharedctx_cursors")) {
+      db.prepare("DELETE FROM sharedctx_cursors WHERE review_id = ?").run(reviewId);
     }
     // Sessions table is lazily created: it may legitimately not exist yet.
     // Best effort; sessions also expire via idle close, so a miss is harmless.

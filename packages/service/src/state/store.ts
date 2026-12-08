@@ -31,11 +31,14 @@
  *   mutate the returned object in place (recipes edit the immer draft).
  */
 import { enablePatches, produceWithPatches, type WritableDraft } from "immer";
-import type { ReviewSnapshot, StatePatchOp } from "@unvibe/shared";
+import type { ReviewFile, ReviewSnapshot, StatePatchOp } from "@unvibe/shared";
 import type { EventBus } from "../events.js";
 import { transaction, type DatabaseSync } from "../store/index.js";
 import { immerPatchesToOps } from "./patch.js";
 import { benchEnabled, noteSlowOp, noteSnapshotRead, noteSnapshotWrite } from "../bench.js";
+import { readStoredReviewData } from "../ingest/complete.js";
+import { deriveReviewSummary, writeReviewSummary } from "../reviews/summary.js";
+import { loadVersionFiles, saveVersionFiles } from "../versions/files.js";
 
 // Immer's patch plugin is opt-in; every mutate below needs it.
 enablePatches();
@@ -75,7 +78,10 @@ export class ReviewStore {
   ) {}
 
   /**
-   * Latest durable snapshot, or null when the review is unknown. Returns
+   * Latest durable snapshot, or null when the review is unknown. The
+   * stored row carries no `files` (#454); they are joined from
+   * `review_version_files` for the snapshot's version on load, so the
+   * returned object always has the current version's files. Returns
    * the cached object — callers must treat it as read-only.
    */
   getSnapshot(reviewId: string): ReviewSnapshot | null {
@@ -83,17 +89,62 @@ export class ReviewStore {
     try {
       const hit = this.cache.get(reviewId);
       if (hit !== undefined) return hit;
-      const row = this.db
-        .prepare("SELECT rev, snapshot FROM review_snapshots WHERE review_id = ?")
-        .get(reviewId) as { rev: number; snapshot: string } | undefined;
-      if (!row) return null;
-      if (benchEnabled) noteSnapshotRead(row.snapshot.length);
-      const snapshot = JSON.parse(row.snapshot) as ReviewSnapshot;
-      snapshot.rev = row.rev;
-      this.cache.set(reviewId, snapshot);
+      const snapshot = this.loadJoined(reviewId);
+      if (snapshot) this.cache.set(reviewId, snapshot);
       return snapshot;
     } finally {
       noteSlowOp("snapshot-get", performance.now() - t0);
+    }
+  }
+
+  /**
+   * Read the stored (files-stripped) snapshot and join the current
+   * version's files. Null when the review is unknown. Never touches the
+   * cache — callers populate it.
+   */
+  private loadJoined(reviewId: string): ReviewSnapshot | null {
+    const row = this.db
+      .prepare("SELECT rev, snapshot FROM review_snapshots WHERE review_id = ?")
+      .get(reviewId) as { rev: number; snapshot: string } | undefined;
+    if (!row) return null;
+    if (benchEnabled) noteSnapshotRead(row.snapshot.length);
+    const snapshot = JSON.parse(row.snapshot) as ReviewSnapshot;
+    snapshot.rev = row.rev;
+    snapshot.files = this.filesFor(reviewId, snapshot.version.n);
+    return snapshot;
+  }
+
+  /** Current version's files (never stored on the snapshot row). */
+  private filesFor(reviewId: string, version: number): ReviewFile[] {
+    if (version < 1) return [];
+    try {
+      return loadVersionFiles(this.db, reviewId, version) ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Serialise a snapshot with its files stripped (#454: the per-tick
+   * write holds everything but the diff). The version's files live in
+   * `review_version_files` (written by the version-creating code, or by
+   * `applyMutateInner` when the recipe changed them). An empty `files`
+   * array keeps the stored JSON parseable as the snapshot type.
+   */
+  private strippedBody(snapshot: ReviewSnapshot): string {
+    const { files: _stripped, ...rest } = snapshot;
+    void _stripped;
+    return JSON.stringify({ ...rest, files: [] as ReviewFile[] });
+  }
+
+  /** Refresh the summary columns from a full snapshot (same transaction). */
+  private writeSummary(reviewId: string, snapshot: ReviewSnapshot): void {
+    try {
+      const stored = readStoredReviewData(this.db, reviewId);
+      writeReviewSummary(this.db, reviewId, deriveReviewSummary(snapshot, stored.title));
+    } catch {
+      // Standalone ReviewStore without a reviews row (unit tests):
+      // summaries only exist for real reviews.
     }
   }
 
@@ -135,16 +186,20 @@ export class ReviewStore {
     // object (a later mutate freezes shared subtrees through immer's
     // structural sharing, which would freeze the caller's object too).
     // Puts are cold-path (ingest/create), so the clone is never hot.
-    const stored: ReviewSnapshot = { ...structuredClone(snapshot), rev };
+    const full: ReviewSnapshot = { ...structuredClone(snapshot), rev };
     transaction(this.db, () => {
       this.db
         .prepare(
           "INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, ?, ?, ?) " +
             "ON CONFLICT(review_id) DO UPDATE SET rev = excluded.rev, snapshot = excluded.snapshot, updated_at = excluded.updated_at",
         )
-        .run(reviewId, rev, JSON.stringify(stored), Date.now());
+        .run(reviewId, rev, this.strippedBody(full), Date.now());
+      if (full.version.n >= 1 && (full.files ?? []).length > 0) {
+        saveVersionFiles(this.db, reviewId, full.version.n, full.files ?? []);
+      }
+      this.writeSummary(reviewId, full);
     });
-    this.cache.set(reviewId, stored);
+    this.cache.set(reviewId, full);
   }
 
   /**
@@ -183,15 +238,10 @@ export class ReviewStore {
     // the latest committed snapshot here.
     let before = this.cache.get(reviewId);
     if (before === undefined) {
-      const row = this.db
-        .prepare("SELECT rev, snapshot FROM review_snapshots WHERE review_id = ?")
-        .get(reviewId) as { rev: number; snapshot: string } | undefined;
-      if (!row) throw new Error(`unknown review ${reviewId}`);
-      if (benchEnabled) noteSnapshotRead(row.snapshot.length);
-      const parsed = JSON.parse(row.snapshot) as ReviewSnapshot;
-      parsed.rev = row.rev;
-      this.cache.set(reviewId, parsed);
-      before = parsed;
+      const loaded = this.loadJoined(reviewId);
+      if (!loaded) throw new Error(`unknown review ${reviewId}`);
+      this.cache.set(reviewId, loaded);
+      before = loaded;
     }
     const baseRev = before.rev;
 
@@ -207,13 +257,17 @@ export class ReviewStore {
     const headRev = baseRev + 1;
     const snapshot: ReviewSnapshot = { ...next, rev: headRev };
     const ops = immerPatchesToOps(patches);
-    const body = JSON.stringify(snapshot);
-    if (benchEnabled) noteSnapshotWrite(body.length, why);
+    const stripped = this.strippedBody(snapshot);
+    if (benchEnabled) noteSnapshotWrite(stripped.length, why);
 
     transaction(this.db, () => {
       this.db
-        .prepare("UPDATE review_snapshots SET rev = ?, snapshot = ?, updated_at = ? WHERE review_id = ?")
-        .run(headRev, body, Date.now(), reviewId);
+        .prepare("UPDATE review_snapshots SET rev = ?, snapshot = ? WHERE review_id = ?")
+        .run(headRev, stripped, reviewId);
+      if (ops.some((o) => o.path === "/files" || o.path.startsWith("/files/"))) {
+        if (snapshot.version.n >= 1) saveVersionFiles(this.db, reviewId, snapshot.version.n, snapshot.files ?? []);
+      }
+      this.writeSummary(reviewId, snapshot);
     });
     this.cache.set(reviewId, snapshot);
 

@@ -6,8 +6,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { Job, ReviewSnapshot } from "@unvibe/shared";
+import { EventBus } from "../src/events.js";
 import { JobStore } from "../src/jobs/store.js";
 import { listReviewSummaries } from "../src/reviews/list.js";
+import { ReviewStore } from "../src/state/store.js";
 import { migrate } from "../src/store/index.js";
 
 function snapshot(over: Partial<ReviewSnapshot> = {}): ReviewSnapshot {
@@ -69,8 +71,12 @@ describe("GET /api/reviews with batched jobs", () => {
       ).run("rp_1", "acme", "app", "/tmp/app", 1);
       const insertReview =
         "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, 1, 1, ?)";
-      const insertSnap =
-        "INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, 1, ?, 1)";
+      // Issue #454: snapshots go through the real write path so the
+      // summary columns derive exactly as the service writes them.
+      const reviews = new ReviewStore(db, new EventBus());
+      const insertSnap = (id: string, snap: ReviewSnapshot): void => {
+        reviews.putSnapshot(id, { ...snap, review: { ...snap.review, id } });
+      };
       // Ready PR: stored title, badges, hunk counts, pending comment, done pipeline, live jobs.
       const ready = snapshot({
         review: { id: "rv_ready", repoId: "rp_1", branch: "feature", prNumber: 9, guidePersonaId: "guide", versions: [], currentVersion: 1, createdAt: 1 },
@@ -122,12 +128,12 @@ describe("GET /api/reviews with batched jobs", () => {
       const empty = snapshot({ ingest: { status: "empty", error: "No changes to review: the diff is empty." } });
       const doc = snapshot({ document: { title: "Doc", markdown: "# Doc", blocks: [] } });
       db.prepare(insertReview).run("rv_ready", "rp_1", "feature", 9, JSON.stringify({ title: "Stored title" }));
-      db.prepare(insertSnap).run("rv_ready", JSON.stringify(ready));
+      insertSnap("rv_ready", ready);
       db.prepare(insertReview).run("rv_branch", "rp_1", "feature", null, JSON.stringify({}));
-      db.prepare(insertSnap).run("rv_branch", JSON.stringify(branch));
+      insertSnap("rv_branch", branch);
       for (const [id, snap] of [["rv_loading", loading], ["rv_failed", failed], ["rv_empty", empty], ["rv_doc", doc]] as const) {
         db.prepare(insertReview).run(id, "rp_1", "feature", null, JSON.stringify({}));
-        db.prepare(insertSnap).run(id, JSON.stringify(snap));
+        insertSnap(id, snap);
       }
       db.prepare(
         "INSERT INTO versions (review_id, n, head_sha, merge_base_sha, base_ref, fetched_at, id_mapping) VALUES (?, 1, 'h', 'm', 'main', 1, '{}')",

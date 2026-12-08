@@ -142,7 +142,7 @@ exports[`golden GET equality (#453) > list and review responses match the base e
       "stale": false,
       "title": "feature",
       "totalHunks": 0,
-      "versionCount": 0,
+      "versionCount": 1,
     },
     {
       "branch": "feature",
@@ -160,7 +160,7 @@ exports[`golden GET equality (#453) > list and review responses match the base e
       "stale": false,
       "title": "Stored A",
       "totalHunks": 0,
-      "versionCount": 0,
+      "versionCount": 1,
     },
   ],
 }
