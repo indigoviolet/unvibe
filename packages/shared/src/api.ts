@@ -860,7 +860,18 @@ export type ApiErrorCode =
    * whose worktree carries no git history). The diff expander hides its
    * controls on this code instead of showing load errors.
    */
-  | "no-content";
+  | "no-content"
+  /**
+   * Issue #449: refresh refusals. `review-opening` (409: the ingest is
+   * still running — the automatic check waits, a manual press says to
+   * wait); `review-not-ready` (409: the open failed or found no diff);
+   * `github-unreachable` (502: `gh` failed — offline or bad auth);
+   * `branch-deleted` (502: the PR's head commit is gone locally).
+   */
+  | "review-opening"
+  | "review-not-ready"
+  | "github-unreachable"
+  | "branch-deleted";
 
 /** The app's usual error body: a human message plus its machine code. */
 export interface ApiErrorBody {
