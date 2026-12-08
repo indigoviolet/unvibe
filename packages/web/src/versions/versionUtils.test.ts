@@ -10,6 +10,7 @@ import {
   formatLocalTime,
   formatRetryIn,
   formatTokens,
+  formatUsageLine,
   isLongRunning,
   pooledCacheRate,
   pooledTokens,
@@ -202,5 +203,27 @@ describe("timing helpers (#194)", () => {
     expect(isLongRunning(slow, [...finished, slow], 5999)).toBe(false);
     // Fewer than 3 samples never marks.
     expect(isLongRunning(slow, [finished[0]!, slow], 999_999)).toBe(false);
+  });
+});
+
+describe("formatUsageLine (#456)", () => {
+  it("leads with the total input: uncached + cache read + cache write", () => {
+    expect(formatUsageLine({ input: 16, read: 704_000, written: 24_000, output: 3_000 })).toBe(
+      "728k in (96.7% cached: 704k read · 24k written · 16 new) · 3k out",
+    );
+  });
+
+  it("uses the read share of the same total as the hit rate (writes never count as hits)", () => {
+    expect(formatUsageLine({ input: 0, read: 0, written: 10_000, output: 5 })).toBe(
+      "10k in (0.0% cached: 0 read · 10k written · 0 new) · 5 out",
+    );
+  });
+
+  it("drops the parenthetical when there is no cache traffic", () => {
+    expect(formatUsageLine({ input: 1_200, output: 300 })).toBe("1.2k in · 300 out");
+  });
+
+  it("treats missing counts as zero", () => {
+    expect(formatUsageLine({})).toBe("0 in · 0 out");
   });
 });
