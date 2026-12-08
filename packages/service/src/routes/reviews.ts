@@ -65,6 +65,7 @@ import { fetchRelatedPrs, filesDiffText, refreshManagedCheckout, resolveContextR
 import { dispatchAction } from "../pipeline/actions/dispatcher.js";
 import type { Pipeline } from "../pipeline/index.js";
 import {
+  buildReviewIdentity,
   deleteAllReviewRows,
   listReviewIds,
   listReviewSummaries,
@@ -634,6 +635,47 @@ export function defaultGuideForNewReview(deps: RegisterReviewsDeps): string {
 }
 
 /** #115: the stored title hint for a review's loading page (best effort). */
+/**
+ * Issue #450: attach the review's serve-time identity to a snapshot
+ * being sent to the review page (GET, create, retry, redo). Never
+ * stored: `putSnapshot` keeps the bare snapshot, and this returns a
+ * new object. Best effort — a row the lookup misses still serves the
+ * snapshot, falling back to its own branch/root title as before.
+ */
+function serveSnapshot(
+  ctx: ServiceContext,
+  id: string,
+  snapshot: ReviewSnapshot,
+): ReviewSnapshot {
+  try {
+    const row = readReviewRow(ctx.db, id);
+    const repoId = row?.repoId ?? snapshot.review.repoId;
+    let owner: string | null = null;
+    let name: string | null = null;
+    try {
+      const repo = ctx.repos.get(repoId);
+      owner = repo?.owner ?? null;
+      name = repo?.name ?? null;
+    } catch {
+      // Gone repo: the list-style fallbacks below still identify it.
+    }
+    return {
+      ...snapshot,
+      identity: buildReviewIdentity({
+        dataTitle: storedTitle(ctx.db, id) ?? "",
+        branch: row?.branch ?? snapshot.review.branch,
+        prNumber: row?.prNumber ?? snapshot.review.prNumber ?? null,
+        owner,
+        name,
+        repoId,
+        snapshot,
+      }),
+    };
+  } catch {
+    return snapshot;
+  }
+}
+
 function storedTitle(db: ServiceContext["db"], reviewId: string): string | undefined {
   try {
     const row = db.prepare("SELECT data FROM reviews WHERE id = ?").get(reviewId) as
@@ -716,7 +758,7 @@ export async function registerReviews(
     const jobs = (deps as RouteDeps).jobs;
     const reviews = listReviewSummaries({
       db: ctx.db,
-      ...(jobs ? { jobsByReview: (id: string) => jobs.listByReview(id) } : {}),
+      ...(jobs ? { jobsByReviews: (ids: string[]) => jobs.listByReviews(ids) } : {}),
       pipelineDisabled,
     });
     return { reviews };
@@ -842,7 +884,7 @@ export async function registerReviews(
       } catch {
         // Ignore.
       }
-      return reply.code(201).send(snapshot);
+      return reply.code(201).send(serveSnapshot(ctx, snapshot.review.id, snapshot));
     }
     const body = raw as CreateReviewRequest;
     if (!body.repoId) return reply.code(400).send({ error: "repoId is required" });
@@ -899,7 +941,7 @@ export async function registerReviews(
         // Fire-and-forget: startReview resolves live model defaults first.
         void pipeline.startReview(reviewId).catch(() => {});
       }
-      return reply.code(201).send(snapshot);
+      return reply.code(201).send(serveSnapshot(ctx, snapshot.review.id, snapshot));
     }
 
     if (body.pr === undefined && !body.branch) {
@@ -919,7 +961,7 @@ export async function registerReviews(
       },
     );
     if (!created.ok) return reply.code(created.status).send({ error: created.error });
-    return reply.code(created.status).send(created.snapshot);
+    return reply.code(created.status).send(serveSnapshot(ctx, created.snapshot.review.id, created.snapshot));
   });
 
   // #92: retry a failed ingest. Loading reviews return the current snapshot
@@ -930,7 +972,7 @@ export async function registerReviews(
     if (!snap) return reply.code(404).send({ error: "unknown review" });
     const st = ingestStatusOf(snap);
     if (st === "ready") return reply.code(409).send({ error: "the review already opened" });
-    if (st === "loading") return reply.code(200).send(snap);
+    if (st === "loading") return reply.code(200).send(serveSnapshot(ctx, id, snap));
     if (snap.review.repoId === "demo") {
       return reply.code(409).send({ error: "the demo can't be retried" });
     }
@@ -942,7 +984,7 @@ export async function registerReviews(
     if (!started) {
       return reply.code(502).send({ error: "this review's repo is gone — add the repo again, then open the review again" });
     }
-    return reply.code(202).send(after ?? snap);
+    return reply.code(202).send(serveSnapshot(ctx, id, after ?? snap));
   });
 
   // #115: re-do a review's guide — delete + create in one call, reusing
@@ -1014,7 +1056,7 @@ export async function registerReviews(
       },
     );
     if (!created.ok) return reply.code(created.status).send({ error: created.error });
-    return reply.code(created.status).send(created.snapshot);
+    return reply.code(created.status).send(serveSnapshot(ctx, created.snapshot.review.id, created.snapshot));
   });
 
   app.get("/api/reviews/:id", async (req, reply) => {
@@ -1038,7 +1080,7 @@ export async function registerReviews(
     // waiting for a patch event.
     const jobs = (deps as RouteDeps).jobs;
     const withJobs: ReviewSnapshot = jobs ? { ...snapshot, jobs: jobs.listByReview(id) } : snapshot;
-    return withJobs;
+    return serveSnapshot(ctx, id, withJobs);
   });
 
   app.post("/api/reviews/:id/refresh", async (req, reply) => {
