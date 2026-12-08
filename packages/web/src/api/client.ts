@@ -17,6 +17,7 @@ import type {
   CreateReviewRequest,
   CreateReviewResponse,
   DeleteContributionResponse,
+  DebugPerfResponse,
   DiagnosticsResponse,
   DiagramStatusBody,
   DiagramTheme,
@@ -553,6 +554,7 @@ const realApi = {
   jobOutput: (id: string): Promise<JobOutputResponse> =>
     get(`/api/jobs/${encodeURIComponent(id)}/output`),
   cancelJob: (id: string): Promise<{ job: Job }> => post(`/api/jobs/${encodeURIComponent(id)}/cancel`),
+  perf: (): Promise<DebugPerfResponse> => get(`/api/debug/perf`),
   setJobPriority: (id: string, priority: number): Promise<{ job: Job }> =>
     request(`/api/jobs/${encodeURIComponent(id)}`, {
       method: "PATCH",

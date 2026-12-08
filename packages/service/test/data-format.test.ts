@@ -176,14 +176,15 @@ describe("combined Outbox export + doctor line", () => {
 });
 
 describe("data format after a crash mid-transaction", () => {
-  it("reads the stamp past a hot journal without touching the stored DB", async () => {
+  it("reads the stamp past a hot WAL without touching the stored DB", async () => {
     const { spawnSync } = await import("node:child_process");
     const dataDir = tmp("unvibe-hotjournal-");
     const dbFile = path.join(dataDir, "unvibe.db");
     seedDb(dataDir, { stamp: DATA_FORMAT });
-    // A service killed mid-write: a large transaction spills pages into
-    // the DB file, then the process dies before COMMIT, leaving a hot
-    // rollback journal a read-only connection cannot roll back.
+    // A service killed mid-write: the DB is in WAL mode (#453), so a
+    // large transaction leaves uncheckpointed frames in the -wal file
+    // when the process dies before COMMIT. A read-only connection must
+    // still read the stamp without touching the stored files.
     const script = `
       const { DatabaseSync } = require("node:sqlite");
       const db = new DatabaseSync(${JSON.stringify(dbFile)});
@@ -197,13 +198,13 @@ describe("data format after a crash mid-transaction", () => {
     `;
     const res = spawnSync(process.execPath, ["-e", script]);
     expect(res.signal).toBe("SIGKILL");
-    expect(fs.existsSync(`${dbFile}-journal`)).toBe(true);
-    const before = fs.readFileSync(`${dbFile}-journal`);
+    expect(fs.existsSync(`${dbFile}-wal`)).toBe(true);
+    const before = fs.readFileSync(`${dbFile}-wal`);
 
     const status = checkDataFormat(dataDir);
     expect(status).toMatchObject({ state: "match", stored: DATA_FORMAT, hasData: true });
-    // The stored DB and its journal are left exactly as they were.
-    expect(fs.readFileSync(`${dbFile}-journal`).equals(before)).toBe(true);
+    // The stored DB and its WAL are left exactly as they were.
+    expect(fs.readFileSync(`${dbFile}-wal`).equals(before)).toBe(true);
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 });

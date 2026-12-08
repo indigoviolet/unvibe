@@ -77,6 +77,7 @@ import { ensureTracesDir, spansFile, TRACE_SAFETY_CAP_BYTES } from "./paths.js";
 import { isRoutePattern, scrubExportedSpan } from "./scrub.js";
 import {
   NOOP_SPAN,
+  setRecordingProbe,
   type BrowserSpanBatch,
   type SpanHandle,
   type SpanParent,
@@ -123,6 +124,14 @@ function unsampled<T>(fn: () => T): T {
 let sharedProvider: BasicTracerProvider | null = null;
 let autoInstrumented = false;
 let recordingOn = false;
+
+/**
+ * Whether any recorder is actively recording (issue #453 probe: the hot
+ * SQLite seam consults this instead of the mere tracer wiring).
+ */
+export function isTraceRecording(): boolean {
+  return recordingOn && activeTarget !== null;
+}
 let activeTarget: TraceRecorder | null = null;
 let propagatorInstalled = false;
 
@@ -201,6 +210,10 @@ export class TraceRecorder {
 
   constructor(private readonly dataDir: string) {
     this.spanCount = countStoredSpans(dataDir);
+    // Issue #453: the SQLite seam skips its Proxy/span wrapper unless a
+    // recorder is actively recording. Registering here (not only in the
+    // loader) keeps direct constructions — tests included — correct.
+    setRecordingProbe(isTraceRecording);
   }
 
   get enabled(): boolean {

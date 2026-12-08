@@ -91,7 +91,7 @@ export class SharedContextService {
       const res = await this.deps.reviews.mutate(reviewId, (draft) => {
         const seq = draft.logTail.reduce((m, e) => Math.max(m, e.seq), 0) + 1;
         draft.logTail.push({ seq, kind, payload, scope });
-      });
+      }, "sharedctx-log");
       const added = res.snapshot.logTail[res.snapshot.logTail.length - 1];
       return added ?? null;
     } catch {
@@ -293,7 +293,7 @@ export class SharedContextService {
             payload: { summary: `base rebuilt (${plan.reasons.join(", ")}): consolidated ${merged.length} contributions` },
             scope: { scope: "global" },
           });
-        });
+        }, "sharedctx-consolidate");
         void retiredTokens;
         if (retiredTokens > 0) {
           const cur = this.deps.store.statsForReview(reviewId).find((s) => s.baseKey === baseKey);
@@ -421,7 +421,7 @@ export class SharedContextService {
       revision = card.revision;
       const stored = draft.contributions.find((x) => x.id === contributionId);
       if (stored) stored.status = "accepted";
-    });
+    }, "sharedctx-accept");
     if (revision === 0) throw codedError("unknown-card", `unknown card ${target.cardId}`);
     return { cardId: target.cardId, revision };
   }
@@ -436,7 +436,7 @@ export class SharedContextService {
     await this.deps.reviews.mutate(reviewId, (draft) => {
       const stored = draft.contributions.find((x) => x.id === contributionId);
       if (stored) stored.status = "dismissed";
-    });
+    }, "sharedctx-dismiss");
     return { dismissedId: contributionId };
   }
 
@@ -459,7 +459,7 @@ export class SharedContextService {
         payload: { summary: `contribution ${contributionId} deleted` },
         scope: { scope: "global" },
       });
-    });
+    }, "sharedctx-delete");
     return { deletedId: contributionId };
   }
 

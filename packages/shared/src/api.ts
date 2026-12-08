@@ -1897,6 +1897,18 @@ export interface JobOutputResponse {
   turnRecords: import("./entities.js").JobTurnRecord[];
 }
 
+/**
+ * GET /api/debug/perf — event-loop delay plus the worst operations past
+ * the slow threshold (issue #453: the Debug Performance tab). Always
+ * available (token-gated like everything else); the counters behind it
+ * cost one boolean check when no bench runs.
+ */
+export interface DebugPerfResponse {
+  eventLoop: { maxMs: number; p99Ms: number };
+  slowOps: { label: string; ms: number; at: number; count: number }[];
+  rssBytes: number;
+}
+
 // --- contributions -------------------------------------------------------
 /**
  * M8 settings (PRD §4.14 "Shared context", §9.5): every automatic agent
