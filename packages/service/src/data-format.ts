@@ -21,6 +21,7 @@ import {
 } from "@unvibe/shared";
 import type { DatabaseSync } from "./store/db.js";
 import { dbFilePath, openDatabase, openDatabaseReadOnly } from "./store/index.js";
+import { loadVersionFiles } from "./versions/files.js";
 
 export type { DataFormatStatus };
 
@@ -147,6 +148,17 @@ export function buildCombinedOutboxExport(db: DatabaseSync): { markdown: string;
   for (const row of rows) {
     try {
       const snapshot = JSON.parse(row.snapshot) as ReviewSnapshot;
+      // Issue #454: v13 stored rows carry no files — join the current
+      // version's so anchor titles and file ordering stay intact.
+      // Older stored rows keep their own files (reset-export path).
+      if ((snapshot.files ?? []).length === 0) {
+        try {
+          const joined = loadVersionFiles(db, snapshot.review.id, snapshot.version?.n ?? 0) ?? [];
+          if (joined.length > 0) snapshot.files = joined;
+        } catch {
+          // No version-files table (old data): stored files stand.
+        }
+      }
       const n = outboxThreads(snapshot).length;
       if (n === 0) continue;
       const rootTitle = snapshot.pages?.find((p) => p.kind === "root")?.title;
