@@ -321,8 +321,8 @@ test.describe("L14 mock-mode job rows", () => {
     const running = page.locator('[data-testid="job-job-explain-1"]');
     await expect(running).toContainText("ask");
     await expect(running).toContainText("running");
-    await expect(running).toContainText("42.5k in");
-    await expect(running).toContainText("47.8% hit");
+    // #456: the line leads with the total input (uncached + cache read + write).
+    await expect(running).toContainText("81.4k in (47.8% cached: 38.9k read · 0 written · 42.5k new) · 1.2k out");
 
     const backing = page.locator('[data-testid="job-job-critic-1"]');
     await expect(backing).toContainText(/backing-off · retry in/);
@@ -331,7 +331,7 @@ test.describe("L14 mock-mode job rows", () => {
     await queued.getByRole("button", { name: "Cancel" }).click();
     await expect(queued).toContainText("cancelled");
 
-    await expect(page.locator('[data-testid="jobs-totals"]')).toContainText("Totals:");
+    await expect(page.locator('[data-testid="jobs-totals"]')).toContainText(/Totals: [\d.]+k in \([\d.]+% cached: /);
   });
 });
 
