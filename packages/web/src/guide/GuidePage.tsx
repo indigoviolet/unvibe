@@ -13,10 +13,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { isDocumentReview } from "@unvibe/shared";
-import { api, friendlyError } from "../api/client.js";
+import { api, friendlyError, parseApiError } from "../api/client.js";
 import { ErrorBoundary, InlineFallback } from "../components/ErrorBoundary.js";
 import { toast } from "../floating/Toast.js";
-import { loadKeptSnapshot, setKeptSnapshot } from "../review/keptSnapshot.js";
+import { clearKeptSnapshot, loadKeptSnapshot, setKeptSnapshot, shouldApplyKept } from "../review/keptSnapshot.js";
 import { useReview } from "../state/store.js";
 import { GUIDE_BLOCK_EVENT, performAction, scrollToBlock, type GuideBlockRequest } from "./actions.js";
 import { emptyGuideState } from "./guideUtils.js";
@@ -58,12 +58,17 @@ export function GuidePage({ reviewId }: { reviewId: string }) {
   useEffect(() => {
     let cancelled = false;
     // Issue #450: paint the kept snapshot at once so a reopen never
-    // flashes the loading pane; the fresh fetch replaces it below (the
-    // store's rev gating keeps a stale kept copy from clobbering newer
-    // WS state either way). A failed fetch keeps what's shown.
+    // flashes the loading pane — but only when the store holds no
+    // snapshot for this review yet. The store's rev gate accepts equal
+    // revs (live job lists merge without a rev bump), so a kept copy
+    // resolving after the fresh fetch would downgrade the jobs list.
+    // A failed fetch keeps what's shown, except on 404 (deleted review
+    // or data reset): the kept copy is dropped and the page shows the
+    // same null state as an unknown review.
     loadKeptSnapshot(reviewId)
       .then((kept) => {
-        if (!cancelled && kept) setSnapshot(kept);
+        if (cancelled || !kept) return;
+        if (shouldApplyKept(useReview.getState().snapshot, reviewId)) setSnapshot(kept);
       })
       .catch(() => {
         // No kept copy: the loading state below stands in.
@@ -75,8 +80,15 @@ export function GuidePage({ reviewId }: { reviewId: string }) {
         setSnapshot(snap);
         void setKeptSnapshot(reviewId, snap);
       })
-      .catch(() => {
-        // Unreachable reviews keep what's shown (kept or loading); the shell shows it.
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (parseApiError(err).status === 404) {
+          void clearKeptSnapshot(reviewId);
+          const cur = useReview.getState().snapshot;
+          if (cur?.review.id === reviewId) useReview.getState().clear();
+        }
+        // Anything else (network, 5xx, review still opening) keeps
+        // what's shown — kept or loading; the shell shows it.
       });
     return () => {
       cancelled = true;

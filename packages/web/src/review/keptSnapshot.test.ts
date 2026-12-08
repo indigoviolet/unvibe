@@ -10,6 +10,7 @@ import {
   isUsableKeptSnapshot,
   keptSnapshotKey,
   recordOpen,
+  shouldApplyKept,
 } from "./keptSnapshot.js";
 
 function snap(reviewId = "rv_1", rev = 5): unknown {
@@ -42,6 +43,23 @@ describe("isUsableKeptSnapshot", () => {
     expect(isUsableKeptSnapshot({ ...(snap("rv_1") as object), files: {} }, "rv_1")).toBe(false);
     expect(isUsableKeptSnapshot(null, "rv_1")).toBe(false);
     expect(isUsableKeptSnapshot("Guide", "rv_1")).toBe(false);
+  });
+});
+
+describe("shouldApplyKept", () => {
+  it("paints when the store is empty", () => {
+    expect(shouldApplyKept(null, "rv_1")).toBe(true);
+  });
+
+  it("never overwrites the fresh snapshot (fresh fetch won the race)", () => {
+    // Same rev, different bytes (live jobs merged after the keep): the
+    // kept copy must not downgrade them.
+    const fresh = { ...(snap("rv_1", 7) as object), jobs: [{ id: "new" }] };
+    expect(shouldApplyKept(fresh as never, "rv_1")).toBe(false);
+  });
+
+  it("paints over another review's snapshot (stale store entry)", () => {
+    expect(shouldApplyKept(snap("rv_9") as never, "rv_1")).toBe(true);
   });
 });
 

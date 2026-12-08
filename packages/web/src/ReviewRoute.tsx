@@ -1,11 +1,12 @@
 /** Review route: shell + WS subscription + floating UI slots. */
 import { useEffect } from "react";
 import { useParams } from "react-router";
-import { api } from "./api/client.js";
+import { api, parseApiError } from "./api/client.js";
 import { connectEvents } from "./api/ws.js";
 import { GuideThreadHooks } from "./comments/GuideThreads.js";
 import { ExpansionHighlights } from "./guide/expansions/ExpansionHighlights.js";
 import { HoverPopover } from "./floating/HoverPopover.js";
+import { clearKeptSnapshot } from "./review/keptSnapshot.js";
 import { SelectionToolbar } from "./floating/SelectionToolbar.js";
 import { Toast } from "./floating/Toast.js";
 import { Tooltip } from "./floating/Tooltip.js";
@@ -30,7 +31,8 @@ export function ReviewRoute() {
   // Patch-gap resync: when queued patches don't chain onto the snapshot
   // (stale fetch, pre-snapshot patches, dropped socket), the store raises
   // `resyncSeq`. Refetch the confirmed server snapshot; the store drains
-  // queued patches against it, so no confirmed state is lost.
+  // queued patches against it, so no confirmed state is lost. A 404
+  // (deleted review) drops the kept copy like the open fetch does.
   useEffect(() => {
     if (resyncSeq === 0) return;
     let cancelled = false;
@@ -39,9 +41,9 @@ export function ReviewRoute() {
       .then((snap) => {
         if (!cancelled) useReview.getState().setSnapshot(snap);
       })
-      .catch(() => {
-        // A failed resync keeps the queued patches; the next gap or
-        // patch retries.
+      .catch((err: unknown) => {
+        if (!cancelled && parseApiError(err).status === 404) void clearKeptSnapshot(reviewId);
+        // Otherwise the queued patches stay; the next gap or patch retries.
       });
     return () => {
       cancelled = true;

@@ -124,5 +124,39 @@ test.describe("J450 kept snapshot", () => {
     expect(listFetches).toBe(0);
     expect(snapshotFetches).toBeGreaterThanOrEqual(2);
     await page.unrouteAll();
+
+    // Deleting the review drops the kept copy: reopening its URL shows
+    // the same null state as an unknown review — no kept guide, no PR
+    // title — and a second reload stays there too.
+    await page.goto(`${svc.origin}/?token=${svc.token}`);
+    const row = page.locator('[data-testid="session-j450-keep"]');
+    await expect(row).toBeVisible({ timeout: 60_000 });
+    // The Remove control reveals on hover (#274); hover first like a user would.
+    await row.hover();
+    await row.getByRole("button", { name: /Remove/ }).click();
+    await expect(row.getByText("Confirm remove review")).toBeVisible();
+    await row.getByRole("button", { name: "Confirm remove review" }).click();
+    await expect(row.getByText("Confirmed")).toBeVisible();
+    await expect(page.locator('[data-testid="session-j450-keep"]')).toHaveCount(0);
+    // The start page above legitimately fetches the list for itself;
+    // re-baseline so the reopen below must add none.
+    listFetches = 0;
+    snapshotFetches = 0;
+    await page.goto(reviewUrl);
+    await page.waitForResponse(
+      (r) => r.url().includes(`/api/reviews/${reviewId}`) && r.status() === 404,
+      { timeout: 30_000 },
+    );
+    await expect(page.locator("text=Building the guide")).toBeVisible({ timeout: 30_000 });
+    expect(await page.locator(".ui-card").count()).toBe(0);
+    expect(await page.locator("h1.title").count()).toBe(0);
+    await page.reload();
+    await page.waitForResponse(
+      (r) => r.url().includes(`/api/reviews/${reviewId}`) && r.status() === 404,
+      { timeout: 30_000 },
+    );
+    await expect(page.locator("text=Building the guide")).toBeVisible({ timeout: 30_000 });
+    expect(await page.locator(".ui-card").count()).toBe(0);
+    expect(listFetches).toBe(0);
   });
 });

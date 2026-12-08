@@ -121,6 +121,19 @@ function memGet(reviewId: string): ReviewSnapshot | null {
   return mem.get(reviewId)?.snapshot ?? null;
 }
 
+/**
+ * Whether a kept snapshot may paint (issue #450): only when the store
+ * holds no snapshot for this review yet. The store's rev gate accepts
+ * equal revs (live job lists merge without a rev bump), so a kept copy
+ * resolving after the fresh fetch would downgrade the jobs list — the
+ * guard keeps the fresher fetch. WS patches queued before any snapshot
+ * still drain against whichever snapshot lands first.
+ * (pure: unit-tested).
+ */
+export function shouldApplyKept(current: ReviewSnapshot | null, reviewId: string): boolean {
+  return current === null || current.review.id !== reviewId;
+}
+
 /** Kept snapshot from the in-memory copy only (synchronous, may miss before the IDB read lands). */
 export function getKeptSnapshotSync(reviewId: string): ReviewSnapshot | null {
   if (!reviewId) return null;
