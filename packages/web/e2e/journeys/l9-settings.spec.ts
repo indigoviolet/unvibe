@@ -163,6 +163,12 @@ test.describe("L9 settings CRUD", () => {
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
     await expect(page.locator("#reviewbar")).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-testid="full-access-marker"]')).toHaveCount(0);
+    // #455: the Debug page shows the full warning line: it says "Turn it
+    // off" (not the mangled "Reply it off") and carries no tooltip.
+    await page.goto(`${s.origin}/review/${reviewId}/debug?token=${s.token}`);
+    const debugLine = page.locator('[data-testid="full-access-marker"]');
+    await expect(debugLine).toContainText("Turn it off in Settings → Access", { timeout: 30_000 });
+    await expect(debugLine).not.toHaveAttribute("title");
     await page.goto(`${s.origin}/settings?token=${s.token}`);
     await page.getByRole("tab", { name: "Access" }).click();
     await page.getByRole("button", { name: "Turn off full access" }).click();
