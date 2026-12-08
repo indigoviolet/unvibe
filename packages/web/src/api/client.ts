@@ -172,6 +172,11 @@ const API_ERROR_CODES: ReadonlySet<string> = new Set([
   "head-moved",
   "not-implemented",
   "no-content",
+  // Issue #449: refresh refusals (see refreshErrorNotice).
+  "review-opening",
+  "review-not-ready",
+  "github-unreachable",
+  "branch-deleted",
 ]);
 
 function validCode(v: unknown): ApiErrorCode | undefined {

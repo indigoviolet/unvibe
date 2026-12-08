@@ -14,6 +14,7 @@ import {
   pooledCacheRate,
   pooledTokens,
   reduceJobs,
+  refreshErrorNotice,
   splitLayers,
 } from "./versionUtils.js";
 
@@ -148,6 +149,36 @@ describe("timing helpers (#194)", () => {
     expect(formatDurationMs(undefined)).toBe("—");
     expect(formatLocalTime(undefined)).toBe("—");
     expect(formatLocalTime(0)).toMatch(/\d/);
+  });
+
+  it("refresh errors name the real reason (#449)", () => {
+    const fail = (status: number, body: unknown): Error =>
+      new Error(`POST /api/reviews/r1/refresh: ${status} ${JSON.stringify(body)}`);
+    // The review is still opening: say to wait, not that commits failed.
+    expect(refreshErrorNotice(fail(409, { error: "the review is still opening", code: "review-opening" }))).toMatch(
+      /still opening/i,
+    );
+    // Unreachable GitHub: plain words.
+    expect(
+      refreshErrorNotice(fail(502, { error: "couldn't reach GitHub (gh pr view 7 failed: ...)", code: "github-unreachable" })),
+    ).toMatch(/couldn't reach github/i);
+    // Deleted branch: plain words.
+    expect(
+      refreshErrorNotice(
+        fail(502, { error: 'the PR\'s branch "feature" isn\'t available — it may have been deleted', code: "branch-deleted" }),
+      ),
+    ).toMatch(/branch.*deleted/i);
+  });
+
+  it("refresh fallback carries the service's message (#449)", () => {
+    const fail = (status: number, body: unknown): Error =>
+      new Error(`POST /api/reviews/r1/refresh: ${status} ${JSON.stringify(body)}`);
+    // A 409 the codes don't cover still says what failed.
+    expect(refreshErrorNotice(fail(409, { error: "the review couldn't be opened", code: "review-not-ready" }))).toMatch(
+      /couldn't be opened/,
+    );
+    // An uncoded 500 still says what the service reported.
+    expect(refreshErrorNotice(fail(500, { error: "refresh failed: git diff failed for abc123" }))).toMatch(/git diff failed/);
   });
 
   it("marks a running job over 3x its kind's median", () => {
