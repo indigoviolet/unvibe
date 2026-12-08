@@ -16,6 +16,7 @@ import { isDocumentReview } from "@unvibe/shared";
 import { api, friendlyError } from "../api/client.js";
 import { ErrorBoundary, InlineFallback } from "../components/ErrorBoundary.js";
 import { toast } from "../floating/Toast.js";
+import { loadKeptSnapshot, setKeptSnapshot } from "../review/keptSnapshot.js";
 import { useReview } from "../state/store.js";
 import { GUIDE_BLOCK_EVENT, performAction, scrollToBlock, type GuideBlockRequest } from "./actions.js";
 import { emptyGuideState } from "./guideUtils.js";
@@ -56,13 +57,26 @@ export function GuidePage({ reviewId }: { reviewId: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    // Issue #450: paint the kept snapshot at once so a reopen never
+    // flashes the loading pane; the fresh fetch replaces it below (the
+    // store's rev gating keeps a stale kept copy from clobbering newer
+    // WS state either way). A failed fetch keeps what's shown.
+    loadKeptSnapshot(reviewId)
+      .then((kept) => {
+        if (!cancelled && kept) setSnapshot(kept);
+      })
+      .catch(() => {
+        // No kept copy: the loading state below stands in.
+      });
     api
       .review(reviewId)
       .then((snap) => {
-        if (!cancelled) setSnapshot(snap);
+        if (cancelled) return;
+        setSnapshot(snap);
+        void setKeptSnapshot(reviewId, snap);
       })
       .catch(() => {
-        // Unreachable reviews keep the loading state; the shell shows it.
+        // Unreachable reviews keep what's shown (kept or loading); the shell shows it.
       });
     return () => {
       cancelled = true;
@@ -98,7 +112,10 @@ export function GuidePage({ reviewId }: { reviewId: string }) {
     api
       .resume(reviewId)
       .then(() => api.review(reviewId))
-      .then((snap) => setSnapshot(snap))
+      .then((snap) => {
+        setSnapshot(snap);
+        void setKeptSnapshot(reviewId, snap);
+      })
       .catch((err: unknown) => {
         toast(`Couldn't retry the guide: ${friendlyError(err)}`);
       })
@@ -408,6 +425,7 @@ export function EmptyOpen({ reviewId, prLabel, error }: { reviewId: string; prLa
     try {
       const snap = await api.retryReview(reviewId);
       setSnapshot(snap);
+      void setKeptSnapshot(reviewId, snap);
     } catch (err) {
       setRetryError(friendlyError(err));
     } finally {
@@ -450,6 +468,7 @@ export function FailedOpen({ reviewId, prLabel, error }: { reviewId: string; prL
     try {
       const snap = await api.retryReview(reviewId);
       setSnapshot(snap);
+      void setKeptSnapshot(reviewId, snap);
     } catch (err) {
       setRetryError(friendlyError(err));
     } finally {

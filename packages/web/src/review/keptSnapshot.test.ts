@@ -1,0 +1,82 @@
+/**
+ * Kept review snapshots (issue #450): pure logic only — key shape, entry
+ * validation (no old-shape reads) and the bounded LRU index.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  KEPT_SNAPSHOT_INDEX_KEY,
+  KEPT_SNAPSHOT_PREFIX,
+  MAX_KEPT_SNAPSHOTS,
+  isUsableKeptSnapshot,
+  keptSnapshotKey,
+  recordOpen,
+} from "./keptSnapshot.js";
+
+function snap(reviewId = "rv_1", rev = 5): unknown {
+  return {
+    review: { id: reviewId, repoId: "rp_1", branch: "feature", guidePersonaId: "guide" },
+    rev,
+    pages: [],
+    files: [],
+    jobs: [],
+  };
+}
+
+describe("keptSnapshotKey", () => {
+  it("is versioned and per-review", () => {
+    expect(keptSnapshotKey("rv_1")).toBe(`${KEPT_SNAPSHOT_PREFIX}rv_1`);
+    expect(KEPT_SNAPSHOT_PREFIX).toContain(".v1:");
+    expect(KEPT_SNAPSHOT_INDEX_KEY).toContain(".v1");
+  });
+});
+
+describe("isUsableKeptSnapshot", () => {
+  it("accepts a snapshot for this review with a rev", () => {
+    expect(isUsableKeptSnapshot(snap("rv_1"), "rv_1")).toBe(true);
+  });
+
+  it("rejects another review's snapshot, missing revs and non-arrays", () => {
+    expect(isUsableKeptSnapshot(snap("rv_2"), "rv_1")).toBe(false);
+    expect(isUsableKeptSnapshot({ ...(snap("rv_1") as object), rev: "5" }, "rv_1")).toBe(false);
+    expect(isUsableKeptSnapshot({ ...(snap("rv_1") as object), pages: null }, "rv_1")).toBe(false);
+    expect(isUsableKeptSnapshot({ ...(snap("rv_1") as object), files: {} }, "rv_1")).toBe(false);
+    expect(isUsableKeptSnapshot(null, "rv_1")).toBe(false);
+    expect(isUsableKeptSnapshot("Guide", "rv_1")).toBe(false);
+  });
+});
+
+describe("recordOpen", () => {
+  it("stamps the opened review and keeps insertion order", () => {
+    const { entries, evicted } = recordOpen([{ id: "a", openedAt: 1 }], "b", 2);
+    expect(evicted).toEqual([]);
+    expect(entries).toEqual([
+      { id: "a", openedAt: 1 },
+      { id: "b", openedAt: 2 },
+    ]);
+  });
+
+  it("re-opening restamps instead of duplicating", () => {
+    const { entries, evicted } = recordOpen(
+      [
+        { id: "a", openedAt: 1 },
+        { id: "b", openedAt: 2 },
+      ],
+      "a",
+      3,
+    );
+    expect(evicted).toEqual([]);
+    expect(entries).toEqual([
+      { id: "b", openedAt: 2 },
+      { id: "a", openedAt: 3 },
+    ]);
+  });
+
+  it(`evicts the least recently opened beyond ${MAX_KEPT_SNAPSHOTS}`, () => {
+    const full = Array.from({ length: MAX_KEPT_SNAPSHOTS }, (_, i) => ({ id: `r${i}`, openedAt: i + 1 }));
+    const { entries, evicted } = recordOpen(full, "new", 100);
+    expect(entries).toHaveLength(MAX_KEPT_SNAPSHOTS);
+    expect(evicted).toEqual(["r0"]);
+    expect(entries.map((e) => e.id)).toContain("new");
+    expect(entries.map((e) => e.id)).not.toContain("r0");
+  });
+});
