@@ -11,6 +11,7 @@ import { api } from "../api/client.js";
 import { Button } from "../ui/index.js";
 import { Toast } from "../floating/Toast.js";
 import { ScreenTopBar } from "../shell/ScreenTopBar.js";
+import { clearKeptSnapshot } from "../review/keptSnapshot.js";
 import { DocumentForm, SessionRow, timeAgo } from "./StartPage.js";
 
 export function DocumentsPage(): React.JSX.Element {
@@ -73,6 +74,9 @@ export function DocumentsPage(): React.JSX.Element {
     setDeleting(id);
     try {
       await api.deleteReview(id);
+      // Issue #450: the review is gone server-side — its kept snapshot
+      // must not paint on a reopened URL.
+      void clearKeptSnapshot(id);
     } catch (err) {
       setDeleting(null);
       throw err;

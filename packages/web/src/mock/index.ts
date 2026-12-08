@@ -46,6 +46,7 @@ import type {
   ReposResponse,
   Review,
   ReviewAction,
+  ReviewPageIdentity,
   ReviewSnapshot,
   ReviewsListResponse,
   ReviewSummary,
@@ -67,7 +68,7 @@ import type {
 } from "@unvibe/shared";
 import type { ApiClient } from "../api/client.js";
 import { UpdateJobsBlockedError } from "../api/updateBlocked.js";
-import { DEFAULT_REVIEW_VIEW_PREFS, GUIDE_PERSONA, SECOND_OPINION_PERSONA, blockPlainText, buildOutboxExportMarkdown, freshBlockId, outboxThreads, parseDocumentMarkdown, parseGitHubRepoInput, renderUntrustedMarkdown } from "@unvibe/shared";
+import { DEFAULT_REVIEW_VIEW_PREFS, GUIDE_PERSONA, SECOND_OPINION_PERSONA, blockPlainText, buildOutboxExportMarkdown, freshBlockId, githubPrUrl, outboxThreads, parseDocumentMarkdown, parseGitHubRepoInput, renderUntrustedMarkdown } from "@unvibe/shared";
 import { useReview } from "../state/store.js";
 import { HUNK_SUMMARIES, MOCK_FILES } from "./diff.js";
 import { mockFileSlice, mockOutline } from "./fileContents.js";
@@ -1426,7 +1427,36 @@ function currentSnapshot(reviewId = "demo"): ReviewSnapshot {
       : {}),
   };
   if (stale && viewing === 2) base.versionStatus = staleVersionStatus();
-  return base;
+  return withMockIdentity(base);
+}
+
+/**
+ * Issue #450: the mock serves the review identity on its snapshots,
+ * exactly like the real `GET /api/reviews/:id` (same values the mock
+ * list carries, so the review page never fetches the list). Snapshots
+ * without a list entry keep no identity, like an unknown review.
+ */
+function mockIdentity(entry: ReviewSummary): ReviewPageIdentity {
+  const identity: ReviewPageIdentity = {
+    repoOwner: entry.repoOwner,
+    repoName: entry.repoName,
+    title: entry.title,
+    branch: entry.branch,
+    prUrl:
+      entry.prNumber !== undefined && entry.repoOwner !== "demo"
+        ? githubPrUrl(entry.repoOwner, entry.repoName, entry.prNumber)
+        : null,
+  };
+  if (entry.prNumber !== undefined) identity.prNumber = entry.prNumber;
+  if (entry.prState !== undefined) identity.prState = entry.prState;
+  if (entry.reviewDecision !== undefined) identity.reviewDecision = entry.reviewDecision;
+  return identity;
+}
+
+function withMockIdentity(snapshot: ReviewSnapshot): ReviewSnapshot {
+  const entry = mockReviewList.find((r) => r.id === snapshot.review.id);
+  if (!entry) return snapshot;
+  return { ...snapshot, identity: mockIdentity(entry) };
 }
 
 /** Emit the file fold list through the WS-patch path (tab switches keep it). */
@@ -2120,6 +2150,7 @@ function mockLoadingSnapshot(entry: ReviewSummary): ReviewSnapshot {
     // Issue #421: no guide yet (placeholder version 0).
     guideHead: { version: 0, sha: "" },
     ingest: { status: "loading", step: entry.ingestStep ?? "fetching" },
+    identity: mockIdentity(entry),
   };
 }
 
@@ -2151,6 +2182,7 @@ function mockFailedSnapshot(entry: ReviewSummary, error: string): ReviewSnapshot
     // Issue #421: no guide (failed open).
     guideHead: { version: 0, sha: "" },
     ingest: { status: "failed", error },
+    identity: mockIdentity(entry),
   };
 }
 
@@ -2557,7 +2589,7 @@ export const mockApi = {
         ingestError: fail,
       });
       const now = Date.now();
-      return {
+      return withMockIdentity({
         review: {
           id,
           repoId: body.repoId,
@@ -2582,7 +2614,7 @@ export const mockApi = {
         // Issue #421: no guide yet (failed/loading placeholder).
         guideHead: { version: 0, sha: "" },
         ingest: { status: "failed", error: fail },
-      };
+      });
     }
     if (hold) {
       const id = `mock-loading-${Date.now().toString(36)}`;
@@ -2615,7 +2647,7 @@ export const mockApi = {
         ingestStep: step,
       });
       const now = Date.now();
-      return {
+      return withMockIdentity({
         review: {
           id,
           repoId: body.repoId,
@@ -2640,7 +2672,7 @@ export const mockApi = {
         // Issue #421: no guide yet (failed/loading placeholder).
         guideHead: { version: 0, sha: "" },
         ingest: { status: "loading", step },
-      };
+      });
     }
     await wait(150);
     return currentSnapshot("demo");

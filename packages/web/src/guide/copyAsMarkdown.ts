@@ -12,6 +12,7 @@ import {
   contextFromSnapshot,
   type CopyMarkdownContext,
   type CopyMarkdownPage,
+  type ReviewPageIdentity,
   type ReviewSnapshot,
 } from "@unvibe/shared";
 import { api } from "../api/client.js";
@@ -25,6 +26,16 @@ export interface GithubRepo {
 
 const repoCache = new Map<string, GithubRepo | null>();
 const repoInflight = new Map<string, Promise<GithubRepo | null>>();
+
+/**
+ * The review's repo from the served identity (issue #450): no fetch.
+ * Null for local checkouts and unknown repos, like the list-backed
+ * lookup below.
+ */
+export function githubRepoFromIdentity(identity: ReviewPageIdentity | undefined): GithubRepo | null {
+  if (!identity || identity.repoOwner === "local") return null;
+  return { owner: identity.repoOwner, name: identity.repoName };
+}
 
 /**
  * The repo behind a review (owner/name for permalink citations). Local
@@ -64,6 +75,7 @@ export function fetchGithubRepo(reviewId: string, fallbackRepoId: string): Promi
 export function useGithubRepo(): GithubRepo | null {
   const reviewId = useReview((s) => s.snapshot?.review.id);
   const repoId = useReview((s) => s.snapshot?.review.repoId);
+  const identity = useReview((s) => s.snapshot?.identity);
   const [repo, setRepo] = useState<GithubRepo | null>(() =>
     reviewId && repoCache.has(reviewId) ? (repoCache.get(reviewId) ?? null) : null,
   );
@@ -76,6 +88,15 @@ export function useGithubRepo(): GithubRepo | null {
       setRepo(repoCache.get(reviewId) ?? null);
       return;
     }
+    // Issue #450: the served identity already names the repo, so copy
+    // citations never fetch the reviews list. Snapshots without an
+    // identity (mock mode, pre-#450 fixtures) keep the old lookup.
+    if (identity) {
+      const r = githubRepoFromIdentity(identity);
+      repoCache.set(reviewId, r);
+      setRepo(r);
+      return;
+    }
     let dead = false;
     void fetchGithubRepo(reviewId, repoId).then((r) => {
       if (!dead) setRepo(r);
@@ -83,7 +104,7 @@ export function useGithubRepo(): GithubRepo | null {
     return () => {
       dead = true;
     };
-  }, [reviewId, repoId]);
+  }, [reviewId, repoId, identity]);
   return repo;
 }
 

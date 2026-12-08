@@ -204,6 +204,20 @@ function cloneRaw(raw: unknown): unknown {
   }
 }
 
+/**
+ * List-view copy of a job: prompt and reply snapshots ride separately
+ * (`GET /api/jobs/:id/output`, `GET /api/jobs/:id/reply`), so lists stay
+ * small after hundreds of jobs (PRD §16 snapshot size). `get()` keeps
+ * the full job.
+ */
+function stripForList(job: Job): Job {
+  const out = copy(job);
+  delete out.promptSnapshot;
+  delete out.replySnapshot;
+  delete out.turnRecords;
+  return out;
+}
+
 function copy(job: Job): Job {
   return {
     ...job,
@@ -339,17 +353,24 @@ export class JobQueue {
     return [...this.entries.values()]
       .filter((e) => e.reviewId === reviewId)
       .sort((a, b) => a.seq - b.seq)
-      .map((e) => {
-        const job = copy(e.job);
-        // Prompt and reply snapshots ride separately
-        // (`GET /api/jobs/:id/output`, `GET /api/jobs/:id/reply`): lists
-        // stay small after hundreds of jobs (PRD §16 snapshot size).
-        // `get()` keeps the full job.
-        delete job.promptSnapshot;
-        delete job.replySnapshot;
-        delete job.turnRecords;
-        return job;
-      });
+      .map((e) => stripForList(e.job));
+  }
+
+  /**
+   * Issue #450: jobs for many reviews in one pass. The front-screen
+   * list calls this once instead of once per review; per-review sublists
+   * keep `seq` order, identical to repeated `listByReview` calls.
+   */
+  listByReviews(reviewIds: string[]): Map<string, Job[]> {
+    const out = new Map<string, Job[]>();
+    for (const id of reviewIds) out.set(id, []);
+    if (reviewIds.length === 0) return out;
+    const wanted = new Set(reviewIds);
+    const ordered = [...this.entries.values()]
+      .filter((e) => wanted.has(e.reviewId))
+      .sort((a, b) => a.seq - b.seq);
+    for (const e of ordered) out.get(e.reviewId)?.push(stripForList(e.job));
+    return out;
   }
 
   /**

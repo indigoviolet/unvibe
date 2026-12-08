@@ -94,6 +94,7 @@ import {
   setKeptViewer,
 } from "./keptChanges.js";
 import { StackBadge } from "./StackBadge.js";
+import { clearKeptSnapshot } from "../review/keptSnapshot.js";
 import type { PrStackInfo } from "@unvibe/shared";
 
 const REPO_KEY = "unvibe.start.repoId";
@@ -1302,6 +1303,9 @@ export function StartPage(): React.JSX.Element {
     setDeleting(id);
     try {
       await api.deleteReview(id);
+      // Issue #450: the review is gone server-side — its kept snapshot
+      // must not paint on a reopened URL.
+      void clearKeptSnapshot(id);
     } catch (err) {
       setDeleting(null);
       throw err;

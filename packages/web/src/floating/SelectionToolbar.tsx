@@ -51,6 +51,7 @@ import { Icon } from "../components/Icon.js";
 import { selectionOffsetsIn } from "../comments/anchor.js";
 import { parseLineElementId, snapWordOffsets, normalizeQuote, MAX_QUOTE_CHARS } from "../comments/selection.js";
 import { performAction } from "../guide/actions.js";
+import { githubRepoFromIdentity } from "../guide/copyAsMarkdown.js";
 import { highlightExplainTerm } from "../guide/explainTerms.js";
 import { NO_AGENT_COPY } from "../guide/expansions/expansionUtils.js";
 import { showGuidePane } from "../shell/panes.js";
@@ -599,6 +600,13 @@ export function SelectionToolbar() {
       setGithubRepo(null);
       return;
     }
+    // Issue #450: the served identity already names the repo, so the
+    // toolbar never fetches the reviews list. Snapshots without an
+    // identity (mock mode, pre-#450 fixtures) keep the old lookup.
+    if (snapshot?.identity) {
+      setGithubRepo(githubRepoFromIdentity(snapshot.identity));
+      return;
+    }
     let cancelled = false;
     api
       .reviews()
@@ -618,7 +626,7 @@ export function SelectionToolbar() {
     return () => {
       cancelled = true;
     };
-  }, [snapshot?.review.id, snapshot?.review.repoId]);
+  }, [snapshot?.review.id, snapshot?.review.repoId, snapshot?.identity]);
 
   useEffect(() => {
     const bar = (): HTMLElement | null => barRef.current;

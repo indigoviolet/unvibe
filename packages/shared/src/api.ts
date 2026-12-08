@@ -691,6 +691,38 @@ interface ReviewSnapshotBase {
    * pre-#443 snapshots) — no format bump.
    */
   relatedPrs?: RelatedPr[];
+  /**
+   * Issue #450: the review's identity for the review page (repo owner
+   * and name, PR title, PR number, PR URL, PR state and decision).
+   * Serve-time only: the route derives it from the reviews/repos rows
+   * plus the snapshot's own PR data when building the response, so the
+   * review page never fetches the reviews list. Never stored: absent on
+   * stored snapshots (and in tests/fixtures that predate it) — readers
+   * fall back to the snapshot's own branch/root title as before.
+   */
+  identity?: ReviewPageIdentity;
+}
+
+/**
+ * Issue #450: a review's identity for the review page. The same rule as
+ * the front-screen summary title (PR title, else non-default root page
+ * title, else the branch name). Served on the snapshot so the review
+ * page (and its kept copy) never fetches the reviews list.
+ */
+export interface ReviewPageIdentity {
+  /** `owner` / `name` from the repos row (`local` when the repo is gone). */
+  repoOwner: string;
+  repoName: string;
+  /** PR title or branch name. */
+  title: string;
+  branch: string;
+  /** PR number, absent for branch-only reviews. */
+  prNumber?: number;
+  /** Canonical PR URL, null for branch reviews and the demo. */
+  prUrl: string | null;
+  /** #224: PR state/decision from the stored description, as the list shows. */
+  prState?: PrState;
+  reviewDecision?: PrReviewDecision;
 }
 
 /** Issue #222: a change (PR/branch) review — no document content. */
