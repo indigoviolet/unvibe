@@ -156,6 +156,27 @@ export class JobStore implements JobPersistence {
     return rows.map(rowToJob);
   }
 
+  /**
+   * Issue #450: jobs for many reviews in one query. The front-screen
+   * list calls this once instead of once per review; per-review sublists
+   * keep `rowid` order, identical to repeated `listByReview` calls.
+   */
+  listByReviews(reviewIds: string[]): Map<string, Job[]> {
+    const out = new Map<string, Job[]>();
+    for (const id of reviewIds) out.set(id, []);
+    if (reviewIds.length === 0) return out;
+    const rows = this.db
+      .prepare(`SELECT * FROM jobs WHERE review_id IN (${reviewIds.map(() => "?").join(",")}) ORDER BY rowid`)
+      .all(...reviewIds) as (Parameters<typeof rowToJob>[0] & { review_id: string | null })[];
+    for (const row of rows) {
+      const job = rowToJob(row);
+      const list = out.get(row.review_id ?? "");
+      if (list) list.push(job);
+      else out.set(row.review_id ?? "", [job]);
+    }
+    return out;
+  }
+
   listAll(): Job[] {
     const rows = this.db.prepare("SELECT * FROM jobs ORDER BY rowid").all() as Parameters<
       typeof rowToJob

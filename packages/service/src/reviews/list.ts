@@ -13,7 +13,11 @@ import type { DatabaseSync } from "../store/index.js";
 
 export interface ListReviewsDeps {
   db: DatabaseSync;
-  jobsByReview?: (reviewId: string) => Job[];
+  /**
+   * Issue #450: batched jobs lookup — one call for all reviews, not one
+   * per review. Missing ids read as no jobs.
+   */
+  jobsByReviews?: (reviewIds: string[]) => Map<string, Job[]>;
   pipelineDisabled?: boolean;
 }
 
@@ -40,7 +44,7 @@ function parseJson<T>(raw: string | null, fallback: T): T {
   }
 }
 
-function titleFor(dataTitle: string, snapshot: ReviewSnapshot | null, branch: string): string {
+export function titleFor(dataTitle: string, snapshot: ReviewSnapshot | null, branch: string): string {
   if (dataTitle.trim() !== "") return dataTitle;
   const root = snapshot?.pages?.find((p) => p.id === "root")?.title;
   if (root && root.trim() !== "" && !isDefaultGuideTitle(root)) return root;
@@ -140,10 +144,11 @@ export function listReviewSummaries(deps: ListReviewsDeps): ReviewSummary[] {
   }
 
   const out: ReviewSummary[] = [];
+  const jobsById = deps.jobsByReviews ? safeJobsByReviews(deps.jobsByReviews, rows.map((r) => r.id)) : new Map<string, Job[]>();
   for (const row of rows) {
     const data = parseJson<{ title?: string }>(row.data, {});
     const snapshot = row.snapshot ? parseJson<ReviewSnapshot | null>(row.snapshot, null) : null;
-    const liveJobs = deps.jobsByReview ? safeJobs(deps.jobsByReview, row.id) : [];
+    const liveJobs = jobsById.get(row.id) ?? [];
     const files = snapshot?.files ?? [];
     const totalHunks = files.reduce((n, f) => n + (f.hunks?.length ?? 0), 0);
     const reviewedHunks = (snapshot?.hunkStates ?? []).filter((s) => s.reviewed).length;
@@ -207,10 +212,10 @@ export function listReviewSummaries(deps: ListReviewsDeps): ReviewSummary[] {
   return out;
 }
 
-function safeJobs(fn: (id: string) => Job[], id: string): Job[] {
+function safeJobsByReviews(fn: (ids: string[]) => Map<string, Job[]>, ids: string[]): Map<string, Job[]> {
   try {
-    return fn(id) ?? [];
+    return fn(ids) ?? new Map<string, Job[]>();
   } catch {
-    return [];
+    return new Map<string, Job[]>();
   }
 }
