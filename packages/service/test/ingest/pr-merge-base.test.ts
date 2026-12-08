@@ -194,6 +194,8 @@ describe("resolveHead (stubbed)", () => {
       reviewDecision: undefined,
       reviewRequests: [],
       latestReviews: [],
+      // Issue #454: the PR title rides along for title-on-Refresh.
+      prTitle: "T",
     });
     expect(fake.calls.map((c) => `${c.cmd} ${c.opts.args.join(" ")}`)).toContain(
       "git -c credential.https://github.com.helper=!gh auth git-credential fetch origin refs/pull/7/head",

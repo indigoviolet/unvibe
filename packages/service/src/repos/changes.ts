@@ -21,7 +21,6 @@ import {
   decodeChangesCursor,
   displayedReviewDecision,
   encodeChangesCursor,
-  hasNewCommits,
   normalizeChangesAuthor,
   normalizeChangesLimit,
   prStateFromGh,

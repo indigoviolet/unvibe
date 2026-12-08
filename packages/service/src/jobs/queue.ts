@@ -395,6 +395,10 @@ export class JobQueue {
     // so a store failure is a 500, not a silent drop (#276). Every other
     // save goes through the guarded `save`, which contains #354 crashes.
     this.saveRaw(entry, "enqueue");
+    // Issue #454: the enqueue-time payloads (prompt) persist with the
+    // row, under the same throwing contract — a store failure surfaces
+    // to the caller, never a half-persisted job.
+    this.persist?.saveBlobs(copy(entry.job));
     this.entries.set(job.id, entry);
     this.indexEntry(entry);
     if (scopedKey) this.dedupe.set(scopedKey, job.id);
