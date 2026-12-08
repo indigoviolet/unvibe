@@ -8,7 +8,7 @@
  */
 import type { Job, JobState } from "@unvibe/shared";
 import type { DatabaseSync } from "../store/db.js";
-import { benchEnabled, noteJobWrite } from "../bench.js";
+import { benchEnabled, noteJobWrite, noteSlowOp } from "../bench.js";
 
 const TERMINAL: ReadonlySet<JobState> = new Set(["done", "error", "cancelled"]);
 
@@ -41,7 +41,7 @@ interface JobData {
 }
 
 export interface JobPersistence {
-  save(job: Job): void;
+  save(job: Job, why?: string): void;
   get(id: string): Job | undefined;
   listByReview(reviewId: string): Job[];
   /** Every non-terminal job (for startup recovery). */
@@ -97,7 +97,16 @@ function rowToJob(row: {
 export class JobStore implements JobPersistence {
   constructor(private readonly db: DatabaseSync) {}
 
-  save(job: Job): void {
+  save(job: Job, why = "unknown"): void {
+    const t0 = performance.now();
+    try {
+      this.saveInner(job, why);
+    } finally {
+      noteSlowOp(`job-save:${why}`, performance.now() - t0);
+    }
+  }
+
+  private saveInner(job: Job, why: string): void {
     const data: JobData = {
       ...(job.provider !== undefined ? { provider: job.provider } : {}),
       effort: job.effort,
@@ -123,7 +132,7 @@ export class JobStore implements JobPersistence {
       ...(job.turns !== undefined ? { turns: job.turns } : {}),
     };
     const body = JSON.stringify(data);
-    if (benchEnabled) noteJobWrite(body.length);
+    if (benchEnabled) noteJobWrite(body.length, why);
     this.db
       .prepare(
         `INSERT INTO jobs (id, review_id, kind, model, priority, state, session_id, data)

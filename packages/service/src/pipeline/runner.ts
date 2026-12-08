@@ -1535,7 +1535,7 @@ export class Pipeline {
               undoStack: [],
             },
           ];
-        });
+        }, "concept-fill");
         await this.appendLog(reviewId, "new-card", { summary: `concept page ${slug}` }, { scope: "global" });
         // #122: the page changed the guide — rebuild the base ahead.
         this.warmBase(reviewId);
@@ -1655,7 +1655,7 @@ export class Pipeline {
         if (hiddenReason) fileHunk.hiddenReason = hiddenReason;
         else delete fileHunk.hiddenReason;
       }
-    });
+    }, "hunk-summary");
   }
 
   // -- internals ------------------------------------------------------
@@ -2356,7 +2356,7 @@ export class Pipeline {
           .mutate(reviewId, (draft) => {
             draft.sinceHunks = { added: [...filled.added], changed: [...filled.changed] };
             delete draft.sinceError;
-          })
+          }, "since-hunks")
           .catch(() => {});
         readerSnapshot = this.opts.reviews.getSnapshot(reviewId) ?? snapshot;
       } catch {
@@ -2367,7 +2367,7 @@ export class Pipeline {
           await this.opts.reviews
             .mutate(reviewId, (draft) => {
               draft.sinceError = unfetchableCommitMessage(gone.sha);
-            })
+            }, "since-error")
             .catch(() => {});
         }
       }
@@ -2731,7 +2731,7 @@ export class Pipeline {
               const root = draft.pages.find((p) => p.id === "root");
               if (!root) return;
               root.cards = root.cards.filter((c) => beforeIds.has(c.id));
-            }).catch(() => {});
+            }, "reader-error").catch(() => {});
           }
           throw err;
         } finally {
@@ -2783,7 +2783,7 @@ export class Pipeline {
         });
       }
       this.markFirstCard(draft);
-    });
+    }, "reader-partial");
   }
 
   /**
@@ -2961,7 +2961,7 @@ export class Pipeline {
         payload: { summary: "reader published problem + central", unverified: validation.unverified },
         scope: { scope: "global" },
       });
-    });
+    }, "reader-final");
     await this.persistPins(reviewId);
   }
 
@@ -3186,7 +3186,7 @@ export class Pipeline {
                 scope: { scope: "global" },
               });
             }
-          });
+          }, "critic-fill");
           await this.finishBookkeeping(reviewId, () => this.ingestTurn(reviewId, { sessionId: forked.session.id, data: finalData }));
           this.warmBase(reviewId);
           this.maybeMarkStageDone(reviewId, "critic", 1);
@@ -3657,7 +3657,7 @@ export class Pipeline {
               state.plotline = pid;
               applied += 1;
             }
-          });
+          }, "plotlines");
           if (dropped > 0) {
             console.warn(`[reader] ${reviewId}: plotline assign step applied ${applied}, dropped ${dropped}`);
           }
@@ -3894,7 +3894,7 @@ export class Pipeline {
         }
         (draft.pipeline.stages as Record<string, string>)["go-deeper"] = "done";
       }
-    });
+    }, "go-deeper-fill");
     // #122: the fill is applied above; bookkeeping joins the chain.
     await this.finishBookkeeping(reviewId, () => this.ingestTurn(reviewId, { sessionId: forked.session.id, cardId, data: finalData }));
     // #122: the fill changed the guide — rebuild the base ahead.
@@ -4065,7 +4065,7 @@ export class Pipeline {
         (draft.pinnedCode ??= []).push(entry);
         byKey.set(key, entry);
       }
-    });
+    }, "pinned-code");
   }
 
   /**
@@ -4106,7 +4106,7 @@ export class Pipeline {
         const total = t.inputTokens + t.cachedReadTokens + t.cachedWriteTokens;
         t.cacheHitRate = total > 0 ? t.cachedReadTokens / total : undefined;
         draft.usageTotals = t;
-      });
+      }, "usage-record");
     } catch {
       // best-effort
     }
@@ -4135,7 +4135,7 @@ export class Pipeline {
       await this.opts.reviews.mutate(reviewId, (draft) => {
         const seq = draft.logTail.reduce((m, e) => Math.max(m, e.seq), 0) + 1;
         draft.logTail.push({ seq, kind, payload, scope });
-      });
+      }, `log:${kind}`);
     } catch {
       // ignore
     }
@@ -4151,7 +4151,7 @@ export class Pipeline {
             stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending" },
           };
         }
-      })
+      }, "pipeline-init")
       .catch(() => {});
   }
 
@@ -4179,7 +4179,7 @@ export class Pipeline {
         if (state === "error" && error) {
           draft.pipeline.errors = { ...(draft.pipeline.errors ?? {}), [stage]: error };
         }
-      })
+      }, `stage-${stage}`)
       .catch(() => {});
   }
 

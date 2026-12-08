@@ -334,7 +334,7 @@ export class JobQueue {
     // deliberately the raw (throwing) save: enqueue answers the caller,
     // so a store failure is a 500, not a silent drop (#276). Every other
     // save goes through the guarded `save`, which contains #354 crashes.
-    this.saveRaw(entry);
+    this.saveRaw(entry, "enqueue");
     this.entries.set(job.id, entry);
     if (scopedKey) this.dedupe.set(scopedKey, job.id);
     this.emit(entry);
@@ -412,7 +412,7 @@ export class JobQueue {
   setPriority(id: string, priority: number): Job {
     const entry = this.required(id);
     entry.job.priority = priority;
-    this.save(entry);
+    this.save(entry, "set-priority");
     this.emit(entry);
     this.pump();
     return copy(entry.job);
@@ -428,7 +428,7 @@ export class JobQueue {
     const entry = this.required(id);
     entry.job.cardId = cardId;
     entry.cardId = cardId;
-    this.save(entry);
+    this.save(entry, "retarget");
     this.emit(entry);
     return copy(entry.job);
   }
@@ -447,7 +447,7 @@ export class JobQueue {
     entry.job.nextRetryAt = undefined;
     if (entry.replyText) entry.job.replySnapshot = entry.replyText;
     this.forgetDedupe(entry);
-    this.save(entry);
+    this.save(entry, "cancel");
     this.emit(entry);
     this.checkDrain();
     return copy(entry.job);
@@ -497,7 +497,7 @@ export class JobQueue {
     entry.currentTurn = undefined;
     entry.snapshotBaseline = undefined;
     if (entry.job.dedupeKey) this.dedupe.set(this.dedupeScope(entry.reviewId, entry.job.dedupeKey), entry.job.id);
-    this.save(entry);
+    this.save(entry, "retry");
     this.emit(entry);
     this.pump();
     return copy(entry.job);
@@ -563,7 +563,7 @@ export class JobQueue {
       const entry = this.entries.get(job.id)!;
       // The dead job must not block a fresh re-enqueue under the same key.
       this.forgetDedupe(entry);
-      this.save(entry);
+      this.save(entry, "recover");
       this.emit(entry);
       if (open) interrupted.push(copy(job));
     }
@@ -580,7 +580,7 @@ export class JobQueue {
         entry.job.state = "cancelled";
         entry.job.nextRetryAt = undefined;
         if (entry.replyText) entry.job.replySnapshot = entry.replyText;
-        this.save(entry);
+        this.save(entry, "shutdown");
         this.emit(entry);
       }
     }
@@ -746,7 +746,7 @@ export class JobQueue {
     job.attemptTimings = [...(job.attemptTimings ?? []), { attempt: job.attempts, startedAt: now }];
     const controller = new AbortController();
     entry.abort = controller;
-    this.save(entry);
+    this.save(entry, "start");
     this.emit(entry);
 
     const ctx = this.makeContext(entry, controller);
@@ -825,7 +825,7 @@ export class JobQueue {
     job.state = "backing-off";
     job.error = err.message;
     job.nextRetryAt = this.clock.now() + delay;
-    this.save(entry);
+    this.save(entry, "backoff");
     this.emit(entry);
     try {
       await this.clock.sleep(delay, controller.signal);
@@ -849,7 +849,7 @@ export class JobQueue {
     }
     job.state = "queued";
     job.nextRetryAt = undefined;
-    this.save(entry);
+    this.save(entry, "requeue");
     this.emit(entry);
     entry.abort = undefined;
     this.pump();
@@ -874,7 +874,7 @@ export class JobQueue {
       // event; at most this one debug line, then pump + drain as usual.
       console.debug(`JobQueue: job ${entry.job.id} settled ${state} after its review was deleted; dropping`);
     } else {
-      this.save(entry);
+      this.save(entry, `settle-${state}`);
       this.emit(entry);
     }
     this.pump();
@@ -906,7 +906,7 @@ export class JobQueue {
         // never cached/input (which can exceed 1); writes never count.
         const total = job.usage.inputTokens + job.usage.cachedReadTokens + job.usage.cachedWriteTokens;
         job.cacheHitRate = total > 0 ? job.usage.cachedReadTokens / total : undefined;
-        this.save(entry);
+        this.save(entry, "usage");
         this.emit(entry);
       },
       reportText: (delta) => {
@@ -932,12 +932,12 @@ export class JobQueue {
       },
       setPromptSnapshot: (text) => {
         job.promptSnapshot = text;
-        this.save(entry);
+        this.save(entry, "prompt-snapshot");
         this.emit(entry);
       },
       setSessionId: (id) => {
         job.sessionId = id;
-        this.save(entry);
+        this.save(entry, "session");
         this.emit(entry);
       },
       reportTool: (name, detail, extra) => {
@@ -974,7 +974,7 @@ export class JobQueue {
             rec.resultOriginalLength = extra.result.length;
           }
           if (detail !== undefined && (rec.detail === undefined || rec.detail === "{}")) rec.detail = truncateForRecord(detail, TOOL_DETAIL_CAP);
-          this.save(entry);
+          this.save(entry, "tool");
           this.emit(entry);
           return;
         }
@@ -999,7 +999,7 @@ export class JobQueue {
             },
           ];
         }
-        this.save(entry);
+        this.save(entry, "tool");
         this.emit(entry);
       },
       beginTurn: (label, prompt) => {
@@ -1010,7 +1010,7 @@ export class JobQueue {
         if (text !== undefined) this.setRecordPrompt(turn, text);
         job.turnRecords = [...(job.turnRecords ?? []), turn];
         entry.currentTurn = turn;
-        this.save(entry);
+        this.save(entry, "begin-turn");
         this.emit(entry);
       },
       endTurn: () => {
@@ -1020,7 +1020,7 @@ export class JobQueue {
           open.finishedAt = this.clock.now();
         }
         this.closeTurnRecord(entry);
-        this.save(entry);
+        this.save(entry, "end-turn");
         this.emit(entry);
       },
       setTurnPrompt: (text) => {
@@ -1043,12 +1043,12 @@ export class JobQueue {
           outputTokens: (turn.usage?.outputTokens ?? 0) + usage.outputTokens,
         };
         if (raw !== undefined) turn.rawUsage = cloneRaw(raw);
-        this.save(entry);
+        this.save(entry, "turn-usage");
         this.emit(entry);
       },
       setDegradedReason: (reason) => {
         job.degradedReason = reason;
-        this.save(entry);
+        this.save(entry, "degraded");
         this.emit(entry);
       },
     };
@@ -1065,8 +1065,8 @@ export class JobQueue {
    * Raw persist used only by `enqueue` (#221): a store failure there
    * answers the caller (a 500), so it must throw (#276).
    */
-  private saveRaw(entry: Entry): void {
-    this.persist?.save(copy(entry.job));
+  private saveRaw(entry: Entry, why = "unknown"): void {
+    this.persist?.save(copy(entry.job), why);
   }
 
   /**
@@ -1077,10 +1077,10 @@ export class JobQueue {
    * contains any other store error to a log line; the in-memory state
    * above already holds.
    */
-  private save(entry: Entry): void {
+  private save(entry: Entry, why = "unknown"): void {
     if (this.reviewGone(entry)) return;
     try {
-      this.persist?.save(copy(entry.job));
+      this.persist?.save(copy(entry.job), why);
     } catch (err) {
       console.warn(
         `JobQueue: persisting job ${entry.job.id} failed: ${err instanceof Error ? err.message : String(err)}`,

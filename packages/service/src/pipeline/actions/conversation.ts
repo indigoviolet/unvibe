@@ -480,7 +480,7 @@ export async function runConversationTurn(
             // visible copy, so every partial lands there too.
             mirrorPromotedAnswer(draft, replyId);
           }
-        })
+        }, "conversation-partial")
         .catch(() => {});
     },
   });

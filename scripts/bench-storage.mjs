@@ -137,13 +137,29 @@ async function startService(tmp, port, extraEnv) {
     ...extraEnv,
   };
   delete env.DBUS_SESSION_BUS_ADDRESS;
-  const child = spawn(process.execPath, [DIST, "start", "--foreground"], {
+  // Issue #453 Step 0: when UNVIBE_BENCH_PROFILE_DIR is set, run the
+  // service under --cpu-prof (+ --trace-gc) and tee stderr (GC lines)
+  // to a file in that dir. Off by default; the bench is unchanged.
+  const profileDir = process.env["UNVIBE_BENCH_PROFILE_DIR"];
+  let stderrFile = null;
+  const nodeArgs = [];
+  if (profileDir) {
+    fs.mkdirSync(profileDir, { recursive: true });
+    // --trace-gc is rejected in NODE_OPTIONS, so it rides the argv;
+    // --cpu-prof stays in NODE_OPTIONS (allowed there).
+    nodeArgs.push("--trace-gc");
+    env.NODE_OPTIONS = `${process.env["NODE_OPTIONS"] ?? ""} --cpu-prof --cpu-prof-dir=${profileDir}`.trim();
+    stderrFile = fs.createWriteStream(path.join(profileDir, `service-${port}.log`), { flags: "a" });
+  }
+  const child = spawn(process.execPath, [...nodeArgs, DIST, "start", "--foreground"], {
     cwd: os.tmpdir(),
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
   child.stdout.on("data", () => {});
-  child.stderr.on("data", () => {});
+  child.stderr.on("data", (chunk) => {
+    if (stderrFile) stderrFile.write(chunk);
+  });
   const deadline = Date.now() + 30_000;
   for (;;) {
     try {
@@ -467,8 +483,13 @@ async function runOnce(runIndex) {
       seconds: guideSecs,
       snapshotWrites: guideBench.snapshotWrites,
       snapshotMB: guideBench.snapshotBytes / 1048576,
+      snapshotReads: guideBench.snapshotReads,
+      snapshotReadMB: guideBench.snapshotReadBytes / 1048576,
+      snapshotByWhy: guideBench.snapshotByWhy,
       jobWrites: guideBench.jobWrites,
       jobMB: guideBench.jobBytes / 1048576,
+      jobByWhy: guideBench.jobByWhy,
+      slowOps: guideBench.slowOps,
       eventLoopMaxMs: guideBench.eventLoop.maxMs,
       eventLoopP99Ms: guideBench.eventLoop.p99Ms,
       list: stats(guideSamples.listMs),
@@ -479,8 +500,13 @@ async function runOnce(runIndex) {
       seconds: askSecs,
       snapshotWrites: askBench.snapshotWrites,
       snapshotMB: askBench.snapshotBytes / 1048576,
+      snapshotReads: askBench.snapshotReads,
+      snapshotReadMB: askBench.snapshotReadBytes / 1048576,
+      snapshotByWhy: askBench.snapshotByWhy,
       jobWrites: askBench.jobWrites,
       jobMB: askBench.jobBytes / 1048576,
+      jobByWhy: askBench.jobByWhy,
+      slowOps: askBench.slowOps,
       eventLoopMaxMs: askBench.eventLoop.maxMs,
       eventLoopP99Ms: askBench.eventLoop.p99Ms,
       list: stats(askSamples.listMs),
@@ -560,6 +586,38 @@ const report = {
   },
 };
 
+// Aggregate per-why write attribution across runs (sums; divide by RUNS for per-run).
+function aggWhy(runs, phase, key) {
+  const acc = new Map();
+  for (const r of runs) {
+    for (const row of r[phase][key] ?? []) {
+      const slot = acc.get(row.why) ?? { writes: 0, bytes: 0 };
+      slot.writes += row.writes;
+      slot.bytes += row.bytes;
+      acc.set(row.why, slot);
+    }
+  }
+  return [...acc.entries()]
+    .map(([why, v]) => ({ why, writes: v.writes, mb: v.bytes / 1048576 }))
+    .sort((a, b) => b.mb - a.mb);
+}
+function slowTable(rows) {
+  if (rows.length === 0) return "(none over 50 ms)\n";
+  const worst = new Map();
+  for (const r of rows) {
+    const slot = worst.get(r.label) ?? { ms: 0, count: 0 };
+    slot.ms = Math.max(slot.ms, r.ms);
+    slot.count += r.count ?? 1;
+    worst.set(r.label, slot);
+  }
+  const sorted = [...worst.entries()].map(([label, v]) => ({ label, ...v })).sort((a, b) => b.ms - a.ms);
+  return `| op | worst ms | times |\n|---|---|---|\n${sorted.map((r) => `| ${r.label} | ${r.ms.toFixed(0)} | ${r.count} |`).join("\n")}\n`;
+}
+function whyTable(rows) {
+  if (rows.length === 0) return "(no writes)\n";
+  return `| site | writes | MB |\n|---|---|---|\n${rows.map((r) => `| ${r.why} | ${r.writes} | ${r.mb.toFixed(2)} |`).join("\n")}\n`;
+}
+
 fs.mkdirSync(RESULTS, { recursive: true });
 const base = `bench-storage-${timestamp}`;
 fs.writeFileSync(path.join(RESULTS, `${base}.json`), JSON.stringify(report, null, 2));
@@ -574,6 +632,8 @@ const md = `# Storage bench (${report.at})\n\n` +
   `| wall time (s) | — | ${m.guideSeconds.toFixed(1)} | ${m.askSeconds.toFixed(1)} |\n` +
   `| snapshot writes | — | ${m.guideSnapshotWrites} | ${m.askSnapshotWrites} |\n` +
   `| snapshot MB written | — | ${m.guideSnapshotMB.toFixed(2)} | ${m.askSnapshotMB.toFixed(2)} |\n` +
+  `| snapshot reads | — | ${median(runs.map((r) => r.guide.snapshotReads))} | ${median(runs.map((r) => r.ask.snapshotReads))} |\n` +
+  `| snapshot MB read | — | ${median(runs.map((r) => r.guide.snapshotReadMB)).toFixed(2)} | ${median(runs.map((r) => r.ask.snapshotReadMB)).toFixed(2)} |\n` +
   `| job writes | — | ${m.guideJobWrites} | ${m.askJobWrites} |\n` +
   `| job MB written | — | ${m.guideJobMB.toFixed(2)} | ${m.askJobMB.toFixed(2)} |\n` +
   `| event-loop max (ms) | ${m.idleEventLoopMax.toFixed(0)} | ${m.guideEventLoopMaxMs.toFixed(0)} | ${m.askEventLoopMaxMs.toFixed(0)} |\n` +
@@ -586,6 +646,13 @@ const md = `# Storage bench (${report.at})\n\n` +
   `| WS bytes | — | ${(m.guideWsBytes / 1048576).toFixed(2)} MB | ${(m.askWsBytes / 1048576).toFixed(2)} MB |\n` +
   `| RSS start/end | ${(m.rssStartBytes / 1048576).toFixed(0)} MB | | ${(m.rssEndBytes / 1048576).toFixed(0)} MB |\n\n` +
   `Idle list (${runs[0].idle.listSize} reviews) guideStatus tally: \`${JSON.stringify(runs[0].idle.guideStatusTally)}\`.\n\n` +
+  `## Write attribution (sums over ${RUNS} runs)\n\n` +
+  `### Guide snapshot writes by site\n\n${whyTable(aggWhy(runs, "guide", "snapshotByWhy"))}\n` +
+  `### Guide job writes by site\n\n${whyTable(aggWhy(runs, "guide", "jobByWhy"))}\n` +
+  `### Ask snapshot writes by site\n\n${whyTable(aggWhy(runs, "ask", "snapshotByWhy"))}\n` +
+  `### Ask job writes by site\n\n${whyTable(aggWhy(runs, "ask", "jobByWhy"))}\n` +
+  `### Slow ops (guide phase, worst first)\n\n${slowTable(runs.map((r) => r.guide.slowOps ?? []).flat())}\n` +
+  `### Slow ops (ask phase, worst first)\n\n${slowTable(runs.map((r) => r.ask.slowOps ?? []).flat())}\n\n` +
   `Full per-run numbers: \`${base}.json\`.\n`;
 fs.writeFileSync(path.join(RESULTS, `${base}.md`), md);
 console.log(md);

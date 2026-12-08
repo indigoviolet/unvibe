@@ -9,6 +9,7 @@
  */
 import type { Job, ReviewSummary, ReviewSnapshot } from "@unvibe/shared";
 import { hasNewCommits, isDefaultGuideTitle, isDocumentReview, isWebReview, prStateFromGh } from "@unvibe/shared";
+import { noteSlowOp } from "../bench.js";
 import type { DatabaseSync } from "../store/index.js";
 
 export interface ListReviewsDeps {
@@ -115,6 +116,15 @@ export function touchReviewOpened(db: DatabaseSync, reviewId: string): void {
 }
 
 export function listReviewSummaries(deps: ListReviewsDeps): ReviewSummary[] {
+  const t0 = performance.now();
+  try {
+    return listReviewSummariesInner(deps);
+  } finally {
+    noteSlowOp("list-summaries", performance.now() - t0);
+  }
+}
+
+function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
   const { db } = deps;
   let rows: ReviewRow[];
   try {

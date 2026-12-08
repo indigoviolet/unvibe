@@ -30,7 +30,7 @@ import type { ReviewSnapshot, StatePatchOp } from "@unvibe/shared";
 import type { EventBus } from "../events.js";
 import { transaction, type DatabaseSync } from "../store/index.js";
 import { immerPatchesToOps } from "./patch.js";
-import { benchEnabled, noteSnapshotWrite } from "../bench.js";
+import { benchEnabled, noteSlowOp, noteSnapshotRead, noteSnapshotWrite } from "../bench.js";
 
 // Immer's patch plugin is opt-in; every mutate below needs it.
 enablePatches();
@@ -56,13 +56,19 @@ export class ReviewStore {
 
   /** Latest durable snapshot, or null when the review is unknown. */
   getSnapshot(reviewId: string): ReviewSnapshot | null {
-    const row = this.db
-      .prepare("SELECT rev, snapshot FROM review_snapshots WHERE review_id = ?")
-      .get(reviewId) as { rev: number; snapshot: string } | undefined;
-    if (!row) return null;
-    const snapshot = JSON.parse(row.snapshot) as ReviewSnapshot;
-    snapshot.rev = row.rev;
-    return snapshot;
+    const t0 = performance.now();
+    try {
+      const row = this.db
+        .prepare("SELECT rev, snapshot FROM review_snapshots WHERE review_id = ?")
+        .get(reviewId) as { rev: number; snapshot: string } | undefined;
+      if (!row) return null;
+      if (benchEnabled) noteSnapshotRead(row.snapshot.length);
+      const snapshot = JSON.parse(row.snapshot) as ReviewSnapshot;
+      snapshot.rev = row.rev;
+      return snapshot;
+    } finally {
+      noteSlowOp("snapshot-get", performance.now() - t0);
+    }
   }
 
   /**
@@ -87,10 +93,11 @@ export class ReviewStore {
    * Atomically apply a recipe to the snapshot. Serialised per review;
    * resolves with the new snapshot + the exact patch ops published.
    * Rejects with `unknown review <id>` when no snapshot exists.
+   * `why` names the mutate site for bench write attribution (#453).
    */
-  mutate(reviewId: string, recipe: SnapshotRecipe): Promise<MutateResult> {
+  mutate(reviewId: string, recipe: SnapshotRecipe, why = "unknown"): Promise<MutateResult> {
     const prev = this.tails.get(reviewId) ?? Promise.resolve();
-    const cur = prev.then(() => this.applyMutate(reviewId, recipe));
+    const cur = prev.then(() => this.applyMutate(reviewId, recipe, why));
     const tail = cur.then(
       () => undefined,
       () => undefined,
@@ -102,7 +109,16 @@ export class ReviewStore {
     return cur;
   }
 
-  private applyMutate(reviewId: string, recipe: SnapshotRecipe): MutateResult {
+  private applyMutate(reviewId: string, recipe: SnapshotRecipe, why: string): MutateResult {
+    const t0 = performance.now();
+    try {
+      return this.applyMutateInner(reviewId, recipe, why);
+    } finally {
+      noteSlowOp(`mutate:${why}`, performance.now() - t0);
+    }
+  }
+
+  private applyMutateInner(reviewId: string, recipe: SnapshotRecipe, why: string): MutateResult {
     const row = this.db
       .prepare("SELECT rev, snapshot FROM review_snapshots WHERE review_id = ?")
       .get(reviewId) as { rev: number; snapshot: string } | undefined;
@@ -119,7 +135,7 @@ export class ReviewStore {
     const snapshot: ReviewSnapshot = { ...next, rev: headRev };
     const ops = immerPatchesToOps(patches);
     const body = JSON.stringify(snapshot);
-    if (benchEnabled) noteSnapshotWrite(body.length);
+    if (benchEnabled) noteSnapshotWrite(body.length, why);
 
     transaction(this.db, () => {
       this.db
