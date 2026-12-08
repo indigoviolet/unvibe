@@ -158,10 +158,22 @@ describe("timing helpers (#194)", () => {
     expect(refreshErrorNotice(fail(409, { error: "the review is still opening", code: "review-opening" }))).toMatch(
       /still opening/i,
     );
-    // Unreachable GitHub: plain words.
+    // Unreachable GitHub: gh's own line says how to fix it.
     expect(
-      refreshErrorNotice(fail(502, { error: "couldn't reach GitHub (gh pr view 7 failed: ...)", code: "github-unreachable" })),
-    ).toMatch(/couldn't reach github/i);
+      refreshErrorNotice(
+        fail(502, { error: "couldn't reach GitHub", code: "github-unreachable", detail: "Could not resolve host" }),
+      ),
+    ).toBe("Couldn't reach GitHub (gh: Could not resolve host) — showing the last fetched version.");
+    // Older services send no detail: the paren-less copy stays.
+    expect(refreshErrorNotice(fail(502, { error: "couldn't reach GitHub", code: "github-unreachable" }))).toBe(
+      "Couldn't reach GitHub — showing the last fetched version.",
+    );
+    // Exit-0 garbage names itself.
+    expect(
+      refreshErrorNotice(
+        fail(502, { error: "couldn't reach GitHub", code: "github-unreachable", detail: "returned unexpected output" }),
+      ),
+    ).toBe("Couldn't reach GitHub (gh: returned unexpected output) — showing the last fetched version.");
     // Deleted branch: plain words.
     expect(
       refreshErrorNotice(

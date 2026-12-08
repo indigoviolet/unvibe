@@ -877,6 +877,12 @@ export type ApiErrorCode =
 export interface ApiErrorBody {
   error: string;
   code?: ApiErrorCode;
+  /**
+   * Issue #449: first meaningful gh stderr line behind
+   * `github-unreachable` (or the non-JSON note) — the manual Refresh
+   * toast shows it so the owner knows how to fix it.
+   */
+  detail?: string;
 }
 
 // --- readiness -----------------------------------------------------------

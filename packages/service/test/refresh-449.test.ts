@@ -151,16 +151,24 @@ describe("refresh failure reasons (#449)", () => {
       const id = (created.json() as { review: { id: string } }).review.id;
       await waitReady(app, authed, id);
       // Offline now: gh fails the way the real CLI does (nonzero + stderr).
-      fake.enqueue({ cmd: "gh", stdout: "", stderr: "unable to access 'https://github.com/': Could not resolve host", code: 1 });
+      // Placeholder stderr (generic gh text, ANSI-wrapped): the detail
+      // carries its first line, stripped.
+      fake.enqueue({
+        cmd: "gh",
+        stdout: "",
+        stderr: "\x1b[31mTo get started with GitHub CLI, please run: gh auth login\x1b[0m\n",
+        code: 1,
+      });
       const refreshed = await app.inject({
         method: "POST",
         url: `/api/reviews/${id}/refresh`,
         headers: authed,
       });
       expect(refreshed.statusCode).toBe(502);
-      const body = refreshed.json() as { error: string; code?: string };
+      const body = refreshed.json() as { error: string; code?: string; detail?: string };
       expect(body.code).toBe("github-unreachable");
-      expect(body.error).toMatch(/couldn't reach GitHub/i);
+      expect(body.error).toBe("couldn't reach GitHub");
+      expect(body.detail).toBe("To get started with GitHub CLI, please run: gh auth login");
     } finally {
       await app.close();
     }
@@ -192,9 +200,53 @@ describe("refresh failure reasons (#449)", () => {
         headers: authed,
       });
       expect(refreshed.statusCode).toBe(502);
-      const body = refreshed.json() as { error: string; code?: string };
+      const body = refreshed.json() as { error: string; code?: string; detail?: string };
       expect(body.code).toBe("github-unreachable");
-      expect(body.error).toMatch(/unexpected output/);
+      expect(body.error).toBe("couldn't reach GitHub");
+      expect(body.detail).toBe("returned unexpected output");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("a missing gh binary refuses 502 with a command-not-found detail", async () => {
+    const { dir, head } = await makeRepo();
+    const fake = new FakeCommandRunner();
+    fake.enqueue(view(head));
+    let ghDead = false;
+    const runner = {
+      run: async (cmd: string, opts: Parameters<FakeCommandRunner["run"]>[1]) => {
+        if (cmd === "gh") {
+          if (ghDead) throw new Error("spawn gh ENOENT");
+          return fake.run(cmd, opts);
+        }
+        if (cmd === "git" && opts.args.includes("fetch")) return { stdout: "", stderr: "", code: 0 };
+        return real.run(cmd, opts);
+      },
+    };
+    const { app } = await createApp("tok", { runner, autoPipeline: false });
+    const authed = { authorization: "Bearer tok" };
+    try {
+      process.env.UNVIBE_REPO_ROOTS = "";
+      const repoId = await addRepo(app, authed, dir);
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/reviews",
+        headers: authed,
+        payload: { repoId, pr: 7 },
+      });
+      const id = (created.json() as { review: { id: string } }).review.id;
+      await waitReady(app, authed, id);
+      ghDead = true;
+      const refreshed = await app.inject({
+        method: "POST",
+        url: `/api/reviews/${id}/refresh`,
+        headers: authed,
+      });
+      expect(refreshed.statusCode).toBe(502);
+      const body = refreshed.json() as { error: string; code?: string; detail?: string };
+      expect(body.code).toBe("github-unreachable");
+      expect(body.detail).toBe("command not found");
     } finally {
       await app.close();
     }

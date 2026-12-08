@@ -647,6 +647,30 @@ function storedTitle(db: ServiceContext["db"], reviewId: string): string | undef
   }
 }
 
+/**
+ * Issue #449: gh's own first line for the `github-unreachable` detail —
+ * what the owner acts on (log in, fix PATH, check the network, check the
+ * PR number). `gh pr view N failed: <stderr>` carries the CLI's words;
+ * a missing binary and exit-0 garbage name themselves. ANSI-stripped,
+ * first non-blank line, capped so a proxy novel stays out of the toast.
+ * Undefined when there is nothing meaningful to show (the toast then
+ * omits the parenthetical).
+ */
+function ghDetail(message: string): string | undefined {
+  if (/^spawn gh ENOENT/.test(message)) return "command not found";
+  if (/returned unexpected output/.test(message)) return "returned unexpected output";
+  const after = message.replace(/^gh pr view \d+ failed:\s*/, "");
+  // No \x1b literal: `no-control-regex` forbids control escapes in regex
+  // literals, so the ESC comes from a char code.
+  const ansi = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+  const line = after
+    .split("\n")
+    .map((l) => l.replace(ansi, "").trim())
+    .find((l) => l !== "");
+  if (!line) return undefined;
+  return line.slice(0, 160);
+}
+
 export async function registerReviews(
   app: FastifyInstance,
   ctx: ServiceContext,
@@ -1080,9 +1104,12 @@ export async function registerReviews(
       // `failed` (nonzero exit: offline, bad auth, unknown PR) and
       // `returned unexpected output` (exit-0 non-JSON: a wrapper's
       // notice or a truncated pipe) both mean GitHub gave no usable
-      // answer for this PR.
-      if (/^gh pr view \d+ (failed|returned unexpected output)/.test(message)) {
-        return reply.code(502).send({ error: `couldn't reach GitHub (${message})`, code: "github-unreachable" });
+      // answer for this PR. A missing `gh` binary (`spawn gh ENOENT`)
+      // is the same bucket: the owner installs or fixes PATH. The
+      // `detail` carries gh's own first line so the toast says how to
+      // fix it; the short `error` stays stable for matching.
+      if (/^gh pr view \d+ (failed|returned unexpected output)/.test(message) || /^spawn gh ENOENT/.test(message)) {
+        return reply.code(502).send({ error: "couldn't reach GitHub", code: "github-unreachable", detail: ghDetail(message) });
       }
       if (/^the PR's branch /.test(message)) {
         return reply.code(502).send({ error: message, code: "branch-deleted" });

@@ -124,6 +124,6 @@ test.describe("J449 refresh failure", () => {
     await page.locator("#reviewbar").getByRole("button", { name: "Pull new commits from GitHub", exact: true }).click();
     const resp = await responded;
     expect(resp.status()).toBe(502);
-    await expect(page.locator("#toast")).toContainText("Couldn't reach GitHub", { timeout: 15_000 });
+    await expect(page.locator("#toast")).toContainText("Couldn't reach GitHub (gh: unable to access", { timeout: 15_000 });
   });
 });
