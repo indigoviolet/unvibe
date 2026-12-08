@@ -44,8 +44,13 @@ async function renderBar(reviewId: string, identity: string): Promise<void> {
 /** Store a modified copy of the demo snapshot under another review id. */
 async function seedReview(review: Record<string, unknown>): Promise<void> {
   const snap = await api.review("demo");
+  // Issue #450: the served identity always matches the snapshot, so a
+  // modified copy drops it and falls back to its own branch/root title
+  // exactly like a snapshot served without one.
+  const rest: Record<string, unknown> = { ...snap };
+  delete rest.identity;
   useReview.getState().setSnapshot({
-    ...snap,
+    ...rest,
     review: { ...snap.review, ...review },
   } as typeof snap);
 }
