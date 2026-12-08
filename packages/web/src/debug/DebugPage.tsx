@@ -22,6 +22,7 @@ import { useReviewIdentity } from "../shell/reviewIdentity.js";
 import { TabPanel, Tabs, useQueryTab } from "../tabs/Tabs.js";
 import { ExpandedPrompts } from "./ExpandedPrompts.js";
 import { JobsSection } from "./JobsSection.js";
+import { PerformanceTab } from "./PerformanceTab.js";
 import { FullAccessMarker } from "../shell/FullAccessMarker.js";
 import { SharedContext } from "./SharedContext.js";
 import { UnplacedAnchorsSection } from "./UnplacedAnchorsSection.js";
@@ -30,6 +31,7 @@ const DEBUG_TABS = [
   { id: "jobs", label: "Jobs" },
   { id: "prompts", label: "Prompts" },
   { id: "context", label: "Shared context" },
+  { id: "perf", label: "Performance" },
 ] as const;
 
 const DEBUG_TAB_IDS: readonly string[] = DEBUG_TABS.map((t) => t.id);
@@ -109,6 +111,9 @@ export function DebugPage({ reviewId }: { reviewId: string }): React.JSX.Element
           <TabPanel idPrefix="debug" id="context" active={tab === "context"}>
             {!doc && !error ? <p className="hint">Loading shared context…</p> : null}
             {doc ? <SharedContext doc={doc} items={items} onDelete={(id) => void remove(id)} /> : null}
+          </TabPanel>
+          <TabPanel idPrefix="debug" id="perf" active={tab === "perf"}>
+            {tab === "perf" ? <PerformanceTab /> : null}
           </TabPanel>
           <UnplacedAnchorsSection />
         </div>

@@ -4155,6 +4155,14 @@ export const mockApi = {
     contributions: reviewId === "demo" ? [...mockContributions] : [],
   }),
 
+  // Issue #453: mock perf readout (the mock service has no event loop
+  // to measure — zeros with an empty slow list).
+  perf: async () => ({
+    eventLoop: { maxMs: 0, p99Ms: 0 },
+    slowOps: [],
+    rssBytes: 0,
+  }),
+
   sharedContext: async (reviewId: string) => mockSharedContext(reviewId),
 
   deleteContribution: async (reviewId: string, contributionId: string) => {

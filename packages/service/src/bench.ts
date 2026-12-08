@@ -9,8 +9,13 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 /** True only under the bench. Read once; never toggled at runtime. */
 export const benchEnabled = process.env["UNVIBE_BENCH"] === "1";
 
-const histogram = benchEnabled ? monitorEventLoopDelay({ resolution: 10 }) : null;
-if (histogram) histogram.enable();
+/**
+ * Issue #453: event-loop delay is always measured (one unref'd 10 ms
+ * timer — it never holds the loop open). The Debug Performance tab and
+ * the bench both read it; write counters stay bench-gated.
+ */
+const histogram = monitorEventLoopDelay({ resolution: 10 });
+histogram.enable();
 
 export interface BenchCounters {
   /** Full `review_snapshots` UPDATEs (ReviewStore.applyMutate commits). */
@@ -103,17 +108,28 @@ function byWhy(map: Map<string, { writes: number; bytes: number }>): WhyAttribut
     .sort((a, b) => b.bytes - a.bytes);
 }
 
+/**
+ * Event-loop delay + slow ops + RSS for the always-on `GET
+ * /api/debug/perf` endpoint (issue #453). No write counters: those stay
+ * bench-gated.
+ */
+export function perfReport(): { eventLoop: { maxMs: number; p99Ms: number }; slowOps: typeof slowOps; rssBytes: number } {
+  return {
+    eventLoop: { maxMs: histogram.max / 1e6, p99Ms: histogram.percentile(99) / 1e6 },
+    slowOps: [...slowOps],
+    rssBytes: process.memoryUsage().rss,
+  };
+}
+
 /** Current counters + event-loop delay stats + RSS. */
 export function benchReport(): BenchReport {
   return {
     enabled: benchEnabled,
-    eventLoop: histogram
-      ? {
-          maxMs: histogram.max / 1e6,
-          p99Ms: histogram.percentile(99) / 1e6,
-          samples: histogram.count,
-        }
-      : { maxMs: 0, p99Ms: 0, samples: 0 },
+    eventLoop: {
+      maxMs: histogram.max / 1e6,
+      p99Ms: histogram.percentile(99) / 1e6,
+      samples: histogram.count,
+    },
     rssBytes: process.memoryUsage().rss,
     ...counters,
     snapshotByWhy: byWhy(snapshotByWhy),
@@ -163,7 +179,7 @@ export function benchResetCounters(): void {
   jobByWhy.clear();
   slowOps.length = 0;
   try {
-    histogram?.reset();
+    histogram.reset();
   } catch {
     // Older runtimes without reset: history keeps accumulating.
   }
