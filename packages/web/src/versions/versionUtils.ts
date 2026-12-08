@@ -41,6 +41,31 @@ export function pooledCacheRate(jobs: Job[]): number | undefined {
   return total > 0 ? read / total : undefined;
 }
 
+/**
+ * Issue #456: one usage line for the Debug jobs view, led by the TOTAL
+ * input. Every provider reports `inputTokens` as the uncached part only
+ * (cache reads and writes are counted separately: Claude via ACP, codex-acp
+ * subtracts its cached counts, pi reports input net of cache), so the
+ * total is input + read + written. The percentage is the read share of
+ * that total — the same hit rate the service computes (writes never count
+ * as hits). With no cache traffic the parenthetical is left out.
+ *   { input: 16, read: 704_000, written: 24_000, output: 3_000 }
+ *   → "728k in (96.7% cached: 704k read · 24k written · 16 new) · 3k out"
+ */
+export function formatUsageLine(u: { input?: number; read?: number; written?: number; output?: number }): string {
+  const input = u.input ?? 0;
+  const read = u.read ?? 0;
+  const written = u.written ?? 0;
+  const output = u.output ?? 0;
+  const total = input + read + written;
+  if (read === 0 && written === 0) return `${formatTokens(total)} in · ${formatTokens(output)} out`;
+  const rate = total > 0 ? read / total : undefined;
+  return (
+    `${formatTokens(total)} in (${formatCacheRate(rate)} cached: ${formatTokens(read)} read · ` +
+    `${formatTokens(written)} written · ${formatTokens(input)} new) · ${formatTokens(output)} out`
+  );
+}
+
 /** Total input/output/cache-read/cache-write tokens over jobs carrying usage. */
 export function pooledTokens(jobs: Job[]): { input: number; output: number; read: number; written: number } {
   let input = 0;
