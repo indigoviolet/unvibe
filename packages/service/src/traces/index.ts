@@ -5,10 +5,13 @@
  * through `loader.ts` dynamic imports.
  */
 export type { TraceRecorder } from "./recorder.js";
+export { isTraceRecording } from "./recorder.js";
 export {
   NOOP_SPAN,
   setActiveTracer,
   getActiveTracer,
+  isTracerRecording,
+  setRecordingProbe,
   traceSpan,
   traceparentOf,
 } from "./tracing.js";

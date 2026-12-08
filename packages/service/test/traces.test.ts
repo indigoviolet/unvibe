@@ -24,6 +24,7 @@ import {
   reviewAttributes,
   setActiveTracer,
   traceSpan,
+  traceStatement,
 } from "../src/traces/index.js";
 import { setExecTraceSink } from "../src/exec/runner.js";
 import { TraceRecorder } from "../src/traces/recorder.js";
@@ -376,6 +377,42 @@ describe("traces (#356)", () => {
     } finally {
       setActiveTracer(null);
     setExecTraceSink(null);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("#453: sqlite seam returns the raw statement while off, records while on", () => {
+    const dir = tempDir();
+    try {
+      const rec = new TraceRecorder(dir);
+      setActiveTracer(rec);
+      // Establish clean state through the switch (earlier tests may
+      // have left global recording on): on, then off again.
+      rec.setEnabled(true);
+      rec.setEnabled(false);
+      const db = openDatabase(":memory:");
+      try {
+        // Recording off: no Proxy, no closure — the identical statement.
+        const raw = db.prepare("SELECT 1 AS one");
+        expect(traceStatement(raw, "SELECT 1 AS one")).toBe(raw);
+        raw.get();
+        expect(rec.status().spans).toBe(0);
+        // Recording on: wrapped, and the execution lands in the store.
+        rec.setEnabled(true);
+        const stmt = db.prepare("SELECT 2 AS two");
+        expect(traceStatement(stmt, "SELECT 2 AS two")).not.toBe(stmt);
+        db.prepare("SELECT 2 AS two").get();
+        expect(exportedNames(dir, rec)).toContain("sqlite select");
+      } finally {
+        db.close();
+      }
+    } finally {
+      try {
+        rec.setEnabled(false);
+      } catch {
+        // Best effort: leave no global recording behind.
+      }
+      setActiveTracer(null);
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });

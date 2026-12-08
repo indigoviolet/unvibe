@@ -66,6 +66,22 @@ export function getActiveTracer(): TraceBackend | null {
 }
 
 /**
+ * Whether spans are actually being recorded right now (issue #453: the
+ * hot SQLite seam checks this, not just the wiring, so a merely-wired
+ * tracer costs nothing per statement). The recorder registers the probe;
+ * without one, recording counts as off.
+ */
+let recordingProbe: (() => boolean) | null = null;
+
+export function setRecordingProbe(probe: (() => boolean) | null): void {
+  recordingProbe = probe;
+}
+
+export function isTracerRecording(): boolean {
+  return active !== null && (recordingProbe?.() ?? false);
+}
+
+/**
  * Start a manual span on the active backend (RAW; scrubbed on export),
  * or a no-op when recording is off/unwired. Names should already be
  * operation-shaped; attributes may be raw.
