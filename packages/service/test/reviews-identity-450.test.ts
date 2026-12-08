@@ -8,15 +8,15 @@ import { buildReviewIdentity } from "../src/reviews/identity.js";
 
 function snapshot(over: Partial<ReviewSnapshot> = {}): ReviewSnapshot {
   return {
-    review: { id: "rv_x", repoId: "rp_x", branch: "feature", guidePersonaId: "guide", versions: [], currentVersion: 1, createdAt: 1 },
-    version: { n: 1, headSha: "h", mergeBaseSha: "m", baseRef: "main" },
+    review: { id: "rv_x", repoId: "rp_x", branch: "b", guidePersonaId: "guide", versions: [], currentVersion: 1, createdAt: 1 },
+    version: { n: 1, headSha: "h", mergeBaseSha: "m", baseRef: "main", fetchedAt: 0, idMapping: {} },
     files: [],
     ingest: { status: "ready" },
-    pages: [{ id: "root", kind: "root", title: "Guide", cards: [], links: [] }],
+    pages: [{ id: "root", kind: "root", title: "Guide", cards: [] }],
     annotations: [],
     hunkStates: [],
     fileStates: [],
-    viewPrefs: { diff: "unified", contextLines: 3 },
+    viewPrefs: { showExistingComments: false, existingCommentsCollapsed: false, hideLevel: "uninteresting" },
     jobs: [],
     contributions: [],
     logTail: [],
@@ -62,7 +62,7 @@ describe("buildReviewIdentity", () => {
   });
 
   it("falls back to the non-default root title, then the branch; no PR link", () => {
-    const snap = snapshot({ pages: [{ id: "root", kind: "root", title: "Custom root", cards: [], links: [] }] });
+    const snap = snapshot({ pages: [{ id: "root", kind: "root", title: "Custom root", cards: [] }] });
     const id = buildReviewIdentity({
       dataTitle: "",
       branch: "feature",

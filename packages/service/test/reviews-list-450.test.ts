@@ -20,7 +20,7 @@ function snapshot(over: Partial<ReviewSnapshot> = {}): ReviewSnapshot {
     annotations: [],
     hunkStates: [],
     fileStates: [],
-    viewPrefs: { diff: "unified", contextLines: 3 },
+    viewPrefs: { showExistingComments: false, existingCommentsCollapsed: false, hideLevel: "uninteresting" },
     jobs: [],
     contributions: [],
     logTail: [],
@@ -45,6 +45,20 @@ function job(reviewId: string, id: string, state: Job["state"], kind: Job["kind"
   };
 }
 
+function hunk(contentHash: string) {
+  return {
+    contentHash,
+    header: "@@ -1 +1 @@",
+    newStart: 1,
+    newEnd: 1,
+    oldStart: 1,
+    oldEnd: 1,
+    added: 1,
+    removed: 0,
+    lines: [],
+  };
+}
+
 describe("GET /api/reviews with batched jobs", () => {
   it("matches the per-review response across states with one lookup", () => {
     const db = new DatabaseSync(":memory:");
@@ -61,16 +75,47 @@ describe("GET /api/reviews with batched jobs", () => {
       const ready = snapshot({
         review: { id: "rv_ready", repoId: "rp_1", branch: "feature", prNumber: 9, guidePersonaId: "guide", versions: [], currentVersion: 1, createdAt: 1 },
         description: { html: "<p>x</p>", rev: "1", source: "pr", editable: false, state: "OPEN", isDraft: false, reviewDecision: "approved" },
-        pages: [{ id: "root", kind: "root", title: "Custom root", cards: [{ id: "c1" }], links: [] }],
-        files: [{ hunks: [{}, {}] }],
-        hunkStates: [{ reviewed: true }, { reviewed: false }],
-        annotations: [{ post: true, replies: [{ kind: "comment" }] }],
-        pipeline: { stages: { reader: "done", base: "done", critic: "done", "hunk-pass": "done" } },
+        pages: [{ id: "root", kind: "root", title: "Custom root", cards: [] }],
+        files: [{ fileKey: "f", path: "a.py", category: "source", hunks: [hunk("h1"), hunk("h2")] }],
+        hunkStates: [
+          { contentHash: "h1", folded: false, reviewed: true },
+          { contentHash: "h2", folded: false, reviewed: false },
+        ],
+        annotations: [
+          {
+            id: "t1",
+            type: "thread",
+            anchor: {
+              host: { kind: "block", blockId: "b1" },
+              quotedText: "",
+              prefix: "",
+              suffix: "",
+              position: 0,
+              version: 1,
+            },
+            replies: [
+              {
+                id: "r1",
+                blocks: [],
+                revision: 1,
+                undoStack: [],
+                kind: "comment",
+                who: "you",
+                question: null,
+                seq: 1,
+              },
+            ],
+            open: true,
+            pinned: false,
+            post: true,
+          },
+        ],
+        pipeline: { stages: { reader: "done", base: "done", critic: "done", "hunk-pass": "done", "go-deeper": "pending" } },
       });
       // Branch-only: no PR, error job, idle guide.
       const branch = snapshot({
         review: { id: "rv_branch", repoId: "rp_1", branch: "feature", guidePersonaId: "guide", versions: [], currentVersion: 1, createdAt: 1 },
-        files: [{ hunks: [{}] }],
+        files: [{ fileKey: "f", path: "a.py", category: "source", hunks: [hunk("h1")] }],
       });
       const loading = snapshot({ ingest: { status: "loading" } });
       const failed = snapshot({ ingest: { status: "failed", error: "boom" } });
