@@ -5104,3 +5104,44 @@ muse-spark-1.3-contributor plus the prompt hash of the shipped prompts.
   prompt section, card third with links in order); frame
   `packages/web/visual-tour/related-prs-1440-light.png` (1440 light
   Default, inspected). Full gates not yet run.
+
+
+## Addendum: #453 batch A (branch `perf/453-batch-a`)
+
+- **#453 (storage/performance batch A, no DATA_FORMAT change):** the
+  #452 bench showed a ~1.7 s event-loop max from ~2 s bursts of
+  back-to-back synchronous snapshot work (2,293 full SELECT+parses,
+  764 MB, per guide build; GC only 1.5% of busy CPU — not the cause),
+  plus 118 full rewrites (38.8 MB), 677 job-row rewrites and 3,139 WS
+  messages (5.3 MB, 4.3 MB prompt snapshots) per guide. Batch A:
+  ReviewStore caches the parsed snapshot (put/mutate write the DB on
+  each commit; drop/clear on delete/reset; snapshots are read-only —
+  edit through `mutate`); `isReviewGone` is a cache/SELECT-1 check;
+  jobs keep an in-memory per-review index (open + last 10 finished +
+  newest finished per kind as full jobs, compact rollup for all
+  finished; DB rows never deleted; full history via
+  `GET /api/jobs?review=`); WS job events drop `promptSnapshot` /
+  `replySnapshot` (full job on demand); WS text coalesces at ~50 ms
+  per job with job-end flush; usage totals flush at most every 1 s, at
+  job end and stage end; hunk summaries batch on a 500 ms window (lone
+  summaries flush at once); conversation partials persist only when
+  the block count grows; `guideStatusFor` counts only the newest job
+  of each core-stage kind (superseded errors and non-core errors no
+  longer fail the guide); logTail capped at 200; WAL with NORMAL
+  synchronous; the OTel sqlite span wrapper is skipped while tracing
+  is off; `GET /api/debug/perf` (always on) feeds the Debug
+  Performance tab (event-loop delay + slow ops over 50 ms).
+  Measured on the bench (median of 3): guide 21 snapshot writes
+  (6.8 MB, down from 118/38.8 MB), 0 snapshot DB reads, list
+  p50/p95/max 13/39/103 ms (was 150/1602/2445), review max 56 ms
+  (was 2,407), event-loop max/p99 148/47 ms (was 1,725/363), WS
+  897 msgs/0.82 MB (was 3,139/5.31 MB), idle list 12 ms (was 11),
+  idle guide statuses all non-error (was 42 error). The 50 ms
+  event-loop max target is not yet met (remaining bursts are
+  per-event job persistence + WS fan-out — batch B territory); no
+  stored-shape or reset change. Evidence: `test/guide-status-453`,
+  `test/jobs-history-453`, `test/golden-453` (+ base snapshot),
+  `test/patch-replay-453`, `test/traces.test.ts` (#453 seam test),
+  L14 performance-tab assertions, 1440-light visual tour, `mise run
+  restart-resilience` (SIGKILL mid-stream green). Full gates not yet
+  run.
