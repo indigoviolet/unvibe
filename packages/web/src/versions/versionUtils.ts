@@ -195,6 +195,10 @@ export function splitLayers(expanded: string): LayerSection[] {
 /**
  * Quiet refresh failure, in words: what happened and that the current
  * view is still usable. Never a console error, never a status code.
+ *
+ * Issue #449: the copy names the real reason from the service's reason
+ * code (see `ApiErrorCode`); when the service gives no code, the generic
+ * fallback quotes the service's own message instead of a fixed line.
  */
 export function refreshErrorNotice(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
@@ -202,6 +206,42 @@ export function refreshErrorNotice(err: unknown): string {
     return "The Unvibe service isn't answering. Showing the last fetched version.";
   }
   if (/\b404\b/.test(msg)) return "This review no longer exists";
+  const { code, serverError, detail } = refreshFailure(msg);
+  if (code === "review-opening") return "The review is still opening — try again when it has finished opening.";
+  if (code === "github-unreachable") {
+    // Issue #449: gh's own first line says how to fix it (log in, fix
+    // PATH, check the network or the PR number). Older services send no
+    // detail — the paren-less copy stays.
+    if (detail) return `Couldn't reach GitHub (gh: ${detail}) — showing the last fetched version.`;
+    return "Couldn't reach GitHub — showing the last fetched version.";
+  }
+  if (code === "branch-deleted") return "The PR's branch was deleted — showing the last fetched version.";
+  if (serverError) return `Couldn't check for new commits: ${serverError} — showing the last fetched version.`;
   if (/\b502\b/.test(msg)) return "Couldn't fetch from the repo's remote. Showing the last fetched version.";
   return "Couldn't check for new commits — showing the last fetched version.";
+}
+
+/**
+ * The service's refresh refusal behind a failed request: its reason code
+ * (issue #449) plus its human `error` text. Transport-shaped messages
+ * (`METHOD path: STATUS {json}`) are unwrapped; anything else yields
+ * neither, and the caller falls back to status matching.
+ */
+export function refreshFailure(msg: string): { code?: string; serverError?: string; detail?: string } {
+  const m = msg.match(/^[A-Z]+ \/\S+: (\d{3}) ([\s\S]*)$/);
+  if (!m) return {};
+  try {
+    const parsed = JSON.parse(m[2]) as { code?: unknown; error?: unknown; detail?: unknown };
+    const out: { code?: string; serverError?: string; detail?: string } = {};
+    if (typeof parsed.code === "string" && parsed.code !== "") out.code = parsed.code;
+    if (typeof parsed.error === "string" && parsed.error.trim() !== "") {
+      out.serverError = parsed.error.trim().slice(0, 300);
+    }
+    if (typeof parsed.detail === "string" && parsed.detail.trim() !== "") {
+      out.detail = parsed.detail.trim().slice(0, 160);
+    }
+    return out;
+  } catch {
+    return {};
+  }
 }

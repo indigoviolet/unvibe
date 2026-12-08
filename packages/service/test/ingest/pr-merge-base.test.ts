@@ -183,6 +183,8 @@ describe("resolveHead (stubbed)", () => {
       stderr: "",
       code: 0,
     });
+    // #449: the head commit must be present locally after fetching.
+    fake.enqueue({ cmd: "git", stdout: "", stderr: "", code: 0 });
     const out = await resolveHead(fake, "/repo", { pr: 7 });
     expect(out).toEqual({
       headSha: "abc123",
@@ -231,6 +233,8 @@ describe("resolveHead (stubbed)", () => {
       stderr: "",
       code: 0,
     });
+    // #449: the head commit must be present locally after fetching.
+    fake.enqueue({ cmd: "git", stdout: "", stderr: "", code: 0 });
     const out = await resolveHead(fake, "/repo", { pr: 9 });
     expect(out.headSha).toBe("abc123");
     const cmds = fake.calls.map((c) => `${c.cmd} ${c.opts.args.join(" ")}`);
