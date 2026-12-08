@@ -1374,6 +1374,12 @@ test.describe("visual tour passes", () => {
     await checkLayout(page, "debug-output");
     await shot(page, "debug-output", suffix, "Raw usage");
 
+    // Debug Performance (#453): event-loop delay and RSS readout.
+    await page.goto(`${svc!.origin}/review/${reviewId}/debug?tab=perf&token=${svc.token}`);
+    await expect(page.getByRole("tabpanel", { name: "Performance" })).toContainText("Event-loop delay", { timeout: 30_000 });
+    await checkLayout(page, "debug-perf");
+    await shot(page, "debug-perf", suffix, "RSS");
+
     // Settings → every tab (#225): fields must fit the card at
     // every width. One scene per tab so the failure names the tab.
     // Scratch repos seeded for the extension tab are removed afterwards
