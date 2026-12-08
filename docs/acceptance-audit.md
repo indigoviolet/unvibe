@@ -5145,3 +5145,65 @@ muse-spark-1.3-contributor plus the prompt hash of the shipped prompts.
   L14 performance-tab assertions, 1440-light visual tour, `mise run
   restart-resilience` (SIGKILL mid-stream green). Full gates not yet
   run.
+
+## Addendum: #454 batch B (branch `perf/454-batch-b`)
+
+- **#454 (storage/performance batch B, one DATA_FORMAT bump to 13;
+  existing data needs a reset):** files leave the snapshot (persisted
+  stripped, joined from `review_version_files` at load/serve; WS
+  patches carry files only on a version change); summary columns on
+  `reviews` (kind, title, last_opened, ingest status/step/error, stale,
+  hunk counts, pending comments, guide readiness + stored pipeline
+  error, PR state/decision, web page key/host/questions) refresh in the
+  same write, and the list, change marks, web lookup and startup resume
+  read only the columns (no snapshot parse); job prompts and turn
+  records move to `job_blobs`, written at turn end/settle (+enqueue
+  and prompt-once-per-turn) while per-tick saves and WS events stay
+  small (plus a light copy that skips the discarded turn-record deep
+  copy); `idMapping` lives only in the `versions` table and joins at
+  load; `sharedctx_cursors` gains `review_id` with delete cleanup;
+  the `files`/`hunks`/`pages`/`contributions`/`log_entries` tables are
+  gone; ingest completion keeps a passed title and Refresh retitles
+  (same rule); `last_opened` stamps only on explicit open (review-page
+  GET once per page load, create/retry/resume — never background
+  reads, job writes, WS or mutates), so background work no longer
+  reorders the front-screen list.
+  Measured on the bench (median of 3, final tree): guide snapshot
+  writes 21 (0.61 MB, down from 6.8 MB — same count, 11x smaller),
+  snapshot DB reads 0, job writes 936 (2.46 MB, down from 7.1 MB;
+  count up from 677 on the blob split, every per-tick row small),
+  event-loop max/p99 140/34 ms while streaming (was 148/47; the 50 ms
+  max target is still missed — see below), ask max 18 ms, list
+  p50/max 4/81 ms while streaming (was 13/103), review max 41 ms
+  (was 56), idle list 5 ms (was 11–12), WS unchanged (890 msgs/
+  0.82 MB), RSS 144 → 219 MB. Cold list over 101 reviews (one with a
+  450-hunk guide): 9 ms first call, 4 ms warm; cold review GET with a
+  150-file join: 15 ms (the #450 projection of ~146 ms per 100
+  guided-size snapshots is gone). No instrumented op over 50 ms in any
+  guide phase and the CPU profile shows no single hotspot (response
+  serialization, column list and GC are diffuse) — the remaining max
+  is composite tick clustering, so per the brief no worker threads
+  are built; this is reported, not fixed.
+  Owner-visible: a data reset is required (`unvibe reset-data` or the
+  in-app Reset; the data dir is moved aside, never deleted; Outbox
+  drafts export first); the start-page order is now stable (explicit
+  opens only); passed titles survive ingest and PR retitles land on
+  Refresh; Debug jobs content is unchanged. e2e seeders reuse the
+  service's own migrate + summary code from the built `dist/seed.cjs`
+  instead of copying DDL. Evidence: `test/batch-b-*-454` (order,
+  title, title-refresh, sharedctx + delete, job blobs, patch files,
+  data format), updated `test/golden-453` (only intended diffs:
+  fixture-corrected versionCount and the versions-table join),
+  `test/patch-replay-453`, extended `scripts/restart-resilience.mjs`
+  (kill mid-stream + restart: turn records intact for finished turns),
+  `mise run restart-resilience` green, cold-list script, `mise run
+  check` green, `mise run test:affected`: unit suites green; the
+  affected Playwright set is green except l3 #377/#384 (copy-as-
+  Markdown permalinks expect `urllib3/urllib3` but the seeded/live
+  demo repos row yields `demo/urllib3-5020`) — proven pre-existing
+  by running the pair on a pristine main-rc tree with the identical
+  failure, so out of scope for this batch (needs a tracking issue).
+  The l6 hide-levels failure the batch did cause (a seed that reads
+  stored `files`) is fixed by reading `review_version_files`, and the
+  l5 500s (stale seeder DDL) by the `dist/seed.cjs` reuse. Tour
+  skipped — no UI changed. Full gates not yet run.
