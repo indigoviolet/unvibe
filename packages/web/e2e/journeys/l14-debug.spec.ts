@@ -111,10 +111,15 @@ test.describe("L14 debug page", () => {
       "aria-selected",
       "false",
     );
+    await expect(tabs.getByRole("tab", { name: "Performance" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
     // One panel visible at a time; the rest stay mounted but hidden.
     await expect(page.getByRole("tabpanel", { name: "Jobs" })).toBeVisible();
     await expect(page.getByRole("tabpanel", { name: "Prompts" })).toBeHidden();
     await expect(page.getByRole("tabpanel", { name: "Shared context" })).toBeHidden();
+    await expect(page.getByRole("tabpanel", { name: "Performance" })).toBeHidden();
     // The debug page carries no re-do at all (it moved to the top bar).
     await expect(page.getByRole("button", { name: "Re-do guide" })).toHaveCount(0);
   });
@@ -143,6 +148,21 @@ test.describe("L14 debug page", () => {
     await page.getByRole("tab", { name: "Shared context" }).click();
     await expect(page).toHaveURL(/tab=context/);
     await expect(page).toHaveURL(/extra=1/);
+  });
+
+  test("performance tab shows the event-loop delay readout", async ({ page }) => {
+    test.setTimeout(120_000);
+    const s = service();
+    await page.goto(`${s.origin}/review/${reviewId}/debug?tab=perf&token=${s.token}`);
+    await expect(page.getByRole("tab", { name: "Performance" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const panel = page.getByRole("tabpanel", { name: "Performance" });
+    await expect(panel).toBeVisible();
+    // The readout polls the always-on perf endpoint: delay + RSS.
+    await expect(panel).toContainText("Event-loop delay");
+    await expect(panel).toContainText("RSS");
   });
 
   test("shared context blocks collapse and expand; open blocks survive a tab switch", async ({ page }) => {
