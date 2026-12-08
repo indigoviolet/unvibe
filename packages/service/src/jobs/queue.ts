@@ -252,6 +252,23 @@ function copy(job: Job): Job {
   };
 }
 
+/**
+ * Light copy for the per-tick paths (issue #454): the small save and
+ * WS events never carry turn records, so skip their deep copy — with
+ * hundreds of tool events per guide on growing records, the discarded
+ * deep copy was pure GC pressure on the streaming path.
+ */
+function copySmall(job: Job): Job {
+  return {
+    ...job,
+    usage: job.usage ? { ...job.usage } : undefined,
+    tools: job.tools ? job.tools.map((t) => ({ ...t })) : undefined,
+    attemptTimings: job.attemptTimings ? job.attemptTimings.map((t) => ({ ...t })) : undefined,
+    turns: job.turns ? job.turns.map((t) => ({ ...t })) : undefined,
+    turnRecords: undefined,
+  };
+}
+
 /** Cap on tool calls recorded per job (issue #160). */
 export const MAX_JOB_TOOLS = 100;
 
@@ -1325,7 +1342,8 @@ export class JobQueue {
    * answers the caller (a 500), so it must throw (#276).
    */
   private saveRaw(entry: Entry, why = "unknown"): void {
-    this.persist?.save(copy(entry.job), why);
+    // Issue #454: small row here; the payloads go through saveBlobs.
+    this.persist?.save(copySmall(entry.job), why);
   }
 
   /**
@@ -1339,7 +1357,7 @@ export class JobQueue {
   private save(entry: Entry, why = "unknown"): void {
     if (this.reviewGone(entry)) return;
     try {
-      this.persist?.save(copy(entry.job), why);
+      this.persist?.save(copySmall(entry.job), why);
     } catch (err) {
       console.warn(
         `JobQueue: persisting job ${entry.job.id} failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -1402,8 +1420,7 @@ export class JobQueue {
       // Issue #453: prompt and reply snapshots ride the same per-job
       // endpoints (`GET /api/jobs/:id/...`) — never the event stream
       // (4.3 MB per guide build in the #452 baseline).
-      const job = copy(entry.job);
-      delete job.turnRecords;
+      const job = copySmall(entry.job);
       delete job.promptSnapshot;
       delete job.replySnapshot;
       this.onEvent(entry.reviewId, { type: "job", job });
