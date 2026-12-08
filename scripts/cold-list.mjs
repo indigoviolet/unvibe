@@ -1,3 +1,4 @@
+/*global console process setTimeout fetch URL */
 // Cold-list measurement (issue #454): restart the service on a kept
 // bench data dir (101 reviews incl. a guide-built 150-file review +
 // 300 historic jobs) and time the very first list + review calls with

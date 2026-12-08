@@ -4,7 +4,7 @@
  * go through this one path. Never touches GitHub or the user's checkout;
  * removes the managed worktree.
  */
-import { outboxThreads, type ReviewSnapshot } from "@unvibe/shared";
+import { outboxThreads } from "@unvibe/shared";
 import { deleteReviewLocal } from "../reviews/index.js";
 import type { ServiceContext } from "./context.js";
 import type { RouteDeps } from "./deps.js";
