@@ -531,6 +531,7 @@ describe("persistence and restart recovery", () => {
         if (fail) throw new Error("persist failed");
         saved.set(job.id, job);
       },
+      saveBlobs: () => {},
       get: (id: string) => saved.get(id),
       listByReview: (reviewId: string) => [...saved.values()].filter((j) => j.reviewId === reviewId),
       listOpen: () => [...saved.values()],

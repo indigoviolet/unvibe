@@ -16,7 +16,7 @@ import {
   type ReviewPageIdentity,
   type ReviewSnapshot,
 } from "@unvibe/shared";
-import { titleFor } from "./list.js";
+import { titleFor } from "./summary.js";
 
 export interface IdentityInputs {
   /** Stored review title (`reviews.data.title`), if any. */

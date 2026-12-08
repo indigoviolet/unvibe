@@ -215,22 +215,25 @@ function insertHistoricJobs(dataDir, reviewIds, count) {
     const errored = i % 7 === 6;
     const prompt = `# Historic prompt ${i}\n\n${"Explain how this ordering helper behaves under load. ".repeat(60)}\n`;
     const output = `Historic answer ${i}.\n\n${"The helper folds the batch left to right. ".repeat(60)}\n`;
+    // Issue #454: heavy payloads live in job_blobs, not the data row.
+    const turns = [
+      { label: "first", output, outputOriginalLength: output.length, tools: [], startedAt: now - 1000 },
+    ];
     const data = {
       provider: "replay",
       effort: "default",
-      promptSnapshot: prompt,
       usage: { inputTokens: 400 + i, cachedReadTokens: 100, cachedWriteTokens: 0, outputTokens: 200 + i },
       ...(errored ? { error: "historic failure: adapter exited" } : {}),
-      replySnapshot: output,
-      turnRecords: [
-        { label: "first", output, outputOriginalLength: output.length, tools: [], startedAt: now - 1000 },
-      ],
       attempts: 1,
       queuedAt: now - 2000,
       startedAt: now - 1500,
       finishedAt: now - 1000,
     };
-    stmt.run(`jb_bench_${String(i).padStart(4, "0")}`, reviewId, kind, "replay-model", 0, errored ? "error" : "done", null, JSON.stringify(data));
+    const id = `jb_bench_${String(i).padStart(4, "0")}`;
+    stmt.run(id, reviewId, kind, "replay-model", 0, errored ? "error" : "done", null, JSON.stringify(data));
+    db.prepare(
+      "INSERT INTO job_blobs (job_id, prompt_snapshot, turn_records, reply_snapshot) VALUES (?, ?, ?, ?)",
+    ).run(id, prompt, JSON.stringify(turns), output);
   }
   db.close();
 }

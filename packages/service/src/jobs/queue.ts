@@ -252,6 +252,23 @@ function copy(job: Job): Job {
   };
 }
 
+/**
+ * Light copy for the per-tick paths (issue #454): the small save and
+ * WS events never carry turn records, so skip their deep copy — with
+ * hundreds of tool events per guide on growing records, the discarded
+ * deep copy was pure GC pressure on the streaming path.
+ */
+function copySmall(job: Job): Job {
+  return {
+    ...job,
+    usage: job.usage ? { ...job.usage } : undefined,
+    tools: job.tools ? job.tools.map((t) => ({ ...t })) : undefined,
+    attemptTimings: job.attemptTimings ? job.attemptTimings.map((t) => ({ ...t })) : undefined,
+    turns: job.turns ? job.turns.map((t) => ({ ...t })) : undefined,
+    turnRecords: undefined,
+  };
+}
+
 /** Cap on tool calls recorded per job (issue #160). */
 export const MAX_JOB_TOOLS = 100;
 
@@ -395,6 +412,10 @@ export class JobQueue {
     // so a store failure is a 500, not a silent drop (#276). Every other
     // save goes through the guarded `save`, which contains #354 crashes.
     this.saveRaw(entry, "enqueue");
+    // Issue #454: the enqueue-time payloads (prompt) persist with the
+    // row, under the same throwing contract — a store failure surfaces
+    // to the caller, never a half-persisted job.
+    this.persist?.saveBlobs(copy(entry.job));
     this.entries.set(job.id, entry);
     this.indexEntry(entry);
     if (scopedKey) this.dedupe.set(scopedKey, job.id);
@@ -564,6 +585,7 @@ export class JobQueue {
     this.forgetDedupe(entry);
     this.flushText(entry);
     this.save(entry, "cancel");
+    this.saveBlobs(entry);
     this.emit(entry);
     this.noteFinished(entry);
     this.checkDrain();
@@ -618,6 +640,8 @@ export class JobQueue {
     if (entry.job.dedupeKey) this.dedupe.set(this.dedupeScope(entry.reviewId, entry.job.dedupeKey), entry.job.id);
     this.removeFinished(entry);
     this.save(entry, "retry");
+    // Issue #454: retry cleared the in-memory payloads; clear the row too.
+    this.saveBlobs(entry);
     this.emit(entry);
     this.pump();
     return copy(entry.job);
@@ -740,6 +764,7 @@ export class JobQueue {
         if (entry.replyText) entry.job.replySnapshot = entry.replyText;
         this.flushText(entry);
         this.save(entry, "shutdown");
+        this.saveBlobs(entry);
         this.emit(entry);
         this.noteFinished(entry);
       }
@@ -1038,6 +1063,9 @@ export class JobQueue {
       console.debug(`JobQueue: job ${entry.job.id} settled ${state} after its review was deleted; dropping`);
     } else {
       this.save(entry, `settle-${state}`);
+      // Issue #454: the terminal write carries the final payloads
+      // (reply snapshot on failure, full turn records).
+      this.saveBlobs(entry);
       this.emit(entry);
     }
     if (isTerminal(state)) this.noteFinished(entry);
@@ -1104,6 +1132,8 @@ export class JobQueue {
       setPromptSnapshot: (text) => {
         job.promptSnapshot = text;
         this.save(entry, "prompt-snapshot");
+        // Issue #454: the prompt lands once per turn, not per tick.
+        this.saveBlobs(entry);
         this.emit(entry);
       },
       setSessionId: (id) => {
@@ -1192,6 +1222,8 @@ export class JobQueue {
         }
         this.closeTurnRecord(entry);
         this.save(entry, "end-turn");
+        // Issue #454: turn records persist at turn end, never per tick.
+        this.saveBlobs(entry);
         this.emit(entry);
       },
       setTurnPrompt: (text) => {
@@ -1310,7 +1342,8 @@ export class JobQueue {
    * answers the caller (a 500), so it must throw (#276).
    */
   private saveRaw(entry: Entry, why = "unknown"): void {
-    this.persist?.save(copy(entry.job), why);
+    // Issue #454: small row here; the payloads go through saveBlobs.
+    this.persist?.save(copySmall(entry.job), why);
   }
 
   /**
@@ -1324,12 +1357,28 @@ export class JobQueue {
   private save(entry: Entry, why = "unknown"): void {
     if (this.reviewGone(entry)) return;
     try {
-      this.persist?.save(copy(entry.job), why);
+      this.persist?.save(copySmall(entry.job), why);
     } catch (err) {
       console.warn(
         `JobQueue: persisting job ${entry.job.id} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       reportError(err, { jobId: entry.job.id, kind: entry.job.kind, hook: "persist" });
+    }
+  }
+
+  /**
+   * Issue #454: heavy payloads persist once per turn (never per tick),
+   * through the same never-throw contract as `save`.
+   */
+  private saveBlobs(entry: Entry): void {
+    if (this.reviewGone(entry)) return;
+    try {
+      this.persist?.saveBlobs(copy(entry.job));
+    } catch (err) {
+      console.warn(
+        `JobQueue: persisting job blobs ${entry.job.id} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      reportError(err, { jobId: entry.job.id, kind: entry.job.kind, hook: "persist-blobs" });
     }
   }
 
@@ -1371,8 +1420,7 @@ export class JobQueue {
       // Issue #453: prompt and reply snapshots ride the same per-job
       // endpoints (`GET /api/jobs/:id/...`) — never the event stream
       // (4.3 MB per guide build in the #452 baseline).
-      const job = copy(entry.job);
-      delete job.turnRecords;
+      const job = copySmall(entry.job);
       delete job.promptSnapshot;
       delete job.replySnapshot;
       this.onEvent(entry.reviewId, { type: "job", job });

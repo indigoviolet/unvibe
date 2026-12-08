@@ -59,11 +59,21 @@ exports[`golden GET equality (#453) > list and review responses match the base e
       "guidePersonaId": "guide",
       "id": "rv_a",
       "repoId": "rp_g",
-      "versions": [],
+      "versions": [
+        {
+          "baseRef": "main",
+          "fetchedAt": 1,
+          "headSha": "h",
+          "idMapping": {},
+          "mergeBaseSha": "m",
+          "n": 1,
+        },
+      ],
     },
     "version": {
       "baseRef": "main",
       "headSha": "h",
+      "idMapping": {},
       "mergeBaseSha": "m",
       "n": 1,
     },
@@ -112,11 +122,21 @@ exports[`golden GET equality (#453) > list and review responses match the base e
       "guidePersonaId": "guide",
       "id": "rv_b",
       "repoId": "rp_g",
-      "versions": [],
+      "versions": [
+        {
+          "baseRef": "main",
+          "fetchedAt": 1,
+          "headSha": "h",
+          "idMapping": {},
+          "mergeBaseSha": "m",
+          "n": 1,
+        },
+      ],
     },
     "version": {
       "baseRef": "main",
       "headSha": "h",
+      "idMapping": {},
       "mergeBaseSha": "m",
       "n": 1,
     },
@@ -142,7 +162,7 @@ exports[`golden GET equality (#453) > list and review responses match the base e
       "stale": false,
       "title": "feature",
       "totalHunks": 0,
-      "versionCount": 0,
+      "versionCount": 1,
     },
     {
       "branch": "feature",
@@ -160,7 +180,7 @@ exports[`golden GET equality (#453) > list and review responses match the base e
       "stale": false,
       "title": "Stored A",
       "totalHunks": 0,
-      "versionCount": 0,
+      "versionCount": 1,
     },
   ],
 }

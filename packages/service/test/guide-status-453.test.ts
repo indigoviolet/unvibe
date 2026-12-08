@@ -7,7 +7,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { Job, ReviewSnapshot } from "@unvibe/shared";
+import { EventBus } from "../src/events.js";
 import { listReviewSummaries } from "../src/reviews/list.js";
+import { ReviewStore } from "../src/state/store.js";
 import { migrate } from "../src/store/index.js";
 
 function snapshot(): ReviewSnapshot {
@@ -48,7 +50,7 @@ function job(kind: Job["kind"], state: Job["state"], error?: string): Job {
   };
 }
 
-function summaries(jobs: Job[]) {
+function summaries(jobs: Job[], snap: ReviewSnapshot = snapshot(), pipelineDisabled = false) {
   const db = new DatabaseSync(":memory:");
   try {
     migrate(db);
@@ -58,12 +60,12 @@ function summaries(jobs: Job[]) {
     db.prepare(
       "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, 1, 1, ?)",
     ).run("rv_x", "rp_1", "feature", null, JSON.stringify({}));
-    db.prepare("INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, 1, ?, 1)").run(
-      "rv_x", JSON.stringify(snapshot()),
-    );
+    // Issue #454: the real write path derives the summary columns.
+    new ReviewStore(db, new EventBus()).putSnapshot("rv_x", snap);
     const out = listReviewSummaries({
       db,
       jobsByReviews: () => new Map([["rv_x", jobs]]),
+      pipelineDisabled,
     });
     return out.find((r) => r.id === "rv_x")!;
   } finally {
@@ -106,5 +108,45 @@ describe("guide status newest-per-kind (#453)", () => {
   it("an old error with no newer same-kind job still fails the guide", () => {
     const s = summaries([job("reader", "error", "reader blew up")]);
     expect(s.guideStatus).toBe("error");
+  });
+});
+
+// Issue #454: the list reads summary columns instead of the snapshot; the
+// stored-stage fallbacks (no live jobs) must match what the snapshot said.
+function withStages(
+  stages: Record<string, string>,
+  opts: { errors?: Record<string, unknown>; cards?: boolean } = {},
+): ReviewSnapshot {
+  const s = snapshot() as unknown as {
+    pipeline: { stages: Record<string, string>; errors?: Record<string, unknown> };
+    pages: { cards: unknown[] }[];
+  };
+  s.pipeline = { stages, ...(opts.errors ? { errors: opts.errors } : {}) };
+  if (opts.cards === false) s.pages[0].cards = [];
+  return s as unknown as ReviewSnapshot;
+}
+
+describe("stored-stage guide status from summary columns (#454)", () => {
+  const coreRunning = { reader: "done", base: "done", critic: "running", "hunk-pass": "pending" };
+
+  it("a core-stage error with no message still reads as an error", () => {
+    const s = summaries([], withStages({ ...coreRunning, critic: "error" }));
+    expect(s.guideStatus).toBe("error");
+    expect(s.guideDetail).toBe("A pipeline stage failed");
+  });
+
+  it("a non-core stage error does not fail an unfinished guide", () => {
+    const s = summaries([], withStages(coreRunning, { errors: { "go-deeper": "deeper blew up" }, cards: false }));
+    expect(s.guideStatus).toBe("idle");
+  });
+
+  it("with the pipeline disabled, an unfinished guide with cards reads as disabled", () => {
+    const s = summaries([], withStages(coreRunning), true);
+    expect(s.guideStatus).toBe("disabled");
+  });
+
+  it("an unfinished guide with cards and no error reads as ready", () => {
+    const s = summaries([], withStages(coreRunning));
+    expect(s.guideStatus).toBe("ready");
   });
 });

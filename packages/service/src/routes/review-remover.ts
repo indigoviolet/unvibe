@@ -4,7 +4,7 @@
  * go through this one path. Never touches GitHub or the user's checkout;
  * removes the managed worktree.
  */
-import { outboxThreads, type ReviewSnapshot } from "@unvibe/shared";
+import { outboxThreads } from "@unvibe/shared";
 import { deleteReviewLocal } from "../reviews/index.js";
 import type { ServiceContext } from "./context.js";
 import type { RouteDeps } from "./deps.js";
@@ -79,12 +79,13 @@ export function createReviewRemover(ctx: ServiceContext, deps: RouteDeps): Revie
  */
 export function countUnsentDrafts(ctx: ServiceContext, reviewIds: readonly string[]): number {
   let n = 0;
-  const stmt = ctx.db.prepare("SELECT snapshot FROM review_snapshots WHERE review_id = ?");
   for (const id of reviewIds) {
     try {
-      const row = stmt.get(id) as { snapshot: string } | undefined;
-      if (!row) continue;
-      n += outboxThreads(JSON.parse(row.snapshot) as ReviewSnapshot).length;
+      // Issue #454: read through the store so files join back (the
+      // stored row carries none); the count itself needs no files.
+      const snapshot = ctx.reviews.getSnapshot(id);
+      if (!snapshot) continue;
+      n += outboxThreads(snapshot).length;
     } catch {
       // See above.
     }

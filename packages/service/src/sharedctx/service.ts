@@ -137,6 +137,7 @@ export class SharedContextService {
           ...(cardId ? { cardId } : {}),
           ...(hunkHash ? { hunkHash } : {}),
           now: this.clock.now(),
+          reviewId,
         });
       }
     }
@@ -158,7 +159,7 @@ export class SharedContextService {
   ): number {
     const max = this.maxSeq(reviewId);
     if (opts.conversationKey) {
-      this.deps.store.advanceCursor(opts.conversationKey, max, { now: this.clock.now() });
+      this.deps.store.advanceCursor(opts.conversationKey, max, { now: this.clock.now(), reviewId });
     }
     if (opts.sessionId) {
       try {

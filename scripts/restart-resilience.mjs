@@ -240,6 +240,26 @@ const main = async () => {
   );
   assert(jobsAfter.some((j) => j.state === "done"), "finished jobs keep their state after restart");
   assert(openAfter.length === 0, "no job left running/queued phantom after a completed restart");
+  // Issue #454: turn records are intact for finished turns — the heavy
+  // payloads persist at turn end (job_blobs), not in the per-tick row.
+  // Per-turn output rides /api/jobs/:id/output (the list strips it).
+  async function turnCount(id) {
+    const out = await api(token, "GET", `/api/jobs/${id}/output`);
+    if (out.code !== 200) return 0;
+    const recs = json(out.body)?.turnRecords;
+    return Array.isArray(recs) ? recs.length : 0;
+  }
+  const turnsBefore = new Map();
+  for (const j of jobsBefore.filter((j) => j.state === "done")) {
+    turnsBefore.set(j.id, await turnCount(j.id));
+  }
+  const withTurns = [...turnsBefore.values()].filter((n) => n > 0).length;
+  assert(withTurns > 0, `finished jobs recorded turns before the kill (${withTurns} jobs)`);
+  for (const [id, n] of turnsBefore) {
+    if (n === 0) continue;
+    const after = await turnCount(id);
+    assert(after === n, `turn records intact for ${id} after restart (${after} === ${n})`);
+  }
 
   // 3. Mid-ask SIGKILL: card survives, reply answers. ------------------------
   const live = json((await api(token, "GET", `/api/reviews/${id}`)).body);

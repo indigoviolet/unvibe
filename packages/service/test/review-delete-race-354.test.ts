@@ -249,6 +249,7 @@ describe("#354 removing a review mid-run", () => {
           if (failSaves) throw new Error("boom: disk gone");
           real.save(job);
         },
+        saveBlobs: (job) => real.saveBlobs(job),
         get: (id) => real.get(id),
         listByReview: (reviewId) => real.listByReview(reviewId),
         listOpen: () => real.listOpen(),

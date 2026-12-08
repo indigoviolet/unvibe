@@ -2,14 +2,12 @@
  * Front-screen review list (PRD §4.2): every review opened before, across
  * ALL repos, most recent first.
  *
- * Summaries are derived from the durable rows (reviews + repos +
- * review_snapshots + versions count) plus the snapshot JSON for counts.
- * Snapshots can be large, so each row is parsed once and released; the
- * endpoint stays fast for dozens of sessions (no gh/git calls here).
+ * Summaries come from the `reviews` summary columns (issue #454) plus
+ * the repos row and the versions count — the snapshot JSON is never
+ * parsed here, so the endpoint stays fast under load (no gh/git calls).
  */
-import type { ReviewSummary, ReviewSnapshot } from "@unvibe/shared";
+import type { PrReviewDecision, PrState, ReviewSummary } from "@unvibe/shared";
 import type { JobStatus } from "../jobs/queue.js";
-import { hasNewCommits, isDefaultGuideTitle, isDocumentReview, isWebReview, prStateFromGh } from "@unvibe/shared";
 import { noteSlowOp } from "../bench.js";
 import type { DatabaseSync } from "../store/index.js";
 
@@ -31,27 +29,26 @@ interface ReviewRow {
   pr_number: number | null;
   current_version: number;
   created_at: number;
-  data: string;
+  kind: string;
+  title: string;
+  last_opened: number;
+  ingest_status: string;
+  ingest_step: string | null;
+  ingest_error: string | null;
+  stale: number;
+  total_hunks: number;
+  reviewed_hunks: number;
+  pending_comments: number;
+  guide_ready: number;
+  has_cards: number;
+  pipeline_error: string | null;
+  pr_state: string | null;
+  pr_review_decision: string | null;
+  web_page_key: string | null;
+  web_host: string | null;
+  web_questions: number;
   owner: string | null;
   name: string | null;
-  snapshot: string | null;
-  updated_at: number | null;
-}
-
-function parseJson<T>(raw: string | null, fallback: T): T {
-  if (!raw) return fallback;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-export function titleFor(dataTitle: string, snapshot: ReviewSnapshot | null, branch: string): string {
-  if (dataTitle.trim() !== "") return dataTitle;
-  const root = snapshot?.pages?.find((p) => p.id === "root")?.title;
-  if (root && root.trim() !== "" && !isDefaultGuideTitle(root)) return root;
-  return branch;
 }
 
 type GuideStatus = ReviewSummary["guideStatus"];
@@ -70,11 +67,20 @@ type GuideStatus = ReviewSummary["guideStatus"];
  */
 const CORE_STAGES = ["reader", "base", "critic", "hunk-pass"] as const;
 
+interface GuideColumns {
+  kind: string;
+  guideReady: boolean;
+  pipelineError?: string | undefined;
+  hasCards: boolean;
+}
+
 function guideStatusFor(
-  snapshot: ReviewSnapshot | null,
+  cols: GuideColumns,
   liveJobs: JobStatus[],
   pipelineDisabled: boolean,
 ): { status: GuideStatus; detail?: string } {
+  // Issue #222: document/web reviews have no guide pipeline; always ready.
+  if (cols.kind === "document" || cols.kind === "web") return { status: "ready", detail: undefined };
   const running = liveJobs.filter(
     (j) => j.state === "queued" || j.state === "running" || j.state === "backing-off",
   );
@@ -95,35 +101,19 @@ function guideStatusFor(
   if (errored.length > 0) {
     return { status: "error", detail: errored[0].error ?? `${errored.length} job(s) failed` };
   }
-  const stages = snapshot?.pipeline?.stages as
-    | Record<string, "pending" | "running" | "done" | "error">
-    | undefined;
-  if (stages) {
-    const core = CORE_STAGES.map((s) => stages[s] ?? "pending");
-    if (core.every((v) => v === "done")) return { status: "ready" };
-  if (core.some((v) => v === "error")) {
-    const errs = snapshot?.pipeline?.errors;
-    const first = errs ? Object.values(errs)[0] : undefined;
-    return { status: "error", detail: typeof first === "string" ? first : "A pipeline stage failed" };
+  if (cols.guideReady) return { status: "ready" };
+  // A stored core-stage error with no live job behind it (restart with
+  // pruned memory, or the jobs queue unwired): the snapshot said error.
+  if (cols.pipelineError !== undefined) {
+    return { status: "error", detail: cols.pipelineError };
   }
-  // #247: no `running` from stages. A stored `running` stage with no live
-  // job is stuck (cancelled while queued), not work — and the review bar
-  // counts live jobs, so the list must too. While work runs the liveJobs
-  // branch above already reports it.
-  }
+  // #247: no `running` from stored stages. A stored `running` stage with
+  // no live job is stuck (cancelled while queued), not work — and the
+  // review bar counts live jobs, so the list must too. While work runs
+  // the liveJobs branch above already reports it.
   if (pipelineDisabled) return { status: "disabled", detail: "Pipeline disabled (UNVIBE_AGENT=none)" };
-  const hasCards = (snapshot?.pages ?? []).some((p) => (p.cards ?? []).length > 0);
-  if (hasCards) return { status: "ready" };
+  if (cols.hasCards) return { status: "ready" };
   return { status: "idle", detail: "Guide not started yet" };
-}
-
-/** Touch a review's last-opened time (best effort; never throws). */
-export function touchReviewOpened(db: DatabaseSync, reviewId: string): void {
-  try {
-    db.prepare("UPDATE review_snapshots SET updated_at = ? WHERE review_id = ?").run(Date.now(), reviewId);
-  } catch {
-    // Missing snapshot row (pre-M1 data): ignore.
-  }
 }
 
 export function listReviewSummaries(deps: ListReviewsDeps): ReviewSummary[] {
@@ -141,13 +131,15 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
   try {
     rows = db
       .prepare(
-        `SELECT r.id, r.repo_id, r.branch, r.pr_number, r.current_version, r.created_at, r.data,
-                repos.owner AS owner, repos.name AS name,
-                rs.snapshot AS snapshot, rs.updated_at AS updated_at
+        `SELECT r.id, r.repo_id, r.branch, r.pr_number, r.current_version, r.created_at,
+                r.kind, r.title, r.last_opened, r.ingest_status, r.ingest_step, r.ingest_error,
+                r.stale, r.total_hunks, r.reviewed_hunks, r.pending_comments,
+                r.guide_ready, r.has_cards, r.pipeline_error, r.pr_state, r.pr_review_decision,
+                r.web_page_key, r.web_host, r.web_questions,
+                repos.owner AS owner, repos.name AS name
          FROM reviews r
          LEFT JOIN repos ON repos.id = r.repo_id
-         LEFT JOIN review_snapshots rs ON rs.review_id = r.id
-         ORDER BY COALESCE(rs.updated_at, r.created_at) DESC`,
+         ORDER BY r.last_opened DESC, r.created_at DESC`,
       )
       .all() as unknown as ReviewRow[];
   } catch {
@@ -167,65 +159,52 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
   const out: ReviewSummary[] = [];
   const jobsById = deps.jobsByReviews ? safeJobsByReviews(deps.jobsByReviews, rows.map((r) => r.id)) : new Map<string, JobStatus[]>();
   for (const row of rows) {
-    const data = parseJson<{ title?: string }>(row.data, {});
-    const snapshot = row.snapshot ? parseJson<ReviewSnapshot | null>(row.snapshot, null) : null;
     const liveJobs = jobsById.get(row.id) ?? [];
-    const files = snapshot?.files ?? [];
-    const totalHunks = files.reduce((n, f) => n + (f.hunks?.length ?? 0), 0);
-    const reviewedHunks = (snapshot?.hunkStates ?? []).filter((s) => s.reviewed).length;
-    const pendingComments = (snapshot?.annotations ?? []).filter(
-      (a) => (a as { post?: boolean }).post && !(a as { postedAt?: number }).postedAt && a.replies.some((r) => r.kind === "comment"),
-    ).length;
-    // #298: the start page's batched status check only sets the tag
-    // (`pendingHeadSha`); a real refresh's `versionStatus` also counts.
-    // Issue #413: unreviewed new commits (hunk changes), never a flag.
-    const stale =
-      hasNewCommits(snapshot?.versionStatus) ||
-      (snapshot?.pendingHeadSha !== undefined && snapshot.pendingHeadSha !== snapshot.version.headSha);
-    // #224: PR badges from the gh data stored on the description at
-    // ingest/refresh time (no gh call here, per this module's contract).
-    const prState = row.pr_number !== null ? prStateFromGh(snapshot?.description?.state, snapshot?.description?.isDraft) : undefined;
-    const reviewDecision = row.pr_number !== null ? snapshot?.description?.reviewDecision : undefined;
     // Issue #222: document reviews have no guide pipeline; the document is ready.
-    const guide =
-      snapshot !== null && (isDocumentReview(snapshot) || isWebReview(snapshot))
-        ? { status: "ready" as const, detail: undefined as string | undefined }
-        : guideStatusFor(snapshot, liveJobs, deps.pipelineDisabled ?? false);
-    const title = titleFor(data.title ?? "", snapshot, row.branch);
+    const guide = guideStatusFor(
+      {
+        kind: row.kind,
+        guideReady: row.guide_ready === 1,
+        hasCards: row.has_cards === 1,
+        ...(row.pipeline_error != null ? { pipelineError: row.pipeline_error } : {}),
+      },
+      liveJobs,
+      deps.pipelineDisabled ?? false,
+    );
     // #92: ingest state rides the summary so Previous reviews marks loading/failed rows.
-    const ingestStatus = snapshot?.ingest?.status ?? "ready";
+    const ingestStatus = row.ingest_status as ReviewSummary["ingestStatus"];
     out.push({
       id: row.id,
-      ...(snapshot !== null && isWebReview(snapshot) ? { kind: "web" as const } : snapshot !== null && isDocumentReview(snapshot) ? { kind: "document" as const } : {}),
+      ...(row.kind === "web" ? { kind: "web" as const } : row.kind === "document" ? { kind: "document" as const } : {}),
       repoId: row.repo_id,
       repoOwner: row.owner ?? "local",
       repoName: row.name ?? row.repo_id,
-      title,
-      ...(snapshot !== null && isWebReview(snapshot)
+      title: row.title,
+      ...(row.kind === "web"
         ? {
-            webHost: (() => { try { return new URL(snapshot.web.url).host; } catch { return snapshot.web.url; } })(),
-            webQuestions: snapshot.web.messages.filter((m) => m.role === "user").length,
+            webHost: row.web_host ?? "",
+            webQuestions: row.web_questions,
           }
         : {}),
       branch: row.branch,
       ...(row.pr_number !== null ? { prNumber: row.pr_number } : {}),
       createdAt: row.created_at,
-      lastOpened: row.updated_at ?? row.created_at,
-      versionCount: versionCounts.get(row.id) ?? snapshot?.review?.versions?.length ?? row.current_version,
+      lastOpened: row.last_opened || row.created_at,
+      versionCount: versionCounts.get(row.id) ?? row.current_version,
       currentVersion: row.current_version,
-      stale,
-      totalHunks,
-      reviewedHunks,
-      pendingComments,
-      ...(prState !== undefined ? { prState } : {}),
-      ...(reviewDecision !== undefined ? { reviewDecision } : {}),
+      stale: row.stale === 1,
+      totalHunks: row.total_hunks,
+      reviewedHunks: row.reviewed_hunks,
+      pendingComments: row.pending_comments,
+      ...(row.pr_state != null ? { prState: row.pr_state as PrState } : {}),
+      ...(row.pr_review_decision != null ? { reviewDecision: row.pr_review_decision as PrReviewDecision } : {}),
       guideStatus: guide.status,
       ...(guide.detail ? { guideDetail: guide.detail } : {}),
       ingestStatus,
       ...(ingestStatus !== "ready"
         ? {
-            ...(snapshot?.ingest?.step ? { ingestStep: snapshot.ingest.step } : {}),
-            ...(snapshot?.ingest?.error ? { ingestError: snapshot.ingest.error } : {}),
+            ...(row.ingest_step != null ? { ingestStep: row.ingest_step } : {}),
+            ...(row.ingest_error != null ? { ingestError: row.ingest_error } : {}),
           }
         : {}),
     });

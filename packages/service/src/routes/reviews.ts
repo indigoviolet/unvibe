@@ -46,6 +46,7 @@ import {
   readReviewRow,
   writeReviewRows,
 } from "../ingest/index.js";
+import { writeIngestCompletedRows } from "../ingest/complete.js";
 import { transaction } from "../store/index.js";
 import { guidePick } from "../settings/index.js";
 import type { ServiceContext } from "./context.js";
@@ -69,7 +70,7 @@ import {
   deleteAllReviewRows,
   listReviewIds,
   listReviewSummaries,
-  touchReviewOpened,
+  markReviewOpened,
 } from "../reviews/index.js";
 import { registerExtensionRoutes } from "./extension.js";
 import { createReviewRemover } from "./review-remover.js";
@@ -121,7 +122,7 @@ function findReusableReview(
       rows = ctx.db
         .prepare(
           `SELECT r.id AS id FROM reviews r LEFT JOIN review_snapshots rs ON rs.review_id = r.id
-           WHERE r.repo_id = ? AND r.pr_number = ? ORDER BY COALESCE(rs.updated_at, r.created_at) DESC`,
+           WHERE r.repo_id = ? AND r.pr_number = ? ORDER BY r.last_opened DESC, r.created_at DESC`,
         )
         .all(repoId, pr) as { id: string }[];
     } else {
@@ -129,7 +130,7 @@ function findReusableReview(
         .prepare(
           `SELECT r.id AS id FROM reviews r LEFT JOIN review_snapshots rs ON rs.review_id = r.id
            WHERE r.repo_id = ? AND r.pr_number IS NULL AND r.branch = ?
-           ORDER BY COALESCE(rs.updated_at, r.created_at) DESC`,
+           ORDER BY r.last_opened DESC, r.created_at DESC`,
         )
         .all(repoId, branch ?? "") as { id: string }[];
     }
@@ -155,23 +156,18 @@ export async function resumeInterruptedIngests(
   ctx: ServiceContext,
   opts: { pipeline?: Pipeline; autoPipeline?: boolean } = {},
 ): Promise<{ resumed: number; failed: number }> {
-  let rows: { review_id: string }[];
+  // Issue #454: loading reviews are found by the summary column — no
+  // snapshot scan across every review at startup.
+  let rows: { id: string }[];
   try {
-    rows = ctx.db.prepare("SELECT review_id FROM review_snapshots").all() as { review_id: string }[];
+    rows = ctx.db.prepare("SELECT id FROM reviews WHERE ingest_status = 'loading'").all() as { id: string }[];
   } catch {
     return { resumed: 0, failed: 0 };
   }
   let resumed = 0;
   let failed = 0;
   for (const row of rows) {
-    let snap: ReviewSnapshot | null = null;
-    try {
-      snap = ctx.reviews.getSnapshot(row.review_id);
-    } catch {
-      continue;
-    }
-    if (!snap || ingestStatusOf(snap) !== "loading") continue;
-    const started = startIngestBackground(ctx, opts, snap.review.id);
+    const started = startIngestBackground(ctx, opts, row.id);
     if (started) resumed += 1;
     else failed += 1;
   }
@@ -304,29 +300,7 @@ async function runIngestBackground(
       rev: 1,
       ingest: { status: "ready" },
     };
-    transaction(ctx.db, () => {
-      ctx.db.prepare("UPDATE reviews SET branch = ?, pr_number = ?, current_version = ?, data = ? WHERE id = ?").run(
-        snapshot.review.branch,
-        snapshot.review.prNumber ?? null,
-        snapshot.review.currentVersion,
-        JSON.stringify({ title: ingested.title }),
-        reviewId,
-      );
-      ctx.db
-        .prepare(
-          "INSERT INTO versions (review_id, n, head_sha, merge_base_sha, base_ref, fetched_at, id_mapping) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(review_id, n) DO NOTHING",
-        )
-        .run(
-          reviewId,
-          snapshot.version!.n,
-          snapshot.version!.headSha,
-          snapshot.version!.mergeBaseSha,
-          snapshot.version!.baseRef,
-          snapshot.version!.fetchedAt,
-          JSON.stringify(snapshot.version!.idMapping),
-        );
-      saveVersionFiles(ctx.db, reviewId, snapshot.version!.n, snapshot.files!);
-    });
+    writeIngestCompletedRows(ctx.db, reviewId, snapshot, ingested.title);
     // One mutate so the UI gets one patch (ready through the usual events).
     // Issue #393: the finished review keeps the Guide persona the
     // loading placeholder recorded (redo-with included).
@@ -489,7 +463,7 @@ async function beginReviewFromSourceInner(
     if (settled.ok) return { ok: true, status: 200, snapshot: { ...settled.snapshot, reused: true } };
     const retry = findReusableReview(ctx, repo.id, args.pr, args.branch);
     if (retry) {
-      if (ingestStatusOf(retry.snapshot) === "ready") touchReviewOpened(ctx.db, retry.id);
+      if (ingestStatusOf(retry.snapshot) === "ready") markReviewOpened(ctx.db, retry.id);
       return { ok: true, status: 200, snapshot: { ...retry.snapshot, reused: true } };
     }
   }
@@ -505,7 +479,7 @@ async function beginReviewFromSourceInner(
   if (reusable) {
     pendingIngests.set(key, reusable.id);
     // Opening a finished review counts as opening it (front-screen order).
-    if (ingestStatusOf(reusable.snapshot) === "ready") touchReviewOpened(ctx.db, reusable.id);
+    if (ingestStatusOf(reusable.snapshot) === "ready") markReviewOpened(ctx.db, reusable.id);
     return { ok: true, status: 200, snapshot: { ...reusable.snapshot, reused: true } };
   }
 
@@ -530,7 +504,7 @@ async function beginReviewFromSourceInner(
     const late = findReusableReview(ctx, repo.id, args.pr, args.branch);
     if (late) {
       pendingIngests.set(key, late.id);
-      if (ingestStatusOf(late.snapshot) === "ready") touchReviewOpened(ctx.db, late.id);
+      if (ingestStatusOf(late.snapshot) === "ready") markReviewOpened(ctx.db, late.id);
       return done({ ok: true, status: 200, snapshot: { ...late.snapshot, reused: true } });
     }
     // #92: create the row + loading snapshot and answer at once (202),
@@ -571,7 +545,7 @@ async function beginReviewFromSourceInner(
   transaction(ctx.db, () => {
     ctx.db
       .prepare(
-        "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         reviewId,
@@ -580,7 +554,15 @@ async function beginReviewFromSourceInner(
         args.pr ?? null,
         0,
         now,
-        JSON.stringify({ title: titleHint, ...(args.author ? { author: args.author } : {}) }),
+        // Issue #454: creation is an explicit open.
+        now,
+        // Issue #454: remember a passed title so ingest completion
+        // keeps it instead of overwriting it with the branch name.
+        JSON.stringify({
+          title: titleHint,
+          ...(args.title?.trim() ? { titlePassed: true } : {}),
+          ...(args.author ? { author: args.author } : {}),
+        }),
       );
     ctx.reviews.putSnapshot(reviewId, placeholder);
   });
@@ -878,8 +860,8 @@ export async function registerReviews(
       };
       transaction(ctx.db, () => {
         ctx.db
-          .prepare("INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(reviewId, contextRepos[0].repoId, "document", null, 1, now, JSON.stringify({ title: document.title }));
+          .prepare("INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(reviewId, contextRepos[0].repoId, "document", null, 1, now, now, JSON.stringify({ title: document.title }));
         ctx.db
           .prepare("INSERT INTO versions (review_id, n, head_sha, merge_base_sha, base_ref, fetched_at, id_mapping) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(review_id, n) DO NOTHING")
           .run(reviewId, 1, docSha, docSha, "document", now, "{}");
@@ -1070,8 +1052,10 @@ export async function registerReviews(
     const snapshot = ctx.reviews.getSnapshot(id);
     if (!snapshot) return reply.code(404).send({ error: "unknown review" });
     // Opening a review marks it recently opened for the front-screen list
-    // (most recent first).
-    touchReviewOpened(ctx.db, id);
+    // (most recent first). Only this open path (and create/retry/resume)
+    // stamps `last_opened` — background reads, job writes and WS traffic
+    // never do, so they never reorder the list.
+    markReviewOpened(ctx.db, id);
     // Issue #356: review-open-to-first-card — watch for the first guide
     // content when the opened review has no cards yet (already-guided
     // opens return below without watching).

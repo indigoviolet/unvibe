@@ -3676,10 +3676,11 @@ test.describe("data reset notice tour (#311)", () => {
   test.beforeAll(async () => {
     noticeDataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour-notice-"));
     const { DatabaseSync } = await import("node:sqlite");
+    const { serviceSeedUtils } = await import("../journeys/journey-helpers.js");
     const db = new DatabaseSync(path.join(noticeDataDir, "unvibe.db"));
-    db.exec(
-      "CREATE TABLE review_snapshots (review_id TEXT PRIMARY KEY, rev INTEGER NOT NULL, snapshot JSON NOT NULL, updated_at INTEGER NOT NULL)",
-    );
+    // Issue #454: tables come from the service's own migrate. The dir
+    // stays unstamped on purpose: the scene is the reset notice.
+    serviceSeedUtils().migrate(db);
     // One unposted draft, so the frame shows the Export card with its
     // count, and a recorded previous build, so it shows Go back too.
     const snapshot = {

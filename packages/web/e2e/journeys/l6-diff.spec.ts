@@ -1023,17 +1023,19 @@ test.describe("L6 demo diff work", () => {
     homeDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l6-home-"));
     createSeededDemoReview(dataDir, "j325-seed");
     // j325's deterministic hunk scores, written straight into the seeded
-    // snapshot's hunk states (what the hunk pass would store).
+    // snapshot's hunk states (what the hunk pass would store). Files live
+    // in review_version_files (#454); the stored snapshot carries none.
     {
       const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
       try {
         const row = db.prepare("SELECT snapshot FROM review_snapshots WHERE review_id = ?").get("j325-seed") as { snapshot: string };
         const snap = JSON.parse(row.snapshot) as {
-          files: { path: string; hunks: { contentHash: string }[] }[];
           hunkStates: { contentHash: string; score?: string }[];
         };
+        const ver = db.prepare("SELECT files_json FROM review_version_files WHERE review_id = ? ORDER BY n DESC LIMIT 1").get("j325-seed") as { files_json: string };
+        const files = (JSON.parse(ver.files_json) as { path: string; hunks: { contentHash: string }[] }[]);
         const byHash = new Map(snap.hunkStates.map((s) => [s.contentHash, s]));
-        for (const f of snap.files) {
+        for (const f of files) {
           f.hunks.forEach((h, i) => {
             const score = J325_SCORES[`${f.path}:${i}`];
             const entry = byHash.get(h.contentHash) ?? { contentHash: h.contentHash };

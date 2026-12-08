@@ -582,7 +582,7 @@ export async function resolveHead(
   runner: CommandRunner,
   repoPath: string,
   opts: { pr?: number; branch?: string },
-): Promise<{ headSha: string; baseRef: string; prState?: string; isDraft?: boolean; reviewDecision?: string; reviewRequests?: unknown; latestReviews?: unknown }> {
+): Promise<{ headSha: string; baseRef: string; prState?: string; isDraft?: boolean; reviewDecision?: string; reviewRequests?: unknown; latestReviews?: unknown; prTitle?: string }> {
   if (opts.pr !== undefined) {
     const info = await fetchPrInfo(runner, repoPath, opts.pr);
     await fetchPrHead(runner, repoPath, opts.pr, info.headRefName);
@@ -606,7 +606,8 @@ export async function resolveHead(
       const name = info.headRefName || `PR #${opts.pr}`;
       throw new Error(`the PR's branch "${name}" wasn't found \u2014 it may have been deleted`);
     }
-    return { headSha, baseRef: info.baseRefName, prState: info.state || undefined, isDraft: info.isDraft, reviewDecision: info.reviewDecision || undefined, reviewRequests: info.reviewRequests ?? [], latestReviews: info.latestReviews ?? [] };
+    // Issue #454: the PR title refreshes the stored title on Refresh.
+    return { headSha, baseRef: info.baseRefName, prState: info.state || undefined, isDraft: info.isDraft, reviewDecision: info.reviewDecision || undefined, reviewRequests: info.reviewRequests ?? [], latestReviews: info.latestReviews ?? [], ...(info.title ? { prTitle: info.title } : {}) };
   }
   const branch = opts.branch ?? "";
   await bestEffortFetch(runner, repoPath, branch);

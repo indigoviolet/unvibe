@@ -44,8 +44,15 @@
  * - 12: history menu commit dates (#431): `ReviewCommit` gains required
  *   `committedAt` (the commit's date, for the row's relative time);
  *   stored reviews without it need a reset.
+ * - 13: batch B storage overhaul (#454): `files` leave the snapshot
+ *   (served from `review_version_files`), summary columns on `reviews`
+ *   replace snapshot parsing for the list, job prompts and turn records
+ *   move to `job_blobs` (written once per turn), `idMapping` lives only
+ *   in the `versions` table, `sharedctx_cursors` gains `review_id`, and
+ *   the `files`/`hunks`/`pages`/`contributions`/`log_entries` tables are
+ *   gone; stored data needs a reset.
  */
-export const DATA_FORMAT = 12;
+export const DATA_FORMAT = 13;
 
 /** Stored format of a data dir: `null` when no stamp is present. */
 export type DataFormatState = "none" | "match" | "mismatch";
