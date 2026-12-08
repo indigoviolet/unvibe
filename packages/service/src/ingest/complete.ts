@@ -46,6 +46,27 @@ export function completedTitle(stored: StoredReviewData, ingestedTitle: string):
   return ingestedTitle;
 }
 
+/**
+ * Refresh the stored title (issue #454): a retitled PR updates the
+ * display title on Refresh — unless the title was passed at create,
+ * which always wins. Returns true when the stored title changed (the
+ * caller re-derives the summary columns).
+ */
+export function refreshStoredTitle(db: DatabaseSync, reviewId: string, title: string): boolean {
+  const stored = readStoredReviewData(db, reviewId);
+  if (stored.titlePassed === true) return false;
+  if (title.trim() === "" || stored.title === title) return false;
+  try {
+    db.prepare("UPDATE reviews SET data = ? WHERE id = ?").run(
+      JSON.stringify({ ...stored, title }),
+      reviewId,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function writeIngestCompletedRows(
   db: DatabaseSync,
   reviewId: string,

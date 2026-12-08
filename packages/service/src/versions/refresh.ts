@@ -40,6 +40,8 @@ import {
   resolvePrMergeBase,
 } from "../ingest/index.js";
 import { uninterestingReason } from "../ingest/index.js";
+import { refreshStoredTitle } from "../ingest/complete.js";
+import { deriveReviewSummary, writeReviewSummary } from "../reviews/summary.js";
 import type { DatabaseSync } from "../store/index.js";
 import { transaction } from "../store/index.js";
 import type { ReviewStore } from "../state/store.js";
@@ -355,9 +357,14 @@ async function refreshReviewInner(
     (snapshot.description.state !== head.prState ||
       snapshot.description.isDraft !== (head.isDraft ?? false) ||
       snapshot.description.reviewDecision !== displayedDecision);
+  // Issue #454: a retitled PR refreshes the stored (and summary) title —
+  // unless the title was passed at create, which always wins.
+  const titleChanged = row.prNumber !== null && head.prTitle !== undefined && refreshStoredTitle(deps.db, reviewId, head.prTitle);
   if (!head.headSha || head.headSha === snapshot.version.headSha) {
     // #298: a steady head also clears the start page's pending tag.
     if (prChanged || snapshot.pendingHeadSha !== undefined) {
+      // The mutate re-derives the summary columns at commit, picking
+      // up a retitled stored title as well.
       await deps.reviews.mutate(reviewId, (draft) => {
         delete draft.pendingHeadSha;
         if (!prChanged || !draft.description) return;
@@ -366,6 +373,10 @@ async function refreshReviewInner(
         if (displayedDecision !== undefined) draft.description.reviewDecision = displayedDecision;
         else delete draft.description.reviewDecision;
       });
+    } else if (titleChanged && head.prTitle !== undefined) {
+      // Retitle only: no snapshot change, so refresh the summary row
+      // directly (a no-op mutate would skip its write).
+      writeReviewSummary(deps.db, reviewId, deriveReviewSummary(snapshot, head.prTitle));
     }
     return { moved: false };
   }
