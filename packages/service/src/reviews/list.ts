@@ -7,7 +7,8 @@
  * Snapshots can be large, so each row is parsed once and released; the
  * endpoint stays fast for dozens of sessions (no gh/git calls here).
  */
-import type { Job, ReviewSummary, ReviewSnapshot } from "@unvibe/shared";
+import type { ReviewSummary, ReviewSnapshot } from "@unvibe/shared";
+import type { JobStatus } from "../jobs/queue.js";
 import { hasNewCommits, isDefaultGuideTitle, isDocumentReview, isWebReview, prStateFromGh } from "@unvibe/shared";
 import { noteSlowOp } from "../bench.js";
 import type { DatabaseSync } from "../store/index.js";
@@ -16,9 +17,10 @@ export interface ListReviewsDeps {
   db: DatabaseSync;
   /**
    * Issue #450: batched jobs lookup — one call for all reviews, not one
-   * per review. Missing ids read as no jobs.
+   * per review. Missing ids read as no jobs. Issue #453: compact
+   * statuses (open + every finished job), not full bodies.
    */
-  jobsByReviews?: (reviewIds: string[]) => Map<string, Job[]>;
+  jobsByReviews?: (reviewIds: string[]) => Map<string, JobStatus[]>;
   pipelineDisabled?: boolean;
 }
 
@@ -70,17 +72,26 @@ const CORE_STAGES = ["reader", "base", "critic", "hunk-pass"] as const;
 
 function guideStatusFor(
   snapshot: ReviewSnapshot | null,
-  liveJobs: Job[],
+  liveJobs: JobStatus[],
   pipelineDisabled: boolean,
 ): { status: GuideStatus; detail?: string } {
   const running = liveJobs.filter(
     (j) => j.state === "queued" || j.state === "running" || j.state === "backing-off",
   );
-  const errored = liveJobs.filter((j) => j.state === "error");
   if (running.length > 0) {
     const kinds = [...new Set(running.map((j) => j.kind))].slice(0, 3).join(", ");
     return { status: "running", detail: `Running: ${kinds}` };
   }
+  // Issue #453: an old error job must not fail the guide forever. Only
+  // the newest job of each core-stage kind counts — a superseded error
+  // (a newer job of the same kind finished or is queued) is history.
+  // Non-core kinds (ask, explain, ...) never fail the guide; their
+  // errors surface on the Debug jobs list, not the guide status.
+  const newestByKind = new Map<string, JobStatus>();
+  for (const j of liveJobs) newestByKind.set(j.kind, j);
+  const errored = CORE_STAGES.map((k) => newestByKind.get(k)).filter(
+    (j): j is JobStatus => j !== undefined && j.state === "error",
+  );
   if (errored.length > 0) {
     return { status: "error", detail: errored[0].error ?? `${errored.length} job(s) failed` };
   }
@@ -154,7 +165,7 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
   }
 
   const out: ReviewSummary[] = [];
-  const jobsById = deps.jobsByReviews ? safeJobsByReviews(deps.jobsByReviews, rows.map((r) => r.id)) : new Map<string, Job[]>();
+  const jobsById = deps.jobsByReviews ? safeJobsByReviews(deps.jobsByReviews, rows.map((r) => r.id)) : new Map<string, JobStatus[]>();
   for (const row of rows) {
     const data = parseJson<{ title?: string }>(row.data, {});
     const snapshot = row.snapshot ? parseJson<ReviewSnapshot | null>(row.snapshot, null) : null;
@@ -222,10 +233,10 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
   return out;
 }
 
-function safeJobsByReviews(fn: (ids: string[]) => Map<string, Job[]>, ids: string[]): Map<string, Job[]> {
+function safeJobsByReviews(fn: (ids: string[]) => Map<string, JobStatus[]>, ids: string[]): Map<string, JobStatus[]> {
   try {
-    return fn(ids) ?? new Map<string, Job[]>();
+    return fn(ids) ?? new Map<string, JobStatus[]>();
   } catch {
-    return new Map<string, Job[]>();
+    return new Map<string, JobStatus[]>();
   }
 }

@@ -22,7 +22,9 @@ export async function registerJobs(app: FastifyInstance, deps: RouteDeps = {}): 
     const q = req.query as Record<string, string | undefined>;
     const review = q["review"];
     if (!review) return reply.code(400).send({ error: "missing ?review=" });
-    const jobs = deps.jobs.listByReview(review);
+    // Issue #453: full history from the store (open + every finished
+    // job), not just the in-memory retained set.
+    const jobs = deps.jobs.listHistory(review);
     return { jobs };
   });
 
