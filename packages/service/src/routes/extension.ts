@@ -183,8 +183,8 @@ export async function registerExtensionRoutes(
         ingest: { status: "ready" },
       };
       transaction(ctx.db, () => {
-        ctx.db.prepare("INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(reviewId, active[0]?.id ?? "web", "web", null, 1, now, JSON.stringify({ title: cap.title || cap.url }));
+        ctx.db.prepare("INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(reviewId, active[0]?.id ?? "web", "web", null, 1, now, now, JSON.stringify({ title: cap.title || cap.url }));
         ctx.db.prepare("INSERT INTO versions (review_id, n, head_sha, merge_base_sha, base_ref, fetched_at, id_mapping) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(review_id, n) DO NOTHING")
           .run(reviewId, 1, hash, hash, "web", now, "{}");
         ctx.reviews.putSnapshot(reviewId, snapshot);

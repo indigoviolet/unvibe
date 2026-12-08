@@ -564,6 +564,7 @@ export class JobQueue {
     this.forgetDedupe(entry);
     this.flushText(entry);
     this.save(entry, "cancel");
+    this.saveBlobs(entry);
     this.emit(entry);
     this.noteFinished(entry);
     this.checkDrain();
@@ -618,6 +619,8 @@ export class JobQueue {
     if (entry.job.dedupeKey) this.dedupe.set(this.dedupeScope(entry.reviewId, entry.job.dedupeKey), entry.job.id);
     this.removeFinished(entry);
     this.save(entry, "retry");
+    // Issue #454: retry cleared the in-memory payloads; clear the row too.
+    this.saveBlobs(entry);
     this.emit(entry);
     this.pump();
     return copy(entry.job);
@@ -740,6 +743,7 @@ export class JobQueue {
         if (entry.replyText) entry.job.replySnapshot = entry.replyText;
         this.flushText(entry);
         this.save(entry, "shutdown");
+        this.saveBlobs(entry);
         this.emit(entry);
         this.noteFinished(entry);
       }
@@ -1038,6 +1042,9 @@ export class JobQueue {
       console.debug(`JobQueue: job ${entry.job.id} settled ${state} after its review was deleted; dropping`);
     } else {
       this.save(entry, `settle-${state}`);
+      // Issue #454: the terminal write carries the final payloads
+      // (reply snapshot on failure, full turn records).
+      this.saveBlobs(entry);
       this.emit(entry);
     }
     if (isTerminal(state)) this.noteFinished(entry);
@@ -1104,6 +1111,8 @@ export class JobQueue {
       setPromptSnapshot: (text) => {
         job.promptSnapshot = text;
         this.save(entry, "prompt-snapshot");
+        // Issue #454: the prompt lands once per turn, not per tick.
+        this.saveBlobs(entry);
         this.emit(entry);
       },
       setSessionId: (id) => {
@@ -1192,6 +1201,8 @@ export class JobQueue {
         }
         this.closeTurnRecord(entry);
         this.save(entry, "end-turn");
+        // Issue #454: turn records persist at turn end, never per tick.
+        this.saveBlobs(entry);
         this.emit(entry);
       },
       setTurnPrompt: (text) => {
@@ -1330,6 +1341,22 @@ export class JobQueue {
         `JobQueue: persisting job ${entry.job.id} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       reportError(err, { jobId: entry.job.id, kind: entry.job.kind, hook: "persist" });
+    }
+  }
+
+  /**
+   * Issue #454: heavy payloads persist once per turn (never per tick),
+   * through the same never-throw contract as `save`.
+   */
+  private saveBlobs(entry: Entry): void {
+    if (this.reviewGone(entry)) return;
+    try {
+      this.persist?.saveBlobs(copy(entry.job));
+    } catch (err) {
+      console.warn(
+        `JobQueue: persisting job blobs ${entry.job.id} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      reportError(err, { jobId: entry.job.id, kind: entry.job.kind, hook: "persist-blobs" });
     }
   }
 

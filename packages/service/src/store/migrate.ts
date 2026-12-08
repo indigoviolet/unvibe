@@ -19,6 +19,7 @@
  * live inside the snapshot JSON; owners parse them with the shared types.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { JOB_BLOBS_DDL } from "../jobs/store.js";
 
 export interface Migration {
   version: number;
@@ -95,12 +96,7 @@ export const MIGRATIONS: Migration[] = [
       -- reply snapshots) live here, written once per turn. The per-tick
       -- jobs.data row carries only the small fields. Never deleted:
       -- the Debug jobs history survives restarts (batch A contract).
-      CREATE TABLE IF NOT EXISTS job_blobs (
-        job_id TEXT PRIMARY KEY,
-        prompt_snapshot TEXT,
-        turn_records JSON,
-        reply_snapshot TEXT
-      );
+      ${JOB_BLOBS_DDL};
       -- Durable ReviewStore snapshots (M1 service): one row per review holding
       -- the full ReviewSnapshot JSON plus its monotonic rev. The row is the
       -- source of truth across restarts; WS patches carry baseRev/headRev.

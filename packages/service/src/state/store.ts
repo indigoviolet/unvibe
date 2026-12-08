@@ -39,6 +39,7 @@ import { benchEnabled, noteSlowOp, noteSnapshotRead, noteSnapshotWrite } from ".
 import { readStoredReviewData } from "../ingest/complete.js";
 import { deriveReviewSummary, writeReviewSummary } from "../reviews/summary.js";
 import { loadVersionFiles, saveVersionFiles } from "../versions/files.js";
+import { listVersions } from "../versions/rows.js";
 
 // Immer's patch plugin is opt-in; every mutate below needs it.
 enablePatches();
@@ -111,6 +112,18 @@ export class ReviewStore {
     const snapshot = JSON.parse(row.snapshot) as ReviewSnapshot;
     snapshot.rev = row.rev;
     snapshot.files = this.filesFor(reviewId, snapshot.version.n);
+    // Issue #454: idMapping lives only in the versions table; join it
+    // back so in-memory snapshots (and every reader) keep working.
+    try {
+      const versions = listVersions(this.db, reviewId);
+      if (versions.length > 0) {
+        snapshot.review.versions = versions;
+        const cur = versions.find((v) => v.n === snapshot.version.n);
+        snapshot.version = { ...snapshot.version, idMapping: cur?.idMapping ?? {} };
+      }
+    } catch {
+      // Table missing (bare test DB): the stored snapshot stands alone.
+    }
     return snapshot;
   }
 
@@ -125,16 +138,23 @@ export class ReviewStore {
   }
 
   /**
-   * Serialise a snapshot with its files stripped (#454: the per-tick
-   * write holds everything but the diff). The version's files live in
-   * `review_version_files` (written by the version-creating code, or by
-   * `applyMutateInner` when the recipe changed them). An empty `files`
-   * array keeps the stored JSON parseable as the snapshot type.
+   * Serialise a snapshot with its files and idMappings stripped (#454:
+   * the per-tick write holds neither the diff nor the remap table —
+   * both join back at load). Empty placeholders keep the stored JSON
+   * parseable as the snapshot type.
    */
   private strippedBody(snapshot: ReviewSnapshot): string {
-    const { files: _stripped, ...rest } = snapshot;
-    void _stripped;
-    return JSON.stringify({ ...rest, files: [] as ReviewFile[] });
+    const { files: _strippedFiles, version, review, ...rest } = snapshot;
+    void _strippedFiles;
+    return JSON.stringify({
+      ...rest,
+      files: [] as ReviewFile[],
+      version: { ...version, idMapping: {} },
+      review: {
+        ...review,
+        versions: (review.versions ?? []).map((v) => ({ ...v, idMapping: {} })),
+      },
+    });
   }
 
   /** Refresh the summary columns from a full snapshot (same transaction). */
