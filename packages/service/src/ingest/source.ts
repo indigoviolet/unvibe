@@ -284,7 +284,19 @@ export async function fetchPrInfo(
   if (res.code !== 0) {
     throw new Error(`gh pr view ${pr} failed: ${res.stderr.trim() || res.stdout.trim()}`);
   }
-  const json = JSON.parse(res.stdout) as {
+  // Issue #449: an exit-0 `gh` can still hand back non-JSON (a wrapper's
+  // notice, a truncated pipe). A raw SyntaxError here used to surface as
+  // `refresh failed: Unexpected token …`, which the web cannot explain.
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(res.stdout);
+  } catch {
+    const preview = res.stdout.trim().slice(0, 120);
+    throw new Error(
+      `gh pr view ${pr} returned unexpected output (not JSON${preview ? `: ${preview}` : ""})`,
+    );
+  }
+  const json = (parsed !== null && typeof parsed === "object" ? parsed : {}) as {
     title: string;
     body: string;
     author: { login: string };
@@ -578,6 +590,21 @@ export async function resolveHead(
     if (!headSha) {
       const local = await runGit(runner, ["rev-parse", info.headRefName], repoPath);
       headSha = local.ok ? local.stdout.trim() : "";
+    }
+    // Issue #449: the branch may be gone (deleted fork or deleted
+    // branch): gh still knows the PR, but the commit is nowhere local
+    // even after fetching. Fail here naming the branch, instead of
+    // falling through to a downstream git error the web can't explain.
+    // (gh itself worked, so this is not an offline/auth failure.)
+    if (headSha) {
+      const present = await runGit(runner, ["cat-file", "-e", headSha], repoPath);
+      if (!present.ok) {
+        const name = info.headRefName || `PR #${opts.pr}`;
+        throw new Error(`the PR's branch "${name}" isn't available \u2014 it may have been deleted`);
+      }
+    } else {
+      const name = info.headRefName || `PR #${opts.pr}`;
+      throw new Error(`the PR's branch "${name}" wasn't found \u2014 it may have been deleted`);
     }
     return { headSha, baseRef: info.baseRefName, prState: info.state || undefined, isDraft: info.isDraft, reviewDecision: info.reviewDecision || undefined, reviewRequests: info.reviewRequests ?? [], latestReviews: info.latestReviews ?? [] };
   }

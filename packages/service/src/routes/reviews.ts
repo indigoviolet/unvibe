@@ -1026,7 +1026,13 @@ export async function registerReviews(
     const first = ctx.reviews.getSnapshot(id);
     if (!first) return reply.code(404).send({ error: "unknown review" });
     const refused = ingestRefusal(first);
-    if (refused) return reply.code(409).send({ error: refused });
+    if (refused) {
+      // Issue #449: the code tells the web whether to say "still
+      // opening" or to quote the stored failure. The automatic
+      // check-on-open stays silent either way (see ReviewBar).
+      const code = ingestStatusOf(first) === "loading" ? "review-opening" : "review-not-ready";
+      return reply.code(409).send({ error: refused, code });
+    }
     // Issue #222: document reviews have a single version — refresh is a
     // no-op (the web checks for new commits on every review open).
     if (isDocumentReview(first)) {
@@ -1068,7 +1074,20 @@ export async function registerReviews(
         },
       );
     } catch (err) {
-      return reply.code(502).send({ error: `refresh failed: ${(err as Error).message}` });
+      const message = (err as Error).message;
+      // Issue #449: name the failure so a manual Refresh can say it in
+      // plain words (the automatic check stays silent; see ReviewBar).
+      // `failed` (nonzero exit: offline, bad auth, unknown PR) and
+      // `returned unexpected output` (exit-0 non-JSON: a wrapper's
+      // notice or a truncated pipe) both mean GitHub gave no usable
+      // answer for this PR.
+      if (/^gh pr view \d+ (failed|returned unexpected output)/.test(message)) {
+        return reply.code(502).send({ error: `couldn't reach GitHub (${message})`, code: "github-unreachable" });
+      }
+      if (/^the PR's branch /.test(message)) {
+        return reply.code(502).send({ error: message, code: "branch-deleted" });
+      }
+      return reply.code(502).send({ error: `refresh failed: ${message}` });
     }
     // Issue #168: existing GitHub comments reload with the review (PRs
     // only), whether or not new commits arrived — best effort, so a gh
