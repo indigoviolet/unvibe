@@ -391,12 +391,16 @@ export async function runConversationTurn(
     ...(opts.offsetsOverride !== undefined ? { offsetsOverride: opts.offsetsOverride } : {}),
   };
   let variables: Record<string, unknown>;
+  // Issue #458: an over-window thread session is not resumed — the turn
+  // replays compactly on a fresh fork instead (see below).
+  let template = opts.template;
+  let continueSessionId = opts.continueSessionId;
   if (opts.template === "ask_turn") {
     const thread = latest.annotations.find((a) => a.id === annotationId);
     if (!thread || (thread.type !== "thread" && thread.type !== "link")) {
       throw new Error(`unknown conversation ${annotationId}`);
     }
-    variables = minimalFollowupVariables(latest, thread, replyId, opts.anchor, {
+    const followupVars = minimalFollowupVariables(latest, thread, replyId, opts.anchor, {
       message: opts.message,
       // A chip follow-up resends its own selection (quote, item ID,
       // offsets); a plain follow-up sends none of those.
@@ -410,8 +414,35 @@ export async function runConversationTurn(
           }
         : {}),
     });
+    if (
+      continueSessionId !== undefined &&
+      ctx.sessions?.sessionOverBudget(continueSessionId, JSON.stringify(followupVars).length + 4000) === true
+    ) {
+      // The thread session outgrew the window (the #458 failure: the
+      // follow-up's own prompt is small but the resumed history is
+      // over). Fork fresh off the current base and replay the earlier
+      // turns compactly — questions and answers, not tool results —
+      // through the full first-turn prompt. The fork path re-checks
+      // the base budget itself.
+      template = "ask";
+      continueSessionId = undefined;
+      variables = minimalTurnVariables(latest, opts.anchor, {
+        ...minimalInput,
+        threadText: turnsTextFor(thread),
+        thread,
+      });
+    } else {
+      variables = followupVars;
+    }
   } else {
-    variables = minimalTurnVariables(latest, opts.anchor, { ...minimalInput, threadText: opts.transcript ?? "(none)" });
+    // Issue #458: the thread, when one exists yet, narrows the
+    // changed-hunks list to hunks this thread is about.
+    const owner = latest.annotations.find((a) => a.id === annotationId);
+    variables = minimalTurnVariables(latest, opts.anchor, {
+      ...minimalInput,
+      threadText: opts.transcript ?? "(none)",
+      ...(owner && (owner.type === "thread" || owner.type === "link") ? { thread: owner } : {}),
+    });
   }
   const capture = captureJobId();
   // Issue #453: finished-block high-water mark for the onPartial gate
@@ -424,7 +455,7 @@ export async function runConversationTurn(
   // history). Only built for continued turns; anything else retries on
   // a fresh fork already. The transcript is the stored turns as text
   // (`threadTextFor` renders comment messages, not turns).
-  const retryOwner = opts.continueSessionId ? latest.annotations.find((a) => a.id === annotationId) : undefined;
+  const retryOwner = continueSessionId ? latest.annotations.find((a) => a.id === annotationId) : undefined;
   // The retry is a full first-turn prompt: minimal variables plus the
   // stored turns (which the short follow-up prompt assumes as live
   // history). Tombstoned turns stay out of the transcript.
@@ -432,13 +463,14 @@ export async function runConversationTurn(
     ? minimalTurnVariables(latest, opts.anchor, {
         ...minimalInput,
         threadText: turnsTextFor(retryOwner),
+        thread: retryOwner,
       })
     : undefined;
 
   const done = pipeline.runInFork({
     reviewId,
     kind: "ask",
-    template: opts.template,
+    template,
     variables,
     priority: JOB_PRIORITY.userRequested,
     ...(opts.persona ? { persona: opts.persona } : {}),
@@ -447,7 +479,7 @@ export async function runConversationTurn(
     // Persistent conversation: the next turn's change list resumes from
     // this turn's cursor (sharedctx wire advances it only on success).
     conversationKey: annotationId,
-    ...(opts.continueSessionId ? { continueSessionId: opts.continueSessionId } : {}),
+    ...(continueSessionId ? { continueSessionId } : {}),
     retryTemplate: "ask",
     ...(retryVariables ? { retryVariables } : {}),
     // Issue #50: the app shows the selection in the card header; a body

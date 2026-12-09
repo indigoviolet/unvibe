@@ -27,3 +27,20 @@ export const PLOTLINE_ASSIGN_CAP = 200;
  * at this limit; users on them lower it in Settings. (It was 80k before #446.)
  */
 export const BASE_PROMPT_CAP_TOKENS = 400_000;
+
+/**
+ * Issue #458: the provider window the fork/resume budget check assumes.
+ * The models Unvibe targets have 1M-token windows (Opus/Sonnet 5.5,
+ * muse spark/wonder — see above); there is no per-model table (#446),
+ * so this single constant stands in. Users on smaller windows lower
+ * the pack cap; the headroom below still guards their budget.
+ */
+export const CONTEXT_WINDOW_TOKENS = 1_000_000;
+
+/**
+ * Issue #458: headroom kept clear of the window when forking or
+ * resuming. Covers the new prompt, the turn's tool results and reply,
+ * and the adapter's own system/tools overhead. The usable budget is
+ * `CONTEXT_WINDOW_TOKENS - CONTEXT_HEADROOM_TOKENS`.
+ */
+export const CONTEXT_HEADROOM_TOKENS = 150_000;

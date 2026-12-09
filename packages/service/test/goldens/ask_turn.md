@@ -19,6 +19,8 @@ Answer as turn [[ann:ann_x1#r2]] in thread [[ann:ann_x1]].
 
 h:conn:h111
 
+Only hunks this thread is about are listed by ID above; the count line covers the rest. Fetch current code with get_hunk/get_code before relying on what you saw earlier.
+
 ## The follow-up question
 
 What about ordering?

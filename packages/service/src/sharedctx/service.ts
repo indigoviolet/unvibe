@@ -241,7 +241,7 @@ export class SharedContextService {
     opts: {
       /** Base under evaluation; defaults to the review's current base key. */
       baseKey?: string;
-      onRebuild: (reasons: string[]) => Promise<{ newBaseKey: string; newBaseTokens: number }>;
+      onRebuild: (reasons: string[], base: { baseKey: string }) => Promise<{ newBaseKey: string; newBaseTokens: number }>;
       pruneBases?: (reviewId: string, keep: Set<string>) => Promise<void>;
     },
   ): Promise<{ rebuilt: boolean; reasons: string[] }> {
@@ -315,7 +315,7 @@ export class SharedContextService {
       }
     }
 
-    const built = await opts.onRebuild(plan.reasons);
+    const built = await opts.onRebuild(plan.reasons, { baseKey });
     this.deps.store.observe({
       reviewId,
       baseKey: built.newBaseKey,
