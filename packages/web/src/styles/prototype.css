@@ -1771,13 +1771,41 @@ mark[data-explain-term] { background: var(--accent-soft); color: inherit; border
 /* Issue #364: scrolled-to turns land below the sticky review bar. */
 .spike-thread .turn { scroll-margin-top: 60px; }
 .spike-thread .turn > .spike-reply { border-top: none; padding-top: 2px; }
-/* Issue #457: the answer sits tight under its tinted question, so its
-   bar (floating above the answer) would cover the bubble's last line.
-   The answer reserves its own top slot for the bar to sit in — the
-   first line stays full width and no glyph is ever covered. Replies
-   after a turn gap need none: the gap itself is the slot. */
+/* Issue #457: an answer sits tight under its tinted question, so a bar
+   floating above it would cover the bubble's last line. The answer
+   carries its bar in an in-flow slot above its text instead — clearance
+   by construction, whatever the question length: the bar overlaps only
+   the bubble's bottom padding and the gap, never glyphs. The slot is
+   always reserved (opacity-only hiding), so showing the bar — on hover,
+   focus, tap-pin, or while a menu is open — never shifts layout.
+   Replies after a turn gap need no slot: the gap itself is the slot. */
 .spike-thread .turn > .spike-reply.ask-question { padding-bottom: 4px; }
-.spike-thread .turn > .spike-reply.ask-answer { padding-top: 28px; }
+.spike-thread .turn > .spike-reply.ask-answer { padding-top: 4px; }
+.spike-thread .spike-reply.ask-answer > .av { grid-row: 2; }
+.spike-thread .spike-reply.ask-answer > .ctl {
+  position: static;
+  bottom: auto;
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 30px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.spike-thread .spike-reply.ask-answer > .working,
+.spike-thread .spike-reply.ask-answer > .perr {
+  grid-column: 2;
+  grid-row: 1;
+}
+.spike-thread .spike-reply.ask-answer > .exp-b {
+  grid-column: 2;
+  grid-row: 2;
+}
 .spike-thread .spike-reply.ask-question > .qband { grid-column: 2; background: var(--accent-soft); border-radius: var(--radius-6); padding: 6px 10px; }
 .spike-thread .spike-reply.ask-question > .qband > p { margin: 0; font-weight: 500; }
 /* Issue #364: the deleted-turn tombstone — quiet text with an Undelete

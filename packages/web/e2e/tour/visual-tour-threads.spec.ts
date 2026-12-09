@@ -606,12 +606,13 @@ test.describe("J457 thread declutter", () => {
       .toBe("1");
     await page.screenshot({ path: path.join(SHOTS, "j457-hover-bar.png") });
 
-    // Long question: wraps to two lines and fills the bubble's last
-    // line — the bar must cover no glyph. Same non-intersection assert
-    // as the l4 journey, then the frame.
+    // Long question: wraps to a full last line — the bar must sit
+    // below the question's last text line and above the answer's first
+    // line. Same anchored asserts as the l4 journey, then the frame.
     const longQ =
       "Does a cookie header change this, and what about every other header that passes " +
-      "through the same unfolding path — do they all behave the same when the fold spans three lines or more?";
+      "through the same unfolding path — do they all behave the same when the fold spans " +
+      "three lines or more and the longest value sits on the middle line?";
     await thread.locator('textarea[aria-label="Reply"]').fill(longQ);
     await thread.getByRole("button", { name: "Reply", exact: true }).click();
     const turn = thread.locator(":scope > .turn").last();
@@ -631,7 +632,6 @@ test.describe("J457 thread declutter", () => {
     const clear = await answer2.evaluate((ans) => {
       const bar = ans.querySelector(":scope > .ctl");
       if (!(bar instanceof HTMLElement) || getComputedStyle(bar).opacity !== "1") return null;
-      const bb = bar.getBoundingClientRect();
       const linesOf = (root: Element | null): { top: number; left: number; bottom: number; right: number }[] => {
         if (!(root instanceof HTMLElement)) return [];
         const range = document.createRange();
@@ -654,20 +654,38 @@ test.describe("J457 thread declutter", () => {
         }));
       };
       const turnEl = ans.closest(".turn");
-      const qText = turnEl?.querySelector(":scope [data-ask-question] .qband > p") ?? null;
-      const aText =
+      const qLines = linesOf(turnEl?.querySelector(":scope [data-ask-question] .qband > p") ?? null);
+      const aSelf =
         ans.querySelector(":scope > .exp-b .blk:first-child > p.prose") ??
         ans.querySelector(":scope > .exp-b .blk:first-child li");
-      const hits: string[] = [];
-      for (const line of [...linesOf(qText), ...linesOf(aText)]) {
-        if (bb.left < line.right && line.left < bb.right && bb.top < line.bottom && line.top < bb.bottom) {
-          hits.push(`${Math.round(line.left)},${Math.round(line.top)}`);
-        }
-      }
-      return hits;
+      const aLines = linesOf(aSelf);
+      if (qLines.length === 0 || aLines.length === 0) return null;
+      const bb = bar.getBoundingClientRect();
+      const qLast = qLines[qLines.length - 1]!;
+      return {
+        barTop: bb.top,
+        barBottom: bb.bottom,
+        qCount: qLines.length,
+        qFirstRight: qLines[0]!.right,
+        qLastRight: qLast.right,
+        qLastBottom: qLast.bottom,
+        aFirstTop: aLines[0]!.top,
+      };
     });
     expect(clear).not.toBeNull();
-    expect(clear, "bar covers no question or answer glyphs").toEqual([]);
+    expect(clear!.qCount, "question wraps to several lines").toBeGreaterThanOrEqual(2);
+    expect(
+      clear!.qLastRight,
+      "last question line fills the bubble",
+    ).toBeGreaterThanOrEqual(clear!.qFirstRight - 64);
+    expect(
+      clear!.barTop,
+      "bar below the question's last text line",
+    ).toBeGreaterThanOrEqual(clear!.qLastBottom - 1);
+    expect(
+      clear!.barBottom,
+      "bar above the answer's first text line",
+    ).toBeLessThanOrEqual(clear!.aFirstTop + 1);
     // Frame the bar over the long question: scroll first, hover last —
     // a scroll after the hover would park the mouse elsewhere and hide
     // the bar again before the shot.

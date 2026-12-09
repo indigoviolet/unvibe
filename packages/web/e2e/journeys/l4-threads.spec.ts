@@ -2305,12 +2305,14 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
 
     await test.step("long question: the bar clears wrapped question and answer text", async () => {
-      // A question that wraps to two lines and fills the bubble's last
-      // line: the answer's bar (floating above the answer) must cover
-      // no glyph — neither the question's nor the answer's.
+      // A question that wraps to a full last line: the answer's bar (in
+      // its in-flow slot above the answer) must sit below the question's
+      // last text line and above the answer's first line — covering no
+      // glyph, whatever the question length.
       const longQ =
         "Does a cookie header change this, and what about every other header that passes " +
-        "through the same unfolding path — do they all behave the same when the fold spans three lines or more?";
+        "through the same unfolding path — do they all behave the same when the fold spans " +
+        "three lines or more and the longest value sits on the middle line?";
       const box = mine.getByPlaceholder(/Ask a follow-up/);
       await expect.soft(box).toBeVisible({ timeout: 15_000 });
       await box.fill(longQ);
@@ -2319,7 +2321,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       const q = turn.locator("[data-ask-question]");
       const a = turn.locator("[data-ask-answer]");
       await expect.soft(a.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
-      await expect.soft(q).toContainText("three lines or more", { timeout: 30_000 });
+      await expect.soft(q).toContainText("longest value sits on the middle line", { timeout: 30_000 });
       await a.hover();
       await expect
         .poll(
@@ -2331,62 +2333,68 @@ test.describe("L4 threads on the demo (fast replay)", () => {
           { timeout: 10_000 },
         )
         .toBe("1");
-      const clear = await a.evaluate((answer) => {
+      // One synchronous read: line boxes come from a Range over the
+      // text nodes — never the bubble box.
+      const placed = await a.evaluate((answer) => {
         const bar = answer.querySelector(":scope > .ctl");
         if (!(bar instanceof HTMLElement) || getComputedStyle(bar).opacity !== "1") return null;
-        const bb = bar.getBoundingClientRect();
-        const hits: string[] = [];
         const linesOf = (root: Element | null): DOMRect[] => {
           if (!(root instanceof HTMLElement)) return [];
           const range = document.createRange();
           range.selectNodeContents(root);
-          const out: DOMRect[] = [];
-          let cur: DOMRect[] = [];
-          const flush = (): void => {
-            if (cur.length === 0) return;
-            out.push({
-              top: Math.min(...cur.map((r) => r.top)),
-              left: Math.min(...cur.map((r) => r.left)),
-              bottom: Math.max(...cur.map((r) => r.bottom)),
-              right: Math.max(...cur.map((r) => r.right)),
-              width: 0,
-              height: 0,
-              x: 0,
-              y: 0,
-              toJSON: () => ({}),
-            } as DOMRect);
-            cur = [];
-          };
+          const groups: DOMRect[][] = [];
           for (const r of Array.from(range.getClientRects())) {
-            const band = cur.find(
-              (b) => r.top <= b.bottom - 2 && r.bottom >= b.top + 2,
+            const band = groups.find(
+              (b) => r.top <= Math.max(...b.map((x) => x.bottom)) - 2 && r.bottom >= Math.min(...b.map((x) => x.top)) + 2,
             );
-            if (band) cur.push(r as DOMRect);
-            else {
-              flush();
-              cur = [r as DOMRect];
-            }
+            if (band) band.push(r as DOMRect);
+            else groups.push([r as DOMRect]);
           }
-          flush();
-          return out;
+          return groups.map(
+            (g) =>
+              ({
+                top: Math.min(...g.map((r) => r.top)),
+                left: Math.min(...g.map((r) => r.left)),
+                bottom: Math.max(...g.map((r) => r.bottom)),
+                right: Math.max(...g.map((r) => r.right)),
+              }) as DOMRect,
+          );
         };
-        // Range over the text nodes — never the bubble — for both the
-        // question (which may wrap) and the answer.
         const turnEl = answer.closest(".turn");
-        const qText = turnEl?.querySelector(":scope [data-ask-question] .qband > p") ?? null;
-        const aText =
-          answer.querySelector(":scope > .exp-b .blk:first-child > p.prose") ??
+        const qLines = linesOf(turnEl?.querySelector(":scope [data-ask-question] .qband > p") ?? null);
+        const aSelf = answer.querySelector(":scope > .exp-b .blk:first-child > p.prose") ??
           answer.querySelector(":scope > .exp-b .blk:first-child > h3.subhead") ??
           answer.querySelector(":scope > .exp-b .blk:first-child li");
-        for (const line of [...linesOf(qText), ...linesOf(aText)]) {
-          if (bb.left < line.right && line.left < bb.right && bb.top < line.bottom && line.top < bb.bottom) {
-            hits.push(`${Math.round(line.left)},${Math.round(line.top)}-${Math.round(line.right)},${Math.round(line.bottom)}`);
-          }
-        }
-        return hits;
+        const aLines = linesOf(aSelf);
+        if (qLines.length === 0 || aLines.length === 0) return null;
+        const bb = bar.getBoundingClientRect();
+        const qLast = qLines[qLines.length - 1]!;
+        return {
+          barTop: bb.top,
+          barBottom: bb.bottom,
+          qCount: qLines.length,
+          qFirstRight: qLines[0]!.right,
+          qLastRight: qLast.right,
+          qLastBottom: qLast.bottom,
+          aFirstTop: aLines[0]!.top,
+        };
       });
-      expect(clear).not.toBeNull();
-      expect.soft(clear, "bar covers no question or answer glyphs").toEqual([]);
+      expect(placed).not.toBeNull();
+      // The setup itself must be real: the question wraps, and its last
+      // line fills the bubble (otherwise the clearance proves nothing).
+      expect.soft(placed!.qCount, "question wraps to several lines").toBeGreaterThanOrEqual(2);
+      expect.soft(
+        placed!.qLastRight,
+        "last question line fills the bubble",
+      ).toBeGreaterThanOrEqual(placed!.qFirstRight - 64);
+      expect.soft(
+        placed!.barTop,
+        "bar below the question's last text line",
+      ).toBeGreaterThanOrEqual(placed!.qLastBottom - 1);
+      expect.soft(
+        placed!.barBottom,
+        "bar above the answer's first text line",
+      ).toBeLessThanOrEqual(placed!.aFirstTop + 1);
     });
   });
 });
