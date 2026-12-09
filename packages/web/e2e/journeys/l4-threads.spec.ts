@@ -2055,18 +2055,17 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         if (liveIds.length === 0) break;
         const victim = liveIds[0]!;
         // Target the server's victim by id (the DOM can lag the last
-        // patch), and only a Delete the hover actually revealed: an ask
-        // turn carries a second, hidden one on its question row.
+        // patch). An ask turn carries a second Delete on its question
+        // row: target the answer row's, since #457 keeps hidden bars
+        // Playwright-visible (opacity-only, so keyboard focus can reach
+        // them) and the question row's would resolve first.
         const turn = mine.locator(`:scope > .turn[data-turn="${victim}"]`);
         await expect(turn).toBeVisible({ timeout: 15_000 });
-        // Target the server's victim by id (the DOM can lag the last
-        // patch), and only a Delete the hover actually revealed: an ask
-        // turn carries a second, hidden one on its question row. Re-hover
-        // inside the retry (same reason as above): a shift under a
-        // stationary mouse hides the button again.
+        // Re-hover inside the retry (same reason as before): a shift
+        // under a stationary mouse hides the button again.
         const turnDel = turn
+          .locator(':scope > .spike-reply:not(.ask-question)')
           .getByRole("button", { name: "Delete reply" })
-          .filter({ visible: true })
           .first();
         await expect(async () => {
           await turn.hover();
