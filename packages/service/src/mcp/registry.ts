@@ -42,6 +42,23 @@ export const MCP_SERVICE_NAME = "unvibe";
 export const MCP_SERVICE_VERSION = "0.0.24";
 
 /**
+ * Issue #458: every tool result is capped at ~25k tokens. The cap is in
+ * chars through the shared chars/4 estimator, conservatively: 80k chars
+ * is 20k estimated tokens, ~25k realistic tokens for mixed code/prose
+ * (÷3.2). Truncated results end with a count + a narrowing hint naming
+ * the paging the tool already offers; the golden surface test pins the
+ * tool *definitions*, which this does not touch.
+ */
+export const MAX_TOOL_RESULT_CHARS = 80_000;
+
+/**
+ * Issue #458: most lines one `get_code` call serves. A whole-file read
+ * pages through repeated calls (`lines` is the paging param); beyond
+ * this the call serves the head window plus the truncation note.
+ */
+export const MAX_GET_CODE_LINES = 2_000;
+
+/**
  * MCP session roles (PRD §10).
  *
  * - `reader`: the main reader session (extra `pin_context` tool).
@@ -90,6 +107,51 @@ function textResult(text: string): CallToolResult {
 
 function errorResult(text: string): CallToolResult {
   return { content: [{ type: "text", text: `error: ${text}` }], isError: true };
+}
+
+/** Narrowing hint per tool, naming the paging it already offers. */
+const TOOL_NARROW_HINT: Record<string, string> = {
+  get_hunk: "narrow it with get_code (fetch only the lines you need)",
+  get_code: "narrow the range (e.g. lines 1-500, then 501-1000)",
+  get_item: "narrow the request — fetch one card, block, reply or paragraph (e.g. get_item card:<id>)",
+  search_review: "narrow the query",
+  resolve: "narrow the description",
+  pin_context: "narrow the request",
+};
+
+/**
+ * Issue #458: cap one tool result at `MAX_TOOL_RESULT_CHARS`. The cut
+ * lands on a line boundary; the note names the dropped line count and
+ * how to page. Short results pass through byte-identically.
+ */
+export function capToolResult(text: string, tool: string): string {
+  if (text.length <= MAX_TOOL_RESULT_CHARS) return text;
+  const head = text.slice(0, MAX_TOOL_RESULT_CHARS);
+  const cut = head.lastIndexOf("\n");
+  const kept = cut > 0 ? head.slice(0, cut) : head;
+  const moreLines = text.slice(kept.length).split("\n").length - 1;
+  const hint = TOOL_NARROW_HINT[tool] ?? "narrow the request";
+  return `${kept}\n\n[truncated: ${moreLines} more lines; ${hint}]`;
+}
+
+/**
+ * Issue #458: one `get_code` call serves a paging window, not the whole
+ * file. Past `MAX_GET_CODE_LINES` the call serves the head window plus a
+ * note naming the dropped count and the next range.
+ */
+function formatCodeLines(id: string, start: number, rows: string[]): string {
+  if (rows.length <= MAX_GET_CODE_LINES) {
+    return [id, ...rows.map((line, i) => `${start + i}: ${line}`)].join("\n");
+  }
+  const kept = rows.slice(0, MAX_GET_CODE_LINES);
+  const more = rows.length - kept.length;
+  const last = start + kept.length - 1;
+  return [
+    id,
+    ...kept.map((line, i) => `${start + i}: ${line}`),
+    "",
+    `[truncated: ${more} more lines; narrow the range (e.g. lines ${start}-${last}, then ${last + 1}-${last + more})]`,
+  ].join("\n");
 }
 
 export class McpRegistry {
@@ -375,22 +437,29 @@ export class McpRegistry {
   ): Promise<CallToolResult> {
     switch (name) {
       case "get_hunk":
-        return textResult(await this.getHunk(state, String(args["id"] ?? "")));
+        return textResult(
+          capToolResult(await this.getHunk(state, String(args["id"] ?? "")), "get_hunk"),
+        );
       case "get_item":
-        return textResult(await this.getItem(state, String(args["id"] ?? "")));
+        return textResult(capToolResult(await this.getItem(state, String(args["id"] ?? "")), "get_item"));
       case "get_code":
         return textResult(
-          await this.getCode(
-            state,
-            String(args["path"] ?? ""),
-            String(args["lines"] ?? ""),
-            args["sha"] === undefined ? undefined : String(args["sha"]),
+          capToolResult(
+            await this.getCode(
+              state,
+              String(args["path"] ?? ""),
+              String(args["lines"] ?? ""),
+              args["sha"] === undefined ? undefined : String(args["sha"]),
+            ),
+            "get_code",
           ),
         );
       case "search_review":
-        return textResult(await this.searchReview(state, String(args["query"] ?? "")));
+        return textResult(
+          capToolResult(await this.searchReview(state, String(args["query"] ?? "")), "search_review"),
+        );
       case "resolve":
-        return textResult(await this.resolve(state, String(args["description"] ?? "")));
+        return textResult(capToolResult(await this.resolve(state, String(args["description"] ?? "")), "resolve"));
       case READER_TOOL.name:
         if (state.role !== "reader") {
           return errorResult("pin_context is only available to the reader session");
@@ -621,7 +690,7 @@ export class McpRegistry {
         throw new Error(`git show failed for ${rev}:${relPath}`);
       }
       const id = `code:${relPath}:${start === end ? `${start}` : `${start}-${end}`}@${rev}`;
-      return [id, ...slice.text.split("\n").map((line, i) => `${start + i}: ${line}`)].join("\n");
+      return formatCodeLines(id, start, slice.text.split("\n"));
     }
     const worktree = await this.opts.reader.getWorktreePath(state.reviewId);
     if (!worktree) throw new Error(`no worktree for review: ${state.reviewId}`);
@@ -635,7 +704,7 @@ export class McpRegistry {
       throw new Error(`git show failed for ${rev}:${relPath}`);
     }
     const id = `code:${relPath}:${start === end ? `${start}` : `${start}-${end}`}@${rev}`;
-    return [id, ...slice.text.split("\n").map((line, i) => `${start + i}: ${line}`)].join("\n");
+    return formatCodeLines(id, start, slice.text.split("\n"));
   }
 
   private async searchReview(state: SessionState, query: string): Promise<string> {
