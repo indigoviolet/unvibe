@@ -21,6 +21,7 @@ import { diffAnchorForExplainKey, inflightLabel } from "../guide/inflight.js";
 import { slotKey, type LineSlots } from "../source/diff/lineSlots.js";
 import { useReview } from "../state/store.js";
 import { NEW_THREAD_EVENT, type NewThreadRequest } from "../floating/SelectionToolbar.js";
+import { performFollowUp } from "../guide/actions.js";
 import { hunkCommentAnchor } from "../source/diff/hunkAnchor.js";
 import { NewThreadComposer } from "./NewThreadComposer.js";
 import { ThreadView } from "./ThreadView.js";
@@ -172,7 +173,12 @@ export function useDiffCommentBindings(reviewId: string): {
       slots[key] = (
         <>
           {shown.map((t) => (
-            <ThreadView key={t.id} reviewId={reviewId} thread={t} />
+            <ThreadView
+              key={t.id}
+              reviewId={reviewId}
+              thread={t}
+              onFollowUp={(cardId, blockId, index) => performFollowUp(reviewId, cardId, blockId, index)}
+            />
           ))}
           {pending && slotKey(pending.fileKey, pending.line) === key ? (
             <NewThreadComposer
