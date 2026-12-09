@@ -183,6 +183,15 @@ describe("resolveHead (stubbed)", () => {
       stderr: "",
       code: 0,
     });
+    // #459: the PR's current base tip is fetched too, so the refresh
+    // merge-base never runs against a stale origin/<base>.
+    fake.enqueue({
+      cmd: "git",
+      args: ["-c", "credential.https://github.com.helper=!gh auth git-credential", "fetch", "origin", "main"],
+      stdout: "",
+      stderr: "",
+      code: 0,
+    });
     // #449: the head commit must be present locally after fetching.
     fake.enqueue({ cmd: "git", stdout: "", stderr: "", code: 0 });
     const out = await resolveHead(fake, "/repo", { pr: 7 });
@@ -234,6 +243,14 @@ describe("resolveHead (stubbed)", () => {
       stdout: "",
       stderr: "",
       code: 0,
+    });
+    // #459: the current base tip fetch (best effort, swallowed here).
+    fake.enqueue({
+      cmd: "git",
+      args: ["-c", "credential.https://github.com.helper=!gh auth git-credential", "fetch", "origin", "main"],
+      stdout: "",
+      stderr: "no remote",
+      code: 128,
     });
     // #449: the head commit must be present locally after fetching.
     fake.enqueue({ cmd: "git", stdout: "", stderr: "", code: 0 });
