@@ -2410,11 +2410,20 @@ every agent action so the same handover runs. Service jobs now carry
   place (no rotation); the rewriting border keeps its colour-only pulse;
   the depth stepper's pips never animate in either mode. CSS only, no new
   dependency, no CSP change.
-  Evidence: `shell/jobCounts.test.ts` (mapping across all six states),
+  Evidence: `shared/test/job-counts.test.ts` (mapping across all six states),
   `shell/ReviewBar.test.tsx` (present with numbers/name/target, quiet
   queued-only, hidden idle, hidden while opening), the count link in
   `journeys/j247-running-agreement.spec.ts` (live pipeline: bar shows
   the count linking to Debug, hidden once drained).
+  Issue #463: the start-page row renders the same chip (shared `Jcount`,
+  same class/link/aria-label) next to the hunks line while a guide runs —
+  both count from the same job queue, the row patching live over the
+  global `job-counts` channel with no reload; nothing renders at 0 · 0
+  and "Guide didn't finish" is kept. Evidence:
+  `web/src/start/StartPage.jobchip.test.tsx` (row chip states),
+  `service/test/job-counts-463.test.ts` (counts events on change only),
+  `journeys/j463-row-chip.spec.ts` (row chip matches the bar live and
+  clears at done, no reload).
   transform via emulation), `copy-guard` green. Screenshots
   `docs/screenshots/98-*` and `docs/screenshots/144-*` (both pill options
   tried; the travelling border picked over the stronger gradient: visible
