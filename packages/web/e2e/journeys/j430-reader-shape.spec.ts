@@ -81,7 +81,7 @@ async function jobsFor(svc: RunningService, reviewId: string): Promise<JobRow[]>
   return (res.json as { jobs: JobRow[] }).jobs;
 }
 
-async function waitReaderDone(svc: RunningService, reviewId: string, timeoutMs = 240_000): Promise<JobRow> {
+async function waitReaderDone(svc: RunningService, reviewId: string, timeoutMs = 120_000): Promise<JobRow> {
   const start = Date.now();
   for (;;) {
     const jobs = await jobsFor(svc, reviewId);
@@ -147,7 +147,7 @@ test.describe("J430 required reader shape", () => {
   }
 
   test("one-card reply is repaired once and the full guide lands", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(120_000); // Reader repair + full guide landing (measured ~1 s).
     const s = service();
     const reader = await waitReaderDone(s, alphaId);
     expect(reader.state).toBe("done");
@@ -174,7 +174,7 @@ test.describe("J430 required reader shape", () => {
   });
 
   test("still-incomplete repair stores the guide as degraded with Re-do", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(120_000); // Reader repair + degraded-guide store (measured ~2 s).
     const s = service();
     const reader = await waitReaderDone(s, betaId);
     expect(reader.state).toBe("done");
