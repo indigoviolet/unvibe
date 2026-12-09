@@ -2286,33 +2286,37 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       if (geo!.lineCount >= 2 && geo!.secondRight !== null) {
         expect.soft(geo!.first.right, "first line as wide as the second").toBeGreaterThanOrEqual(geo!.secondRight - 64);
       }
-      // The first turn's bar floats in the divider gap, stacked below
-      // the header's own controls: even fully shown it must not cover
-      // them. Hit-test the Close button's centre while the bar shows —
-      // the topmost element has to be the button itself, not the bar.
-      // The overlap flag guards vacuity: the bar really does sit behind
-      // the button here (same right edge, overlapping rows).
-      const hitClose = await page.evaluate(() => {
-        const btn = document.querySelector(
-          'section.ithread[data-thread="x-seed"] [data-closethr]',
-        );
-        const bar = document.querySelector(
-          'section.ithread[data-thread="x-seed"] > .turn > .spike-reply > .ctl',
-        );
-        if (!(btn instanceof HTMLElement)) return null;
-        const r = btn.getBoundingClientRect();
-        let overlap = false;
-        if (bar instanceof HTMLElement && getComputedStyle(bar).opacity === "1") {
-          const bb = bar.getBoundingClientRect();
-          overlap = bb.left < r.right && r.left < bb.right && bb.top < r.bottom && r.top < bb.bottom;
-        }
-        const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-        if (!el) return null;
-        return { overlap, hit: el.closest("[data-closethr]") ? "close-ok" : el.className || el.tagName };
+      // The first turn's bar floats in the divider gap, left of the
+      // header's icon buttons: the two never overlap, so every header
+      // button and every bar button hit-tests to itself while the bar
+      // shows (a covered copy/slower button made older journeys burn
+      // their whole timeout on an intercepted click).
+      const hits = await page.evaluate(() => {
+        const sec = 'section.ithread[data-thread="x-seed"]';
+        const bar = document.querySelector(`${sec} > .turn > .spike-reply > .ctl`);
+        const head = [...document.querySelectorAll(`${sec} .thr-head .ib`)];
+        if (!(bar instanceof HTMLElement) || head.length === 0) return null;
+        const bb = bar.getBoundingClientRect();
+        const centreHits = (el: Element): boolean => {
+          const r = el.getBoundingClientRect();
+          const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return top !== null && (top === el || el.contains(top));
+        };
+        return {
+          shown: getComputedStyle(bar).opacity === "1",
+          overlap: head.some((el) => {
+            const r = el.getBoundingClientRect();
+            return bb.left < r.right && r.left < bb.right && bb.top < r.bottom && r.top < bb.bottom;
+          }),
+          headOk: head.every(centreHits),
+          barOk: [...bar.querySelectorAll("button")].every(centreHits),
+        };
       });
-      expect(hitClose).not.toBeNull();
-      expect.soft(hitClose!.overlap, "bar sits behind the header button").toBe(true);
-      expect.soft(hitClose!.hit, "header actions stay clickable under the bar").toBe("close-ok");
+      expect(hits).not.toBeNull();
+      expect.soft(hits!.shown, "bar shown while measuring").toBe(true);
+      expect.soft(hits!.overlap, "bar clears the header buttons").toBe(false);
+      expect.soft(hits!.headOk, "header buttons stay clickable").toBe(true);
+      expect.soft(hits!.barOk, "every bar button is clickable").toBe(true);
       // Focus-within reveals it too (keyboard readers; touch taps
       // land on focusable content or pin the bar via tap).
       await page.mouse.move(0, 0);

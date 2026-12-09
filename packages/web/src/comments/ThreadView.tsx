@@ -752,8 +752,17 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
   // Quotes anchored on code (diff lines, hunks) render upright in the
   // code font so escapes read literally; prose quotes keep italic sans.
   const codeQuote = thread.anchor.host.kind === "diff-line" || thread.anchor.host.kind === "hunk";
+  const headActs = (!isNew && hasCommentReplies ? 1 : 0) + (isNew ? 0 : 1) + 1 + (isNew ? 0 : 1);
   return (
-    <section className="ithread spike-thread" id={thread.id} data-thread={thread.id} aria-label="Thread">
+    <section
+      className="ithread spike-thread"
+      id={thread.id}
+      data-thread={thread.id}
+      aria-label="Thread"
+      // Issue #457: the header's icon-button count — the first turn's
+      // hover bar sits left of them so neither covers the other.
+      style={{ "--thr-acts": headActs } as React.CSSProperties}
+    >
       <div className="thd thr-head">
         {/* Issue #457: the quote line replaces the header — the whole line
             (jump icon + muted quote) links back to the passage, with the
