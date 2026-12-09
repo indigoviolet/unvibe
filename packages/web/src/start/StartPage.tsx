@@ -2230,7 +2230,14 @@ export function SessionRow({
           className="cj-open"
           type="button"
           disabled={!canOpen}
-          onClick={onOpen}
+          onClick={(e) => {
+            // #464: the button sits inside the row's `.cj` (which also
+            // opens on click) — without stopping the bubble one click
+            // calls onOpen twice and pushes the review entry twice, so
+            // the first Back pops to the same URL and shows nothing.
+            e.stopPropagation();
+            onOpen();
+          }}
           title={`${s.title} (${s.branch})`}
         >
           {s.kind === "document" ? (
@@ -2435,7 +2442,18 @@ function ChangeRow({
             </>
           )}
         </span>
-        <button className="cj-open" type="button" disabled={opening !== null} onClick={() => onOpen(c, i)}>
+        <button
+          className="cj-open"
+          type="button"
+          disabled={opening !== null}
+          onClick={(e) => {
+            // #464: the button sits inside the row's `.cj` (which also
+            // opens on click) — without stopping the bubble one click
+            // calls onOpen twice and pushes the review entry twice.
+            e.stopPropagation();
+            onOpen(c, i);
+          }}
+        >
           <span className="cx2">{c.title}</span>
         </button>
         {/* #352: the opening state reads under the title like every other

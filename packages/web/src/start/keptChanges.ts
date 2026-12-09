@@ -728,8 +728,24 @@ export function getKeptViewer(): string | null {
 
 export function setKeptViewer(login: string | null): void {
   try {
-    memDoc().viewer = login;
+    const m = memDoc();
+    // #464: reviews fetched before the viewer was known are stamped
+    // with a null viewer (the same session, the same credentials) — on
+    // the first learn they belong to this viewer, so adopt the stamp.
+    // Without this the stamp/viewer mismatch drops them on the next
+    // load and the start page flashes "Loading reviews…" instead of
+    // painting the kept rows on the first frame. A real login change
+    // (previous viewer known) never adopts — the start page wipes the
+    // kept data first via `clearAllKeptLists`.
+    const firstLearn = m.viewer === null && login !== null;
+    m.viewer = login;
     saveExcept(sectionOf("viewer"));
+    if (firstLearn && m.reviews !== null && m.reviewsViewer === null) {
+      // mem was just refreshed from storage above, so a direct write
+      // cannot resurrect anything saveExcept dropped.
+      m.reviewsViewer = login;
+      writeStorage(m);
+    }
   } catch {
     // Ignore.
   }

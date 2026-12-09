@@ -396,6 +396,18 @@ describe("kept repos, reviews, readiness and demo (#447)", () => {
     expect(getKeptReviews()).toBeNull();
   });
 
+  it("adopts the viewer stamp for reviews kept before the viewer was known (#464)", () => {
+    // First page load: the reviews land before `gh api user` answers, so
+    // they are stamped with a null viewer. Learning the viewer adopts
+    // the stamp (same session, same credentials) instead of dropping
+    // the rows on the next load (which flashed "Loading reviews…").
+    setKeptReviews([REVIEW]);
+    setKeptViewer("you");
+    __resetKeptForTests();
+    expect(getKeptViewer()).toBe("you");
+    expect(getKeptReviews()?.reviews).toHaveLength(1);
+  });
+
   it("round-trips the kept readiness checks", () => {
     const saved = setKeptReadiness(CHECKS);
     expect(getKeptReadiness()).toEqual(saved);
