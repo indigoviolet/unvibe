@@ -1803,13 +1803,11 @@ mark[data-explain-term] { background: var(--accent-soft); color: inherit; border
   grid-row: 1;
 }
 /* Issue #457: the first turn sits right under the quote line, so its
-   bar floats in the gap between divider and first message — overlapping
-   the divider line, but never the header actions or any text. The gap
-   is just tall enough (reply top padding), and the header's own
-   controls stack above the bar, so they stay clickable. No slot is
-   reserved: while hidden the bar takes no space beyond the normal gap. */
-.spike-thread .turn.first-turn > .spike-reply:not(.ask-answer) { padding-top: 24px; }
-.spike-thread .turn.first-turn > .spike-reply:not(.ask-answer) > .ctl { bottom: 100%; margin-bottom: -20px; }
+   bar floats in the ~16px gap between divider and first message —
+   overlapping the divider line, but never text. The header's own
+   controls stack above the bar, so they stay clickable where the two
+   overlap. Nothing is reserved while the bar is hidden: the gap is the
+   normal divider margin plus the reply's own top padding. */
 .spike-thread .thr-head > * { position: relative; z-index: 2; }
 .spike-thread .spike-reply.ask-answer > .exp-b {
   grid-column: 2;

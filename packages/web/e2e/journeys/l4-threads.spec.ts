@@ -530,6 +530,21 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await noteComposer.getByRole("button", { name: "Save" }).click();
       const note = page.locator(`${file} .ithread[data-thread]`, { hasText: "A note here." });
       await expect.soft(note).toBeVisible({ timeout: 30_000 });
+      // Issue #457: no reserved band in reviewer threads either — the
+      // measure runs divider bottom to the comment's first text line
+      // (~18px normal: divider margin + reply padding + text offset).
+      const noteGap = await note.evaluate((sec) => {
+        const head = sec.querySelector(":scope > .thd");
+        const text = sec.querySelector(":scope > .turn > .spike-reply > p");
+        if (!(head instanceof HTMLElement) || !(text instanceof HTMLElement)) return null;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const first = range.getClientRects()[0];
+        if (!first) return null;
+        return first.top - head.getBoundingClientRect().bottom;
+      });
+      expect(noteGap).not.toBeNull();
+      expect.soft(noteGap!, "reviewer thread a normal gap under the divider").toBeLessThanOrEqual(22);
       const thread = page.locator(`${file} section.ithread[data-thread]`, { hasText: "Why here?" });
       await expect.soft(thread).toBeVisible();
       await expect.soft(thread.locator('[data-reply][data-kind="ask"]')).toHaveCount(1);
@@ -2267,23 +2282,33 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       if (geo!.lineCount >= 2 && geo!.secondRight !== null) {
         expect.soft(geo!.first.right, "first line as wide as the second").toBeGreaterThanOrEqual(geo!.secondRight - 64);
       }
-      // The first turn's bar floats in the divider gap: while visible
-      // it must touch neither the header's actions nor any text.
-      const clearOfHeader = await mine.evaluate((sec) => {
-        const bar = sec.querySelector(':scope > .turn.first-turn [data-reply] > .ctl');
-        if (!(bar instanceof HTMLElement) || getComputedStyle(bar).opacity !== "1") return null;
-        const bb = bar.getBoundingClientRect();
-        const hits: string[] = [];
-        sec.querySelectorAll(":scope > .thd > button:not([data-jump-thread]), :scope > .thd .count").forEach((el) => {
-          const r = (el as HTMLElement).getBoundingClientRect();
-          if (bb.left < r.right && r.left < bb.right && bb.top < r.bottom && r.top < bb.bottom) {
-            hits.push(el.className || el.tagName);
-          }
-        });
-        return hits;
+      // The first turn's bar floats in the divider gap, stacked below
+      // the header's own controls: even fully shown it must not cover
+      // them. Hit-test the Close button's centre while the bar shows —
+      // the topmost element has to be the button itself, not the bar.
+      // The overlap flag guards vacuity: the bar really does sit behind
+      // the button here (same right edge, overlapping rows).
+      const hitClose = await page.evaluate(() => {
+        const btn = document.querySelector(
+          'section.ithread[data-thread="x-seed"] [data-closethr]',
+        );
+        const bar = document.querySelector(
+          'section.ithread[data-thread="x-seed"] > .turn > .spike-reply > .ctl',
+        );
+        if (!(btn instanceof HTMLElement)) return null;
+        const r = btn.getBoundingClientRect();
+        let overlap = false;
+        if (bar instanceof HTMLElement && getComputedStyle(bar).opacity === "1") {
+          const bb = bar.getBoundingClientRect();
+          overlap = bb.left < r.right && r.left < bb.right && bb.top < r.bottom && r.top < bb.bottom;
+        }
+        const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        if (!el) return null;
+        return { overlap, hit: el.closest("[data-closethr]") ? "close-ok" : el.className || el.tagName };
       });
-      expect(clearOfHeader).not.toBeNull();
-      expect.soft(clearOfHeader, "first-turn bar clears the header actions").toEqual([]);
+      expect(hitClose).not.toBeNull();
+      expect.soft(hitClose!.overlap, "bar sits behind the header button").toBe(true);
+      expect.soft(hitClose!.hit, "header actions stay clickable under the bar").toBe("close-ok");
       // Focus-within reveals it too (keyboard readers; touch taps
       // land on focusable content or pin the bar via tap).
       await page.mouse.move(0, 0);
@@ -2293,17 +2318,26 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
 
     await test.step("no blank band: the first message sits a normal gap under the divider", async () => {
-      // Hidden bars reserve nothing: the first reply starts a normal
-      // turn gap below the quote-line divider (the old in-flow slot
-      // parked ~60px of blank band here).
+      // Hidden bars reserve nothing. The measure runs divider bottom
+      // (the .thd box bottom, divider included) to the first reply's
+      // first text line top: normal is ~18px (6px divider margin + 10px
+      // reply padding + ~2px text offset), so 22px of slack still
+      // catches the old 30–40px reserved band.
       const gap = await mine.evaluate((sec) => {
         const head = sec.querySelector(":scope > .thd");
-        const first = sec.querySelector(":scope > .turn.first-turn > .spike-reply");
-        if (!(head instanceof HTMLElement) || !(first instanceof HTMLElement)) return null;
-        return head.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
+        const text =
+          sec.querySelector(":scope > .turn > .spike-reply > .qband > p") ??
+          sec.querySelector(":scope > .turn > .spike-reply > p") ??
+          sec.querySelector(":scope > .turn > .spike-reply > .exp-b .blk:first-child > p.prose");
+        if (!(head instanceof HTMLElement) || !(text instanceof HTMLElement)) return null;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const first = range.getClientRects()[0];
+        if (!first) return null;
+        return first.top - head.getBoundingClientRect().bottom;
       });
       expect(gap).not.toBeNull();
-      expect.soft(Math.abs(gap!), "first message a normal gap under the divider").toBeLessThanOrEqual(40);
+      expect.soft(gap!, "first message a normal gap under the divider").toBeLessThanOrEqual(22);
     });
 
     await test.step("each answer has its own bar; follow-ups sit after the answer", async () => {
