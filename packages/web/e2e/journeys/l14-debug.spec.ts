@@ -95,7 +95,6 @@ test.describe("L14 debug page", () => {
   }
 
   test("review bar links to the debug page, which defaults to the Jobs tab", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
     await page.getByRole("link", { name: "Debug", exact: true }).click();
@@ -125,7 +124,6 @@ test.describe("L14 debug page", () => {
   });
 
   test("switching tabs shows one panel and replaces the history entry; ?tab= survives reload", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
     await page.getByRole("link", { name: "Debug", exact: true }).click();
@@ -151,7 +149,6 @@ test.describe("L14 debug page", () => {
   });
 
   test("performance tab shows the event-loop delay readout", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await page.goto(`${s.origin}/review/${reviewId}/debug?tab=perf&token=${s.token}`);
     await expect(page.getByRole("tab", { name: "Performance" })).toHaveAttribute(
@@ -166,7 +163,6 @@ test.describe("L14 debug page", () => {
   });
 
   test("shared context blocks collapse and expand; open blocks survive a tab switch", async ({ page }) => {
-    test.setTimeout(120_000);
     await gotoSharedContext(page);
     const base = page.locator('section[aria-label="Base"]');
     const log = page.locator('section[aria-label="Log"]');
@@ -208,7 +204,7 @@ test.describe("L14 debug page", () => {
   });
 
   test("jobs show state, tokens, cache rate, tool counts and Output; prompts expand", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     await page.goto(`${s.origin}/review/${reviewId}/debug?token=${s.token}`);
     await expect(page.getByRole("tab", { name: "Jobs" })).toBeVisible({ timeout: 30_000 });
@@ -270,7 +266,6 @@ test.describe("L14 debug page", () => {
   });
 
   test("delete removes the contribution without collapsing open blocks", async ({ page }) => {
-    test.setTimeout(240_000);
     // Seed one contribution through the snapshot DB while stopped (the
     // seeded demo carries none), then restart and delete it in the UI.
     await svc!.stop();
@@ -317,7 +312,6 @@ test.describe("L14 debug page", () => {
   });
 
   test("debug page links back to the review; no full-access marker while off", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await page.goto(`${s.origin}/review/${reviewId}/debug?token=${s.token}`);
     await expect(page.getByRole("tablist", { name: "Debug sections" })).toBeVisible({ timeout: 30_000 });
@@ -361,7 +355,7 @@ test.describe("L14 mock-mode job rows", () => {
 
 test.describe("L14 re-do from the top bar", () => {
   test("re-do lands on a fresh review; Cancel and Escape keep the review", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l14r-repo-"));
     const redoData = mkdtempSync(path.join(os.tmpdir(), "unvibe-l14r-data-"));
     let redoSvc: RunningService | null = null;
