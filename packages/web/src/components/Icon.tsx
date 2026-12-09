@@ -19,7 +19,7 @@
  * check → circle-check, comment → message, note → pencil,
  * reply → corner-up-left, send → send, trash → trash, x → x,
  * bookmark → bookmark, pin → pin, person → user,
- * unified → layout-rows, split → layout-columns,
+ * unified → layout-rows, split → layout-columns, jump → arrow-up (#457),
  * pr-open → git-pull-request, pr-draft → git-pull-request-draft,
  * pr-merged → git-merge, pr-closed → git-pull-request-closed,
  * request-changes → file-diff.
@@ -29,6 +29,7 @@ import type { JSX } from "react";
 import {
   IconAlignLeft,
   IconArrowBackUp,
+  IconArrowUp,
   IconArrowsMoveVertical,
   IconBookmark,
   IconBug,
@@ -127,6 +128,9 @@ const COMPONENTS = {
   "pr-closed": IconGitPullRequestClosed,
   "request-changes": IconFileDiff,
   eye: IconEye,
+  // Issue #457: the thread quote line's jump-back icon (an up-arrow;
+  // arrow-back-up is already redo, so it gets its own Unvibe name).
+  jump: IconArrowUp,
   // Issue #301: Second opinion (a robot face for the persona runner)
   // and Summarize.
   second: IconRobotFace,
