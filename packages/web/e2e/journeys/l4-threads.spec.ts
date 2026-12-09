@@ -2147,6 +2147,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
 
     await test.step("clicking a follow-up asks it in the same thread", async () => {
+      const s = service();
       const before = (await threads(s, "l4-explain")).find((t) => t.id === "x-seed")?.replies.length ?? 0;
       await footer.locator("button").first().click();
       await expect
