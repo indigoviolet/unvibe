@@ -1074,17 +1074,22 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
    on hover or keyboard focus only. Card icon buttons are 32px. Issue
    #336: the reply toolbar is a right float, not an overlay: the text
    always wraps short of it, so it can never cover the first line. It
-   stays in flow with `visibility` (the `.ans-older` pattern), so hover
-   reveals it with no layout shift. */
+   stays in flow (opacity-only, like the card toolbar), so hover reveals
+   it with no layout shift and keyboard focus can reach it. */
 .chead .ctl { margin: 0; padding: 0; border: 0; opacity: 0; transition: opacity .15s; }
 .spike-thread .spike-reply > .ctl {
   float: right;
   margin: calc((var(--text-prose) * var(--leading-prose) - 26px) / 2 + 1px) 0 0 8px;
   padding: 0;
   border: 0;
+  /* Issue #457: opacity-only hiding (like `.chead .ctl`) — the bar stays
+     in the tab order, so keyboard focus lands on its buttons and
+     `:focus-within` reveals it. `pointer-events` gates the mouse while
+     hidden. The in-flow float reserves its space, so it never covers
+     answer text. */
   opacity: 0;
-  visibility: hidden;
-  transition: opacity .15s, visibility .15s;
+  pointer-events: none;
+  transition: opacity .15s;
   /* v0.0.14 gate: answer blocks render inside `.blk`, which is
      position:relative — a positioned box paints and hit-tests above a
      non-positioned float, so the revealed toolbar's own box kept sending
@@ -1102,11 +1107,10 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
 .chead .ctl .ib { width: 32px; height: 32px; }
 .ui-card:hover .chead .ctl, .ui-card:focus-within .chead .ctl,
 /* Issue #457: a tap on the reply pins its bar (`.pin-bar`, toggled in
-   ThreadView); `:active` covers the press itself. The bar stays in flow
-   (a right float reserving its space), so it never covers answer text.
-   While a control holds focus — including an open menu or popover —
-   `:focus-within` keeps the bar visible. */
-.spike-reply:hover > .ctl, .spike-reply:focus-within > .ctl, .spike-reply.pin-bar > .ctl, .spike-reply:active > .ctl { opacity: 1; visibility: visible; }
+   ThreadView); `:active` covers the press itself. While a control holds
+   focus — including an open menu or popover — `:focus-within` keeps the
+   bar visible. */
+.spike-reply:hover > .ctl, .spike-reply:focus-within > .ctl, .spike-reply.pin-bar > .ctl, .spike-reply:active > .ctl { opacity: 1; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .chead .ctl, .spike-thread .spike-reply > .ctl { transition: none; } }
 .depth { display: inline-flex; align-items: center; border: var(--border-width) solid var(--line); border-radius: var(--radius-pill); overflow: hidden; margin-right: 4px; height: 24px; }
 .depth button { border: 0; background: none; width: 24px; height: 22px; font-size: 14px; line-height: 1; color: var(--muted); }

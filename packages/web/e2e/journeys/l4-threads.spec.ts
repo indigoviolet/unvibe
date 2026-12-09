@@ -81,11 +81,10 @@ const SLOW_ENV = { UNVIBE_REPLAY_DELAY_MS: "50", UNVIBE_REPLAY_CHUNK_CHARS: "20"
 
 /**
  * Click a reply-toolbar button (#336: the toolbar reveals on hover or
- * keyboard focus, and is visibility:hidden otherwise — invisible to both
- * the accessibility tree and focus(). Hover first so the button resolves
- * and takes focus, then focus so the reveal survives the click's
- * scroll-into-view, then click with full actionability checks on).
- * Card toolbars (.chead .ctl) need none of this — they are opacity-only.
+ * keyboard focus, and is opacity 0 otherwise — still in the tab order
+ * (#457), so focus() lands without a hover. Hover first anyway so the
+ * reveal survives the click's scroll-into-view, then focus, then click
+ * with full actionability checks on).
  */
 async function clickReplyControl(reply: Locator, label: string): Promise<void> {
   const btn = reply.locator(`.ctl button[aria-label="${label}"]`);
@@ -2208,10 +2207,13 @@ test.describe("L4 threads on the demo (fast replay)", () => {
 
     await test.step("the bar hides until hover or focus, then shows clear of the text", async () => {
       const ctl = firstAnswer.locator(":scope > .ctl");
+      // Opacity-only hiding (#457): Playwright calls opacity 0 visible,
+      // so read the computed opacity (a poll, never a sleep).
+      const opacity = (): Promise<string> => ctl.evaluate((el) => getComputedStyle(el).opacity);
       await page.mouse.move(0, 0);
-      await expect.soft(ctl).toBeHidden({ timeout: 10_000 });
+      await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("0");
       await firstAnswer.hover();
-      await expect.soft(ctl).toBeVisible({ timeout: 10_000 });
+      await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("1");
       // One synchronous read: the bar keeps its in-flow space, so its
       // box never intersects the first text line's box (#457: the mock
       // overlapped the line end; the bar must not).
@@ -2222,11 +2224,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       // Focus-within reveals it too (keyboard readers; touch taps
       // land on focusable content or pin the bar via tap).
       await page.mouse.move(0, 0);
-      await expect.soft(ctl).toBeHidden({ timeout: 10_000 });
-      // CSS selector, not getByRole: the role engine skips hidden
-      // elements, and this bar is hidden until the focus lands.
-      await ctl.locator("button").first().evaluate((el) => (el as HTMLElement).focus());
-      await expect.soft(ctl).toBeVisible({ timeout: 10_000 });
+      await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("0");
+      await ctl.locator("button").first().focus();
+      await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("1");
     });
 
     await test.step("each answer has its own bar; follow-ups sit after the answer", async () => {
