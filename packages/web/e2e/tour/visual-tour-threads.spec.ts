@@ -668,8 +668,22 @@ test.describe("J457 thread declutter", () => {
     });
     expect(clear).not.toBeNull();
     expect(clear, "bar covers no question or answer glyphs").toEqual([]);
+    // Frame the bar over the long question: scroll first, hover last —
+    // a scroll after the hover would park the mouse elsewhere and hide
+    // the bar again before the shot.
     await turn.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
     await settleScroll(page);
+    await answer2.hover();
+    await expect
+      .poll(
+        () =>
+          answer2.evaluate((ans) => {
+            const c = ans.querySelector(":scope > .ctl");
+            return c ? getComputedStyle(c as HTMLElement).opacity : "missing";
+          }),
+        { timeout: 10_000 },
+      )
+      .toBe("1");
     await page.screenshot({ path: path.join(SHOTS, "j457-long-question.png") });
   });
 });
