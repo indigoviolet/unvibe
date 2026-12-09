@@ -179,7 +179,6 @@ test.describe("L6 diff mock shell", () => {
   });
 
   test("toolbar progress, narrow bar, hide-uninteresting, split widens", async ({ page }) => {
-    test.setTimeout(180_000);
     await test.step("reviewed progress fills the toolbar bottom border; counts only in its label", async () => {
       const bar = page.getByRole("progressbar");
       await expect.soft(bar).toHaveAttribute("aria-label", "1 of 8 hunks reviewed");
@@ -256,7 +255,7 @@ test.describe("L6 diff mock shell", () => {
   });
 
   test("file filters read counts, hold an active state, persist and close on Escape", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     await test.step("file filter dropdown filters by type with counts and an active state", async () => {
       await page.getByRole("button", { name: "Show file list" }).click();
       const filter = page.getByRole("button", { name: "File filters" });
@@ -323,7 +322,6 @@ test.describe("L6 diff mock shell", () => {
   });
 
   test("revealSource unhides a hidden hunk; folds and file-reviewed survive tabs", async ({ page }) => {
-    test.setTimeout(180_000);
     await test.step("revealSource unhides a hidden hunk and highlights the line", async () => {
       await scrollDiffToBottom(page);
       await expect.soft(page.locator("button.hid")).toHaveCount(2);
@@ -362,7 +360,7 @@ test.describe("L6 diff mock shell", () => {
   });
 
   test("expand up/down in steps, whole-gap reveal, no controls at the boundary", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     await test.step("expands above a hunk in steps and collapses back", async () => {
       const conn = page.locator(connFile);
       await clickRowControl(conn, "Show 20 more lines", 0);
@@ -440,7 +438,7 @@ test.describe("L6 diff mock shell", () => {
   });
 
   test("split keeps alignment, revealed lines stay comment-free, unit controls read right", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(120_000);
     await test.step("split view keeps both sides of revealed lines aligned", async () => {
       await page.goto("/review/demo");
       await expect.soft(page.locator(connFile)).toBeVisible();
@@ -528,7 +526,7 @@ test.describe("L6 diff mock shell", () => {
   });
 
   test("pinned threads open inline under their row, never overlaying (#204)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     for (const mode of ["unified", "split"] as const) {
       await test.step(`pinned thread opens inline under its anchored row (${mode})`, async () => {
         await page.goto("/review/demo");
@@ -573,7 +571,6 @@ test.describe("L6 diff mock shell", () => {
   });
 
   test("sticky bar pins, reveals land below it, panels stay visible", async ({ page }) => {
-    test.setTimeout(240_000);
     const geometry = async (): Promise<{
       pane: { y: number; bottom: number; x: number; width: number };
       stickH: number;
@@ -720,7 +717,7 @@ test.describe("L6 diff mock shell", () => {
   });
 
   test("file and hunk headers pin, replace and keep working", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const stack = async (): Promise<{
       paneY: number; paneBottom: number; stripH: number; barH: number;
       fileH: number; hunkH: number; fileTop: number; hunkTop: number;
@@ -1056,7 +1053,7 @@ test.describe("L6 demo diff work", () => {
     // j13's hunk summaries land asynchronously (issue #376: only the 5
     // visible hunks are auto-summarised; hidden ones never are).
     {
-      const deadline = Date.now() + 90_000;
+      const deadline = Date.now() + 60_000;
       for (;;) {
         const snap = await apiJson(svc, "GET", `/api/reviews/${summaryReview}`);
         const states = (snap.json as { hunkStates?: { summary?: string }[] }).hunkStates ?? [];
@@ -1071,7 +1068,7 @@ test.describe("L6 demo diff work", () => {
     // (same pattern as j242/j353): stopping with a render in flight
     // orphans temp dirs and fails the per-run temp guard (#24).
     for (const id of [plotReview, namesReview]) {
-      const quietDeadline = Date.now() + 90_000;
+      const quietDeadline = Date.now() + 60_000;
       for (;;) {
         const jobsRes = await apiJson(svc, "GET", `/api/jobs?review=${id}`);
         const jobs = (jobsRes.json as { jobs: { state: string }[] }).jobs ?? [];
@@ -1149,7 +1146,7 @@ test.describe("L6 demo diff work", () => {
   }
 
   test("fold, filters, reviewed, scores and plotlines filter", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     await openReview(page, foldReview);
@@ -1166,7 +1163,7 @@ test.describe("L6 demo diff work", () => {
             const states = (snap.json as { hunkStates?: { score?: string }[] }).hunkStates ?? [];
             return states.filter((st) => st.score).length;
           },
-          { timeout: 90_000 },
+          { timeout: 60_000 },
         )
         .toBe(5);
       await expect.soft(page.locator(".dhunk-h .score-dot").first()).toBeVisible({ timeout: 30_000 });
@@ -1215,7 +1212,7 @@ test.describe("L6 demo diff work", () => {
   });
 
   test("filters combine; dotted-range Explain leaves no gutter marker (#190, #189, #285)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     await openReview(page, foldReview);
@@ -1231,7 +1228,7 @@ test.describe("L6 demo diff work", () => {
             const states = (snap.json as { hunkStates?: { score?: string }[] }).hunkStates ?? [];
             return states.filter((st) => st.score).length;
           },
-          { timeout: 90_000 },
+          { timeout: 60_000 },
         )
         .toBe(5);
       await expect.soft(page.locator('.dhunk-h .score-ind[data-score="substantive"]').first()).toBeVisible({ timeout: 30_000 });
@@ -1340,7 +1337,7 @@ test.describe("L6 demo diff work", () => {
   });
 
   test("hunk summaries activate, delete, restore and fold; Comment never activates (#13)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     await openReview(page, summaryReview);
@@ -1419,7 +1416,7 @@ test.describe("L6 demo diff work", () => {
       const thread = connFileLoc.locator(".dhunk section.ithread[data-thread]", { hasText: summaryText }).first();
       await expect.soft(thread).toBeVisible({ timeout: 30_000 });
       // Let the answer fill so the pipeline is idle for the tests below.
-      await expect.soft(thread.locator(".exp-b").first()).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(thread.locator(".exp-b").first()).not.toBeEmpty({ timeout: 60_000 });
 
       // Promoting the hunk keeps its summary plus chip; Explain reopens the page.
       await thread.getByRole("button", { name: "Open as page" }).click();
@@ -1439,7 +1436,7 @@ test.describe("L6 demo diff work", () => {
   });
 
   test("top-N auto summaries with header and Summarize more (#376)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     // A small budget: 3 of the demo's 8 hunks summarise automatically
@@ -1450,7 +1447,7 @@ test.describe("L6 demo diff work", () => {
       // Wait for the top-3 batch, then for the pipeline to go quiet: the
       // guide-cited reprioritisation draws on the same budget N, so no
       // further auto summaries can arrive.
-      const deadline = Date.now() + 90_000;
+      const deadline = Date.now() + 60_000;
       for (;;) {
         const snap = await apiJson(s, "GET", `/api/reviews/${cappedReview}`);
         const states = (snap.json as { hunkStates?: { summary?: string }[] }).hunkStates ?? [];
@@ -1480,7 +1477,7 @@ test.describe("L6 demo diff work", () => {
       await expect(page.getByText("Summaries for 3 of 8 hunks")).toBeVisible({ timeout: 30_000 });
       // Summarize more queues the next visible hunks in the same order.
       await page.getByRole("button", { name: "Summarize more" }).click();
-      await expect(page.getByText("Summaries for 5 of 8 hunks")).toBeVisible({ timeout: 120_000 });
+      await expect(page.getByText("Summaries for 5 of 8 hunks")).toBeVisible({ timeout: 60_000 });
       const after = await apiJson(s, "GET", `/api/reviews/${cappedReview}`);
       const afterStates = (after.json as { hunkStates?: { contentHash: string; summary?: string }[] }).hunkStates ?? [];
       expect(afterStates.filter((st) => st.summary)).toHaveLength(5);
@@ -1497,7 +1494,6 @@ test.describe("L6 demo diff work", () => {
   });
 
   test("plotlines read as chips, filter and review (#242, #324, #343)", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -1628,7 +1624,6 @@ test.describe("L6 demo diff work", () => {
   });
 
   test("long plotline names store whole and clamp on screen; hunk chips carry scores (#353, #184)", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -1746,7 +1741,7 @@ test.describe("L6 demo diff work", () => {
   });
 
   test("hide levels hide, persist, expand transiently and reveal on cite (#325, #342)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -2250,7 +2245,7 @@ test.describe("L6 scratch diff work", () => {
   }
 
   test("expand up lands in the clicked hunk; show-all fills the gap once (#265)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     const bigKey = fileKeyForPath("src/big.py");
@@ -2329,7 +2324,7 @@ test.describe("L6 scratch diff work", () => {
   });
 
   test("expand down past the last hunk teaches the total; EOF drops the control (#288)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     const bottomKey = fileKeyForPath("src/bottom.py");
@@ -2388,7 +2383,7 @@ test.describe("L6 scratch diff work", () => {
   });
 
   test("repeated expand-20 keeps working in both directions; line-1 and EOF hold (#308)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     const midKey = fileKeyForPath("src/mid.py");
@@ -2546,7 +2541,7 @@ test.describe("L6 scratch diff work", () => {
   });
 
   test("gutter E2: controls replace numbers, icons swap, EOF keeps numbers (#285)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     const bigKey = fileKeyForPath("src/big.py");
@@ -2634,7 +2629,6 @@ test.describe("L6 scratch diff work", () => {
   });
 
   test("hidden-hunk rows read as one flowing row with full-width summaries (#283, #342)", async ({ page }) => {
-    test.setTimeout(180_000);
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -2708,7 +2702,7 @@ test.describe("L6 scratch diff work", () => {
   });
 
   test("long file-tree paths truncate, indicators align, full path hovers (#227)", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     const keyFor = (p: string): string => p.replace(/[^A-Za-z0-9_.-]/g, "-");
@@ -2802,7 +2796,6 @@ test.describe("L6 scratch diff work", () => {
   });
 
   test("first file header shows with filter, split view and tab switches (#19, #202)", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     if (!s) throw new Error("no service");
     await page.setViewportSize({ width: 1440, height: 900 });

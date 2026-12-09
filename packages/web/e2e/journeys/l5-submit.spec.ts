@@ -261,7 +261,6 @@ test.describe("L5 comments and submit on a scratch PR", () => {
   }
 
   test("comment survives reload, submit posts exactly one review, second submit posts nothing new", async ({ page }) => {
-    test.setTimeout(180_000);
     await openReview(page);
 
     await test.step("a line comment starts no job and lands in the Outbox", async () => {
@@ -338,7 +337,7 @@ test.describe("L5 comments and submit on a scratch PR", () => {
   });
 
   test("new reviews start with existing GitHub comments hidden; the filter toggle shows them (#296)", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     const s = service();
     // The stubbed gh served one two-comment thread: wait for ingest to store it.
     await expect
@@ -444,7 +443,7 @@ test.describe("L5 submit mix on the demo", () => {
   });
 
   test("accepted suggestion + own comment + reply post as one review", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     // Restart with fake gh first on PATH (login-shell stub, as in j3).
     writeFakeGhAnyPr(fakeBin, logDir, headSha);
     writeFakeGitOffline(fakeBin, realGitPath());
@@ -465,7 +464,7 @@ test.describe("L5 submit mix on the demo", () => {
       // file (re-recorded seeds lead with the socket-level test), so track
       // the suggestion's own file instead of assuming CONN.
       let sugFile = CONN;
-      const deadline = Date.now() + 90_000;
+      const deadline = Date.now() + 60_000;
       for (;;) {
         const snap = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
         const anns = (snap.json as { annotations?: { id: string; anchor?: { host?: { kind: string; fileKey?: string; line?: number } }; replies?: { suggested?: boolean; blocks?: { type: string; text?: string }[] }[] }[] }).annotations ?? [];
@@ -581,7 +580,7 @@ test.describe("L5 outbox export on a branch review", () => {
   });
 
   test("branch comment is in the Outbox by default and exports as Markdown", async ({ page, context }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
@@ -730,7 +729,7 @@ test.describe("L5 ask-thread outbox, markers and polish (replay)", () => {
   }
 
   test("Ask thread + reviewer comment toggles into the Outbox with only the comment (#339)", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -783,7 +782,6 @@ test.describe("L5 ask-thread outbox, markers and polish (replay)", () => {
   });
 
   test("guide and description markers open all; a preview item opens just its own", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     const reviewId = "l5-markers";
     const snapRes = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
@@ -876,7 +874,7 @@ test.describe("L5 ask-thread outbox, markers and polish (replay)", () => {
 
   // Issue #374: the margin pill owns the old end-of-block toggle (#262).
   test("margin pill is a toggle: expand, collapse, mixed, count tooltip (#262)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     const reviewId = await createDemoReview(s);
     const snapRes = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
@@ -995,11 +993,11 @@ test.describe("L5 ask-thread outbox, markers and polish (replay)", () => {
   });
 
   test("thread rest, focus, previews, hunk Summarize cycle, comment thread, cited list", async ({ page }) => {
-    test.setTimeout(420_000);
+    test.setTimeout(60_000);
     const s = service();
     const created = await apiJson(s, "POST", "/api/reviews", { repoId: "demo" });
     const reviewId = (created.json as { review: { id: string } }).review.id;
-    const deadline = Date.now() + 90_000;
+    const deadline = Date.now() + 60_000;
     for (;;) {
       const snap = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
       const pages = (snap.json as { pages?: { id: string; cards: { id: string; blocks: unknown[] }[] }[] }).pages ?? [];
@@ -1079,7 +1077,7 @@ test.describe("L5 ask-thread outbox, markers and polish (replay)", () => {
       threadId = (await thread.getAttribute("data-thread")) ?? "";
       expect(threadId).toBeTruthy();
       await expect.soft(thread.locator('[data-reply][data-kind="explain"] .exp-b').first()).not.toBeEmpty({
-        timeout: 90_000,
+        timeout: 60_000,
       });
       // Issue #331: inline avatar, neutral surface, thread at rest.
       await thread.scrollIntoViewIfNeeded();
@@ -1093,7 +1091,7 @@ test.describe("L5 ask-thread outbox, markers and polish (replay)", () => {
       // The single Reply box asks a follow-up (#293 shape: comment + answer).
       await thread.locator('textarea[aria-label="Reply"]').fill("Does a cookie header change this?");
       await thread.getByRole("button", { name: "Reply", exact: true }).click();
-      await expect.soft(thread.locator("[data-ask-answer] .exp-b").first()).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(thread.locator("[data-ask-answer] .exp-b").first()).not.toBeEmpty({ timeout: 60_000 });
       // Focused state: hovering the thread outlines it in accent (#301).
       await thread.hover();
       await expect
@@ -1131,7 +1129,7 @@ test.describe("L5 ask-thread outbox, markers and polish (replay)", () => {
     await test.step("the hunk toolbar Summarize cycle opens, deletes and returns", async () => {
       await page.locator('#right [role="tab"]').getByText("Diff").click();
       const idle = page.locator('#right p[data-hunksum]').first();
-      await expect.soft(idle).toBeVisible({ timeout: 120_000 });
+      await expect.soft(idle).toBeVisible({ timeout: 60_000 });
       const fileId = await idle.evaluate((el) => el.closest('[id^="F-"]')?.id ?? "");
       expect(fileId).toBeTruthy();
       const file = page.locator(`[id="${fileId}"]`);
@@ -1229,7 +1227,6 @@ test.describe("L5 comment edges, gutter and drafts on a scratch PR", () => {
   }
 
   test("comment again via toolbar, edit draft, close and reopen, then delete", async ({ page }) => {
-    test.setTimeout(180_000);
     await openReview(page);
 
     await test.step("a second comment on the same line goes through the toolbar as its own thread", async () => {
@@ -1295,7 +1292,6 @@ test.describe("L5 comment edges, gutter and drafts on a scratch PR", () => {
   });
 
   test("gutter is digits + padding; added file drops the empty column (#261)", async ({ page }) => {
-    test.setTimeout(180_000);
     await openReview(page);
     const utilKey = fileKeyForPath("src/util.py");
     await test.step("modified file: two number columns, each digits + 8px padding, zero affordance", async () => {
@@ -1358,7 +1354,6 @@ test.describe("L5 comment edges, gutter and drafts on a scratch PR", () => {
   });
 
   test("draft survives re-renders; Discard clears without posting", async ({ page }) => {
-    test.setTimeout(180_000);
     await openReview(page);
     await page.locator(`[id="L-${appKey}-2"] td.n.new`).click();
     const slot = page.locator(`[id="F-${appKey}"] .ithread[data-pending-thread]`);
