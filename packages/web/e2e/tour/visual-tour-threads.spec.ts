@@ -703,6 +703,33 @@ test.describe("J457 thread declutter", () => {
       .toBe("1");
     await page.screenshot({ path: path.join(SHOTS, "j457-long-question.png") });
   });
+
+  test("explain thread: first-turn bar sits left of the header buttons (1440-light)", async ({ page }) => {
+    test.setTimeout(120_000);
+    if (!svc) throw new Error("no service");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
+    await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(() => document.fonts.ready).catch(() => {});
+    // An explain thread has no question bubble: its first reply sits
+    // right under the quote line, so its hover bar shares that row's
+    // height with the header's own buttons.
+    await selectText(page, "#C-central", "spaces and tabs");
+    await page.locator('#selbar [data-act="explain"]').click();
+    const thread = page.locator("#C-central section.ithread[data-thread]").first();
+    await expect(thread.locator(".exp-b").first()).not.toBeEmpty({ timeout: 60_000 });
+    await expect(thread.locator(".working")).toHaveCount(0, { timeout: 30_000 });
+    await thread.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
+    await settleScroll(page);
+    const first = thread.locator(":scope > .turn").first().locator(":scope > .spike-reply").first();
+    await first.hover();
+    await expect
+      .poll(() => first.evaluate((el) => getComputedStyle(el.querySelector(":scope > .ctl") as HTMLElement).opacity), {
+        timeout: 10_000,
+      })
+      .toBe("1");
+    await page.screenshot({ path: path.join(SHOTS, "j457-first-turn-bar.png") });
+  });
 });
 
 // ---- j270-ask-retry.spec.ts (frames re-added) ----
