@@ -276,6 +276,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     createSeededDemoReview(dataDir, "l4-slower-page");
     createSeededDemoReview(dataDir, "l4-slower-conv");
     createSeededDemoReview(dataDir, "l4-nesting");
+    createSeededDemoReview(dataDir, "l4-declutter");
     svc = await startService(dataDir, { agent: "replay", label: "l4demo" });
     // These journeys assert auto-written go-deeper cards, which need the
     // setting on (off by default since #389); the Simplify press needs
@@ -2226,12 +2227,15 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   test("ask thread declutter: quote line, hover bar, arrow follow-ups (#457)", async ({ page }) => {
     test.setTimeout(300_000);
     // The seeded x-seed answer carries a follow-up block, so one thread
-    // covers every clause (the #381 test above may have appended turns;
-    // all asserts below are relative, never absolute counts). Geometry
+    // covers every clause. It runs on its own seeded review
+    // (l4-declutter): the #381 test edits l4-explain's stored x-seed
+    // and appends a turn to it, and the service caches loaded
+    // snapshots, so sharing that thread made each test's geometry
+    // depend on which one ran first. Geometry
     // asserts need the 1440 column (the tour frame shares this text and
     // viewport, so both wrap identically).
     await page.setViewportSize({ width: 1440, height: 900 });
-    await openReview(page, "l4-explain");
+    await openReview(page, "l4-declutter");
     const mine = page.locator('section.ithread[data-thread="x-seed"]');
     await expect(mine).toBeVisible({ timeout: 30_000 });
     const firstAnswer = mine.locator('[data-kind="ask"], [data-kind="explain"]').first();
