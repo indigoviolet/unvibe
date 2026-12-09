@@ -618,6 +618,16 @@ test.describe("J457 thread declutter", () => {
     const answer2 = turn.locator("[data-ask-answer]");
     await expect(answer2.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
     await answer2.hover();
+    await expect
+      .poll(
+        () =>
+          answer2.evaluate((ans) => {
+            const c = ans.querySelector(":scope > .ctl");
+            return c ? getComputedStyle(c as HTMLElement).opacity : "missing";
+          }),
+        { timeout: 10_000 },
+      )
+      .toBe("1");
     const clear = await answer2.evaluate((ans) => {
       const bar = ans.querySelector(":scope > .ctl");
       if (!(bar instanceof HTMLElement) || getComputedStyle(bar).opacity !== "1") return null;

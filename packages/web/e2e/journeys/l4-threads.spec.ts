@@ -2321,6 +2321,16 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await expect.soft(a.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
       await expect.soft(q).toContainText("three lines or more", { timeout: 30_000 });
       await a.hover();
+      await expect
+        .poll(
+          () =>
+            a.evaluate((ans) => {
+              const c = ans.querySelector(":scope > .ctl");
+              return c ? getComputedStyle(c as HTMLElement).opacity : "missing";
+            }),
+          { timeout: 10_000 },
+        )
+        .toBe("1");
       const clear = await a.evaluate((answer) => {
         const bar = answer.querySelector(":scope > .ctl");
         if (!(bar instanceof HTMLElement) || getComputedStyle(bar).opacity !== "1") return null;
