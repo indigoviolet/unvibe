@@ -2303,6 +2303,81 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         .evaluate((el) => getComputedStyle(el).borderTopStyle);
       expect.soft(border).not.toBe("dashed");
     });
+
+    await test.step("long question: the bar clears wrapped question and answer text", async () => {
+      // A question that wraps to two lines and fills the bubble's last
+      // line: the answer's bar (floating above the answer) must cover
+      // no glyph — neither the question's nor the answer's.
+      const longQ =
+        "Does a cookie header change this, and what about every other header that passes " +
+        "through the same unfolding path — do they all behave the same when the fold spans three lines or more?";
+      const box = mine.getByPlaceholder(/Ask a follow-up/);
+      await expect.soft(box).toBeVisible({ timeout: 15_000 });
+      await box.fill(longQ);
+      await mine.getByRole("button", { name: "Reply", exact: true }).click();
+      const turn = mine.locator(":scope > .turn").last();
+      const q = turn.locator("[data-ask-question]");
+      const a = turn.locator("[data-ask-answer]");
+      await expect.soft(a.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
+      await expect.soft(q).toContainText("three lines or more", { timeout: 30_000 });
+      await a.hover();
+      const clear = await a.evaluate((answer) => {
+        const bar = answer.querySelector(":scope > .ctl");
+        if (!(bar instanceof HTMLElement) || getComputedStyle(bar).opacity !== "1") return null;
+        const bb = bar.getBoundingClientRect();
+        const hits: string[] = [];
+        const linesOf = (root: Element | null): DOMRect[] => {
+          if (!(root instanceof HTMLElement)) return [];
+          const range = document.createRange();
+          range.selectNodeContents(root);
+          const out: DOMRect[] = [];
+          let cur: DOMRect[] = [];
+          const flush = (): void => {
+            if (cur.length === 0) return;
+            out.push({
+              top: Math.min(...cur.map((r) => r.top)),
+              left: Math.min(...cur.map((r) => r.left)),
+              bottom: Math.max(...cur.map((r) => r.bottom)),
+              right: Math.max(...cur.map((r) => r.right)),
+              width: 0,
+              height: 0,
+              x: 0,
+              y: 0,
+              toJSON: () => ({}),
+            } as DOMRect);
+            cur = [];
+          };
+          for (const r of Array.from(range.getClientRects())) {
+            const band = cur.find(
+              (b) => r.top <= b.bottom - 2 && r.bottom >= b.top + 2,
+            );
+            if (band) cur.push(r as DOMRect);
+            else {
+              flush();
+              cur = [r as DOMRect];
+            }
+          }
+          flush();
+          return out;
+        };
+        // Range over the text nodes — never the bubble — for both the
+        // question (which may wrap) and the answer.
+        const turnEl = answer.closest(".turn");
+        const qText = turnEl?.querySelector(":scope [data-ask-question] .qband > p") ?? null;
+        const aText =
+          answer.querySelector(":scope > .exp-b .blk:first-child > p.prose") ??
+          answer.querySelector(":scope > .exp-b .blk:first-child > h3.subhead") ??
+          answer.querySelector(":scope > .exp-b .blk:first-child li");
+        for (const line of [...linesOf(qText), ...linesOf(aText)]) {
+          if (bb.left < line.right && line.left < bb.right && bb.top < line.bottom && line.top < bb.bottom) {
+            hits.push(`${Math.round(line.left)},${Math.round(line.top)}-${Math.round(line.right)},${Math.round(line.bottom)}`);
+          }
+        }
+        return hits;
+      });
+      expect(clear).not.toBeNull();
+      expect.soft(clear, "bar covers no question or answer glyphs").toEqual([]);
+    });
   });
 });
 

@@ -605,6 +605,62 @@ test.describe("J457 thread declutter", () => {
       )
       .toBe("1");
     await page.screenshot({ path: path.join(SHOTS, "j457-hover-bar.png") });
+
+    // Long question: wraps to two lines and fills the bubble's last
+    // line — the bar must cover no glyph. Same non-intersection assert
+    // as the l4 journey, then the frame.
+    const longQ =
+      "Does a cookie header change this, and what about every other header that passes " +
+      "through the same unfolding path — do they all behave the same when the fold spans three lines or more?";
+    await thread.locator('textarea[aria-label="Reply"]').fill(longQ);
+    await thread.getByRole("button", { name: "Reply", exact: true }).click();
+    const turn = thread.locator(":scope > .turn").last();
+    const answer2 = turn.locator("[data-ask-answer]");
+    await expect(answer2.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
+    await answer2.hover();
+    const clear = await answer2.evaluate((ans) => {
+      const bar = ans.querySelector(":scope > .ctl");
+      if (!(bar instanceof HTMLElement) || getComputedStyle(bar).opacity !== "1") return null;
+      const bb = bar.getBoundingClientRect();
+      const linesOf = (root: Element | null): { top: number; left: number; bottom: number; right: number }[] => {
+        if (!(root instanceof HTMLElement)) return [];
+        const range = document.createRange();
+        range.selectNodeContents(root);
+        const bands: { top: number; left: number; bottom: number; right: number }[][] = [];
+        for (const r of Array.from(range.getClientRects())) {
+          const band = bands.find((b) => {
+            const top = Math.min(...b.map((x) => x.top));
+            const bottom = Math.max(...b.map((x) => x.bottom));
+            return r.top <= bottom - 2 && r.bottom >= top + 2;
+          });
+          if (band) band.push(r);
+          else bands.push([r]);
+        }
+        return bands.map((b) => ({
+          top: Math.min(...b.map((r) => r.top)),
+          left: Math.min(...b.map((r) => r.left)),
+          bottom: Math.max(...b.map((r) => r.bottom)),
+          right: Math.max(...b.map((r) => r.right)),
+        }));
+      };
+      const turnEl = ans.closest(".turn");
+      const qText = turnEl?.querySelector(":scope [data-ask-question] .qband > p") ?? null;
+      const aText =
+        ans.querySelector(":scope > .exp-b .blk:first-child > p.prose") ??
+        ans.querySelector(":scope > .exp-b .blk:first-child li");
+      const hits: string[] = [];
+      for (const line of [...linesOf(qText), ...linesOf(aText)]) {
+        if (bb.left < line.right && line.left < bb.right && bb.top < line.bottom && line.top < bb.bottom) {
+          hits.push(`${Math.round(line.left)},${Math.round(line.top)}`);
+        }
+      }
+      return hits;
+    });
+    expect(clear).not.toBeNull();
+    expect(clear, "bar covers no question or answer glyphs").toEqual([]);
+    await turn.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
+    await settleScroll(page);
+    await page.screenshot({ path: path.join(SHOTS, "j457-long-question.png") });
   });
 });
 
