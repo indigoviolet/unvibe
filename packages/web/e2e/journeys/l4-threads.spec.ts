@@ -29,12 +29,15 @@
  * Guards kept: #204 (pinned threads open inline, never overlaying, no
  * pin control, persisted pinned); #293 (question as reviewer entry,
  * answer directly under it, no muted heading, no gap); #315 (no kind
- * chips — avatar only — with accessible names); #331 (avatar centres on
- * the first line, later lines wrap back); #336 (reply toolbar reveals on
- * hover only, never overlaps text, second line spans full width);
- * #364 (per-reply "Delete reply" vs thread "Delete thread", tombstone +
- * Undelete, margin icon, reverse link, turn bands, one composer with a
- * removable quote chip); #270/#271/#272 (failed follow-up banner +
+ * chips — avatar only — with accessible names); #331 (later lines wrap
+ * back; #457 replaced the float layout with a grid: one top-aligned
+ * avatar column, full-width first lines, the bar floating above);
+ * #336 (reply toolbar reveals on hover only, never overlaps text,
+ * second line spans full width); #364 (per-reply "Delete reply" vs
+ * thread "Delete thread", tombstone + Undelete, margin icon, turn
+ * bands, one composer with a removable quote chip; #457 moved the
+ * reverse link onto the quote line); #457 (quote line, hover bar,
+ * arrow follow-ups); #270/#271/#272 (failed follow-up banner +
  * Retry, pending box keeps its draft, closed mid-answer records the
  * failure); #147 (app-initiated scroll keeps the toolbar, a later scroll
  * hides it); #203 (while writing: no toolbar, no reply box); #46 (no
@@ -79,11 +82,10 @@ const SLOW_ENV = { UNVIBE_REPLAY_DELAY_MS: "50", UNVIBE_REPLAY_CHUNK_CHARS: "20"
 
 /**
  * Click a reply-toolbar button (#336: the toolbar reveals on hover or
- * keyboard focus, and is visibility:hidden otherwise — invisible to both
- * the accessibility tree and focus(). Hover first so the button resolves
- * and takes focus, then focus so the reveal survives the click's
- * scroll-into-view, then click with full actionability checks on).
- * Card toolbars (.chead .ctl) need none of this — they are opacity-only.
+ * keyboard focus, and is opacity 0 otherwise — still in the tab order
+ * (#457), so focus() lands without a hover. Hover first anyway so the
+ * reveal survives the click's scroll-into-view, then focus, then click
+ * with full actionability checks on).
  */
 async function clickReplyControl(reply: Locator, label: string): Promise<void> {
   const btn = reply.locator(`.ctl button[aria-label="${label}"]`);
@@ -146,19 +148,23 @@ async function firstLineGeometry(reply: Locator): Promise<{
   });
 }
 
-/** Reply chrome geometry (#336): avatar vs first-line centres, and the
- * hover toolbar vs the first text line. The toolbar keeps its wrap space
- * while hidden, so its rect is measurable before hover; hover only
- * changes visibility. An agent reply is prose-first (text on the avatar's
- * line, `inline`) or list-first (content below the avatar, the #331
- * fallback). One synchronous evaluate (atomic, #363 B1). */
+/** Reply chrome geometry (#457): avatar top/left vs first-line top, and
+ * the hover bar vs the first text line. The bar is absolutely positioned
+ * above the reply, so its rect is measurable even while hidden; hover
+ * only changes opacity. Every message is a two-column grid (avatar |
+ * content), so wrapped lines stay in the content column. An agent reply
+ * is prose-first or list-first — both flow in the content column now
+ * (no #331 float fallback). One synchronous evaluate (atomic, #363 B1). */
 async function replyChrome(reply: Locator): Promise<{
   avCenter: number;
+  avTop: number;
+  avLeft: number;
   avBottom: number;
   firstCenter: number;
   firstTop: number;
   inline: boolean;
   lineCount: number;
+  secondLeft: number | null;
   secondRight: number | null;
   secondTop: number | null;
   bands: { top: number; left: number; bottom: number; right: number }[];
@@ -169,6 +175,7 @@ async function replyChrome(reply: Locator): Promise<{
   return reply.evaluate((el) => {
     const av = el.querySelector(":scope > .av");
     const text =
+      el.querySelector(":scope > .qband > p") ??
       el.querySelector(":scope > p") ??
       el.querySelector(
         ":scope > .exp-b .blk:first-child > p.prose, :scope > .exp-b .blk:first-child > h3.subhead",
@@ -210,11 +217,14 @@ async function replyChrome(reply: Locator): Promise<{
     const firstLine = merged[0]!;
     return {
       avCenter: (a.top + a.bottom) / 2,
+      avTop: a.top,
+      avLeft: a.left,
       avBottom: a.bottom,
       firstCenter: (firstLine.top + firstLine.bottom) / 2,
       firstTop: firstLine.top,
       inline: text.tagName !== "LI",
       lineCount: merged.length,
+      secondLeft: merged.length >= 2 ? merged[1]!.left : null,
       secondRight: merged.length >= 2 ? merged[1]!.right : null,
       secondTop: merged.length >= 2 ? merged[1]!.top : null,
       bands: merged,
@@ -223,13 +233,6 @@ async function replyChrome(reply: Locator): Promise<{
       first: firstLine,
     };
   });
-}
-
-function intersects(
-  a: { top: number; left: number; bottom: number; right: number },
-  b: { top: number; left: number; bottom: number; right: number },
-): boolean {
-  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
 
 interface Reply {
@@ -273,6 +276,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     createSeededDemoReview(dataDir, "l4-slower-page");
     createSeededDemoReview(dataDir, "l4-slower-conv");
     createSeededDemoReview(dataDir, "l4-nesting");
+    createSeededDemoReview(dataDir, "l4-declutter");
     svc = await startService(dataDir, { agent: "replay", label: "l4demo" });
     // These journeys assert auto-written go-deeper cards, which need the
     // setting on (off by default since #389); the Simplify press needs
@@ -527,6 +531,21 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await noteComposer.getByRole("button", { name: "Save" }).click();
       const note = page.locator(`${file} .ithread[data-thread]`, { hasText: "A note here." });
       await expect.soft(note).toBeVisible({ timeout: 30_000 });
+      // Issue #457: no reserved band in reviewer threads either — the
+      // measure runs divider bottom to the comment's first text line
+      // (~18px normal: divider margin + reply padding + text offset).
+      const noteGap = await note.evaluate((sec) => {
+        const head = sec.querySelector(":scope > .thd");
+        const text = sec.querySelector(":scope > .turn > .spike-reply > p");
+        if (!(head instanceof HTMLElement) || !(text instanceof HTMLElement)) return null;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const first = range.getClientRects()[0];
+        if (!first) return null;
+        return first.top - head.getBoundingClientRect().bottom;
+      });
+      expect(noteGap).not.toBeNull();
+      expect.soft(noteGap!, "reviewer thread a normal gap under the divider").toBeLessThanOrEqual(22);
       const thread = page.locator(`${file} section.ithread[data-thread]`, { hasText: "Why here?" });
       await expect.soft(thread).toBeVisible();
       await expect.soft(thread.locator('[data-reply][data-kind="ask"]')).toHaveCount(1);
@@ -1158,7 +1177,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
   });
 
-  test("inline avatars and replies-after-first counts (#331, #315)", async ({ page }) => {
+  test("inline avatars and replies-after-first counts (#331, #315, #457)", async ({ page }) => {
     test.setTimeout(300_000);
     const s = service();
     const reviewId = await createDemoReview(s);
@@ -1190,17 +1209,17 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       // A lone opening comment shows no reply count.
       await expect.soft(lone.locator("[data-count]")).toHaveCount(0);
       // The comment's first line starts on the avatar's line; later lines
-      // wrap back to the thread padding.
+      // stay in the content column (grid, never under the avatar).
       const loneGeo = await firstLineGeometry(loneReply);
       expect(loneGeo).not.toBeNull();
       expect.soft(Math.abs(loneGeo!.dTop)).toBeLessThanOrEqual(6);
       expect.soft(loneGeo!.firstLeft).toBeGreaterThanOrEqual(loneGeo!.avRight - 2);
       expect.soft(loneGeo!.lines).toBeGreaterThan(1);
-      expect.soft(loneGeo!.pLeft).toBeLessThan(loneGeo!.avRight - 2);
+      expect.soft(Math.abs(loneGeo!.pLeft - loneGeo!.firstLeft), "later lines stay in the content column").toBeLessThanOrEqual(2);
     });
 
     let commentId = "";
-    await test.step("a comment plus one answer shows '1 reply' with a centred avatar", async () => {
+    await test.step("a comment plus one answer shows '1 reply' with a top-aligned avatar", async () => {
       await selectAndClick(page, "#C-problem", "server", '[data-act="note"]');
       const composer2 = page.locator("#C-problem .ithread[data-pending-thread]");
       await expect.soft(composer2).toBeVisible({ timeout: 10_000 });
@@ -1231,7 +1250,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       expect.soft(Math.abs(ansGeo!.dTop)).toBeLessThanOrEqual(6);
       expect.soft(ansGeo!.firstLeft).toBeGreaterThanOrEqual(ansGeo!.avRight - 2);
       if (ansGeo!.lines > 1) {
-        expect.soft(ansGeo!.pLeft).toBeLessThan(ansGeo!.avRight - 2);
+        expect.soft(Math.abs(ansGeo!.pLeft - ansGeo!.firstLeft), "later lines stay in the content column").toBeLessThanOrEqual(2);
       }
     });
 
@@ -1244,7 +1263,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
   });
 
-  test("reply chrome: controls never overlap, chips never empty, avatars centred (#336)", async ({ page }) => {
+  test("reply chrome: controls never overlap, chips never empty, avatars top-aligned (#336, #457)", async ({ page }) => {
     test.setTimeout(300_000);
     const s = service();
     const reviewId = await createDemoReview(s);
@@ -1292,7 +1311,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       }
     });
 
-    await test.step("avatars centre on their first line; the hovered toolbar clears the text", async () => {
+    await test.step("avatars top-align with their first line; the hovered toolbar clears the text", async () => {
       const thread = page.locator(`#C-problem section.ithread[data-thread="${threadId}"]`);
       const human = thread.locator('[data-reply][data-kind="comment"]').first();
       const answer = thread.locator("[data-ask-answer]").first();
@@ -1323,27 +1342,66 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         }
       };
 
+      // Issue #457: one shared avatar column — every message's avatar
+      // sits at the same x; wrapped lines stay in the content column
+      // (never under the avatar); the first line uses the full width
+      // (no reserved gap); the bar floats above the first line.
+      const expectSharedColumn = (
+        geo: NonNullable<Awaited<ReturnType<typeof replyChrome>>>,
+        what: string,
+      ): void => {
+        if (geo.lineCount >= 2 && geo.secondLeft !== null) {
+          expect.soft(
+            Math.abs(geo.secondLeft - geo.first.left),
+            `${what}: wrapped lines start at the content column`,
+          ).toBeLessThanOrEqual(4);
+          // The regression reserved ~250px beside the first line;
+          // word-wrap slack past the second line is far smaller.
+          expect.soft(
+            geo.first.right,
+            `${what}: first line as wide as the second`,
+          ).toBeGreaterThanOrEqual(geo.secondRight! - 64);
+        }
+        if (geo.ctl) {
+          expect.soft(
+            geo.ctl.bottom,
+            `${what}: bar floats above the first line`,
+          ).toBeLessThanOrEqual(geo.first.top + 1);
+        }
+      };
+
       const humanGeo = await replyChrome(human);
       expect(humanGeo, "human chrome measurable").not.toBeNull();
       expect.soft(humanGeo!.inline, "human comment flows inline").toBe(true);
+      // Issue #457: one avatar column — avatar top aligns with the
+      // first text line's top (no per-kind centring offsets).
       expect.soft(
-        Math.abs(humanGeo!.avCenter - humanGeo!.firstCenter),
-        "human avatar centred",
-      ).toBeLessThanOrEqual(2);
+        Math.abs(humanGeo!.avTop - humanGeo!.firstTop),
+        "human avatar top-aligned",
+      ).toBeLessThanOrEqual(3);
+      expectSharedColumn(humanGeo!, "human comment");
       const ansGeo = await replyChrome(answer);
       expect(ansGeo, "agent chrome measurable").not.toBeNull();
       if (ansGeo!.inline) {
         expect.soft(
-          Math.abs(ansGeo!.avCenter - ansGeo!.firstCenter),
-          "agent avatar centred",
-        ).toBeLessThanOrEqual(2);
+          Math.abs(ansGeo!.avTop - ansGeo!.firstTop),
+          "agent avatar top-aligned",
+        ).toBeLessThanOrEqual(3);
         expectFullSecondLine(ansGeo!, "agent answer");
       } else {
+        // Lists flow in the content column too (grid, never the old
+        // float fallback below the avatar).
         expect.soft(
-          ansGeo!.firstTop,
-          "list-first answer starts below the avatar",
-        ).toBeGreaterThanOrEqual(ansGeo!.avBottom - 2);
+          Math.abs(ansGeo!.avTop - ansGeo!.firstTop),
+          "agent avatar top-aligned (list-first)",
+        ).toBeLessThanOrEqual(4);
       }
+      expectSharedColumn(ansGeo!, "agent answer");
+      // Every avatar in the thread shares one gutter column.
+      expect.soft(
+        Math.abs(humanGeo!.avLeft - ansGeo!.avLeft),
+        "avatars share one column",
+      ).toBeLessThanOrEqual(1);
       // Hover, then assert the toolbar is revealed before measuring —
       // no fixed sleep (#363 B2).
       await answer.hover();
@@ -1351,18 +1409,23 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       const hovered = await replyChrome(answer);
       expect(hovered?.ctl, "toolbar present").not.toBeNull();
       expect.soft(
-        intersects(hovered!.ctl!, hovered!.first),
-        "toolbar clear of first line",
-      ).toBe(false);
+        hovered!.ctl!.bottom,
+        "hovered bar floats above the first line",
+      ).toBeLessThanOrEqual(hovered!.first.top + 1);
       // The explain reply is prose-first by its recording: the agent
-      // avatar centres on its first line.
+      // avatar top-aligns with its first line.
       const explGeo = await replyChrome(expl);
       expect(explGeo, "explain chrome measurable").not.toBeNull();
       expect.soft(explGeo!.inline, "explain reply flows inline").toBe(true);
       expect.soft(
-        Math.abs(explGeo!.avCenter - explGeo!.firstCenter),
-        "explain avatar centred",
-      ).toBeLessThanOrEqual(2);
+        Math.abs(explGeo!.avTop - explGeo!.firstTop),
+        "explain avatar top-aligned",
+      ).toBeLessThanOrEqual(3);
+      expect.soft(
+        Math.abs(explGeo!.avLeft - ansGeo!.avLeft),
+        "explain avatar shares the column",
+      ).toBeLessThanOrEqual(1);
+      expectSharedColumn(explGeo!, "explain reply");
       expectFullSecondLine(explGeo!, "explain reply");
     });
   });
@@ -1848,11 +1911,14 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await expect.soft(mine).toBeVisible({ timeout: 15_000 });
     });
 
-    await test.step("the reverse link scrolls to the highlight and flashes it", async () => {
+    await test.step("the quote line scrolls to the highlight and flashes it (#457)", async () => {
       const mine = page.locator(`#C-problem section.ithread[data-thread="${threadId}"]`);
-      const srcLink = mine.locator('[data-src-link]').first();
-      await expect.soft(srcLink).toBeVisible();
-      await srcLink.click();
+      // Issue #457: the whole quote line is the passage link — the
+      // per-answer eye button is gone.
+      await expect.soft(mine.locator('[data-src-link]')).toHaveCount(0);
+      const jump = mine.locator('[data-jump-thread]').first();
+      await expect.soft(jump).toBeVisible();
+      await jump.click();
       // Agent threads carry no inline highlight of their own, so the link
       // falls back to the margin marker's line and flashes that instead.
       const margin = page.locator(`[data-thr-margin~="${threadId}"]`);
@@ -2047,18 +2113,17 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         if (liveIds.length === 0) break;
         const victim = liveIds[0]!;
         // Target the server's victim by id (the DOM can lag the last
-        // patch), and only a Delete the hover actually revealed: an ask
-        // turn carries a second, hidden one on its question row.
+        // patch). An ask turn carries a second Delete on its question
+        // row: target the answer row's, since #457 keeps hidden bars
+        // Playwright-visible (opacity-only, so keyboard focus can reach
+        // them) and the question row's would resolve first.
         const turn = mine.locator(`:scope > .turn[data-turn="${victim}"]`);
         await expect(turn).toBeVisible({ timeout: 15_000 });
-        // Target the server's victim by id (the DOM can lag the last
-        // patch), and only a Delete the hover actually revealed: an ask
-        // turn carries a second, hidden one on its question row. Re-hover
-        // inside the retry (same reason as above): a shift under a
-        // stationary mouse hides the button again.
+        // Re-hover inside the retry (same reason as before): a shift
+        // under a stationary mouse hides the button again.
         const turnDel = turn
+          .locator(':scope > .spike-reply:not(.ask-question)')
           .getByRole("button", { name: "Delete reply" })
-          .filter({ visible: true })
           .first();
         await expect(async () => {
           await turn.hover();
@@ -2080,7 +2145,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
   });
 
-  test("reply footer: inline code chips, no label, icon reverse link (#381)", async ({ page }) => {
+  test("reply footer: arrow links with inline code, no label, quote line links the anchor (#381, #457)", async ({ page }) => {
     test.setTimeout(300_000);
     // The re-recorded answers that carry two follow-ups all open with
     // fused narration, which the repair turn replaces with the
@@ -2121,7 +2186,10 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     const footer = mine.locator(".follow").first();
     await expect(footer).toBeVisible({ timeout: 15_000 });
 
-    await test.step("chips render inline code with no literal backticks, and no label", async () => {
+    await test.step("follow-ups render as arrow links with inline code, and no label", async () => {
+      // Issue #457: thread follow-ups are plain arrow links after the
+      // answer (indented to the text column), not dashed chips — but
+      // the same buttons with the same inline-code labels.
       const chips = footer.locator("button");
       await expect.soft(chips).toHaveCount(2);
       const long = chips.filter({ hasText: "leave that value untouched" });
@@ -2130,14 +2198,291 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         expect.soft((await chip.innerText()).includes("`")).toBe(false);
       }
       await expect.soft(footer).not.toContainText("Follow up:");
+      const arrow = await long.evaluate((el) => getComputedStyle(el, "::before").content);
+      expect.soft(arrow).toContain("→");
     });
 
-    await test.step("the quoted-passage button is icon-only and carries the anchor link", async () => {
-      // Like the tour #381 frame: the button shows no label, just the
-      // icon, and names the anchor it would reveal.
-      const rev = mine.getByRole("button", { name: "Show the quoted passage" }).first();
+    await test.step("clicking a follow-up asks it in the same thread", async () => {
+      const s = service();
+      const before = (await threads(s, "l4-explain")).find((t) => t.id === "x-seed")?.replies.length ?? 0;
+      await footer.locator("button").first().click();
+      await expect
+        .soft.poll(async () => (await threads(s, "l4-explain")).find((t) => t.id === "x-seed")?.replies.length ?? 0, {
+          timeout: 90_000,
+        })
+        .toBeGreaterThan(before);
+      await expect.soft(mine.locator("[data-reply] .exp-b").last()).not.toBeEmpty({ timeout: 60_000 });
+    });
+
+    await test.step("the quote line links the passage (no per-answer eye button)", async () => {
+      // Issue #457: the whole quote line is the passage link; each
+      // answer carries no reverse-link button of its own.
+      await expect.soft(mine.locator("[data-src-link]")).toHaveCount(0);
+      const rev = mine.getByRole("button", { name: "Show in guide" }).first();
       await expect.soft(rev).toBeVisible();
-      await expect.soft(rev).toHaveAttribute("data-src-link", /.+/);
+      await expect.soft(rev).toHaveAttribute("data-jump-thread", /.+/);
+    });
+  });
+
+  test("ask thread declutter: quote line, hover bar, arrow follow-ups (#457)", async ({ page }) => {
+    test.setTimeout(300_000);
+    // The seeded x-seed answer carries a follow-up block, so one thread
+    // covers every clause. It runs on its own seeded review
+    // (l4-declutter): the #381 test edits l4-explain's stored x-seed
+    // and appends a turn to it, and the service caches loaded
+    // snapshots, so sharing that thread made each test's geometry
+    // depend on which one ran first. Geometry
+    // asserts need the 1440 column (the tour frame shares this text and
+    // viewport, so both wrap identically).
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openReview(page, "l4-declutter");
+    const mine = page.locator('section.ithread[data-thread="x-seed"]');
+    await expect(mine).toBeVisible({ timeout: 30_000 });
+    const firstAnswer = mine.locator('[data-kind="ask"], [data-kind="explain"]').first();
+    await expect(firstAnswer.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
+
+    await test.step("no eye button; the quote line is the passage link", async () => {
+      await expect.soft(mine.locator("[data-src-link]")).toHaveCount(0);
+      const jump = mine.getByRole("button", { name: "Show in guide" });
+      await expect.soft(jump).toBeVisible();
+      await expect.soft(jump).toHaveAttribute("data-tip", "Show in guide");
+      await expect.soft(jump).toContainText("On “");
+    });
+
+    await test.step("clicking the quote line reveals and flashes the passage", async () => {
+      await mine.getByRole("button", { name: "Show in guide" }).click();
+      const flash = page.locator("mark.anc.flash, [data-thr-margin].flash").first();
+      await expect.soft(flash).toBeVisible({ timeout: 15_000 });
+    });
+
+    await test.step("Enter on the quote line reveals the passage too", async () => {
+      // Wait out the click's flash first (a poll, never a sleep), so the
+      // flash below can only come from the keyboard activation.
+      await expect
+        .poll(async () => page.locator("mark.anc.flash, [data-thr-margin].flash").count(), { timeout: 10_000 })
+        .toBe(0);
+      const jump = mine.getByRole("button", { name: "Show in guide" });
+      await jump.focus();
+      await page.keyboard.press("Enter");
+      const flash = page.locator("mark.anc.flash, [data-thr-margin].flash").first();
+      await expect.soft(flash).toBeVisible({ timeout: 15_000 });
+    });
+
+    await test.step("the bar hides until hover or focus, then shows above the text", async () => {
+      const ctl = firstAnswer.locator(":scope > .ctl");
+      // Opacity-only hiding (#457): Playwright calls opacity 0 visible,
+      // so read the computed opacity (a poll, never a sleep).
+      const opacity = (): Promise<string> => ctl.evaluate((el) => getComputedStyle(el).opacity);
+      await page.mouse.move(0, 0);
+      await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("0");
+      await firstAnswer.hover();
+      await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("1");
+      // One synchronous read: the bar floats above the first line in
+      // the inter-message gap, so the first line uses the full width.
+      const geo = await replyChrome(firstAnswer);
+      expect(geo, "answer chrome measurable").not.toBeNull();
+      expect(geo?.ctl, "toolbar present").not.toBeNull();
+      expect.soft(geo!.ctl!.bottom, "bar floats above the first line").toBeLessThanOrEqual(geo!.first.top + 1);
+      if (geo!.lineCount >= 2 && geo!.secondRight !== null) {
+        expect.soft(geo!.first.right, "first line as wide as the second").toBeGreaterThanOrEqual(geo!.secondRight - 64);
+      }
+      // The first turn's bar floats in the divider gap, left of the
+      // header's icon buttons: the two never overlap, so every header
+      // button and every bar button hit-tests to itself while the bar
+      // shows (a covered copy/slower button made older journeys burn
+      // their whole timeout on an intercepted click).
+      const hits = await page.evaluate(() => {
+        const sec = 'section.ithread[data-thread="x-seed"]';
+        const bar = document.querySelector(`${sec} > .turn > .spike-reply > .ctl`);
+        const head = [...document.querySelectorAll(`${sec} .thr-head .ib`)];
+        if (!(bar instanceof HTMLElement) || head.length === 0) return null;
+        const bb = bar.getBoundingClientRect();
+        const centreHits = (el: Element): boolean => {
+          const r = el.getBoundingClientRect();
+          const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return top !== null && (top === el || el.contains(top));
+        };
+        return {
+          shown: getComputedStyle(bar).opacity === "1",
+          overlap: head.some((el) => {
+            const r = el.getBoundingClientRect();
+            return bb.left < r.right && r.left < bb.right && bb.top < r.bottom && r.top < bb.bottom;
+          }),
+          headOk: head.every(centreHits),
+          barOk: [...bar.querySelectorAll("button")].every(centreHits),
+        };
+      });
+      expect(hits).not.toBeNull();
+      expect.soft(hits!.shown, "bar shown while measuring").toBe(true);
+      expect.soft(hits!.overlap, "bar clears the header buttons").toBe(false);
+      expect.soft(hits!.headOk, "header buttons stay clickable").toBe(true);
+      expect.soft(hits!.barOk, "every bar button is clickable").toBe(true);
+      // Focus-within reveals it too (keyboard readers; touch taps
+      // land on focusable content or pin the bar via tap).
+      await page.mouse.move(0, 0);
+      await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("0");
+      await ctl.locator("button").first().focus();
+      await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("1");
+    });
+
+    await test.step("no blank band: the first message sits a normal gap under the divider", async () => {
+      // Hidden bars reserve nothing. The measure runs divider bottom
+      // (the .thd box bottom, divider included) to the first reply's
+      // first text line top: normal is ~18px (6px divider margin + 10px
+      // reply padding + ~2px text offset), so 22px of slack still
+      // catches the old 30–40px reserved band.
+      const gap = await mine.evaluate((sec) => {
+        const head = sec.querySelector(":scope > .thd");
+        const text =
+          sec.querySelector(":scope > .turn > .spike-reply > .qband > p") ??
+          sec.querySelector(":scope > .turn > .spike-reply > p") ??
+          sec.querySelector(":scope > .turn > .spike-reply > .exp-b .blk:first-child > p.prose");
+        if (!(head instanceof HTMLElement) || !(text instanceof HTMLElement)) return null;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const first = range.getClientRects()[0];
+        if (!first) return null;
+        return first.top - head.getBoundingClientRect().bottom;
+      });
+      expect(gap).not.toBeNull();
+      expect.soft(gap!, "first message a normal gap under the divider").toBeLessThanOrEqual(22);
+    });
+
+    await test.step("each answer has its own bar; follow-ups sit after the answer", async () => {
+      const box = mine.getByPlaceholder(/Ask a follow-up/);
+      await expect.soft(box).toBeVisible({ timeout: 15_000 });
+      await box.fill("Does a cookie header change this?");
+      await mine.getByRole("button", { name: "Reply", exact: true }).click();
+      await expect
+        .soft.poll(async () => mine.locator('[data-kind="ask"], [data-kind="explain"]').count(), { timeout: 90_000 })
+        .toBeGreaterThanOrEqual(2);
+      await expect.soft(mine.locator("[data-reply] .exp-b").last()).not.toBeEmpty({ timeout: 60_000 });
+      // One bar per filled answer, each hidden until revealed; every
+      // avatar shares one gutter column.
+      const agentReplies = mine.locator('[data-kind="ask"], [data-kind="explain"]');
+      await expect
+        .soft(mine.locator('[data-kind="ask"] > .ctl, [data-kind="explain"] > .ctl'))
+        .toHaveCount(await agentReplies.count(), { timeout: 30_000 });
+      const avLefts = await mine.locator(":scope .spike-reply > .av").evaluateAll((els) =>
+        els.map((el) => Math.round(el.getBoundingClientRect().left)),
+      );
+      expect.soft(new Set(avLefts).size, "avatars share one column").toBe(1);
+      // Follow-ups come after the answer as links, not dashed chips.
+      const footer = mine.locator(".follow").first();
+      await expect.soft(footer).toBeVisible({ timeout: 15_000 });
+      const answerTop = (await firstAnswer.boundingBox())?.y ?? 0;
+      const footTop = (await footer.boundingBox())?.y ?? -1;
+      expect.soft(footTop).toBeGreaterThan(answerTop + 20);
+      const border = await footer
+        .locator("button")
+        .first()
+        .evaluate((el) => getComputedStyle(el).borderTopStyle);
+      expect.soft(border).not.toBe("dashed");
+    });
+
+    await test.step("long question: the bar clears wrapped question and answer text", async () => {
+      // A question that wraps to a full last line: the answer's bar (in
+      // its in-flow slot above the answer) must sit below the question's
+      // last text line and above the answer's first line — covering no
+      // glyph, whatever the question length.
+      const longQ =
+        "Does a cookie header change this, and what about every other folded header that passes " +
+        "through the same unfolding path in this build? Is that really covered anywhere today?";
+      const box = mine.getByPlaceholder(/Ask a follow-up/);
+      await expect.soft(box).toBeVisible({ timeout: 15_000 });
+      await box.fill(longQ);
+      await mine.getByRole("button", { name: "Reply", exact: true }).click();
+      const turn = mine.locator(":scope > .turn").last();
+      const q = turn.locator("[data-ask-question]");
+      const a = turn.locator("[data-ask-answer]");
+      await expect.soft(a.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
+      await expect.soft(q).toContainText("same unfolding path in this build", { timeout: 30_000 });
+      await a.hover();
+      await expect
+        .poll(
+          () =>
+            a.evaluate((ans) => {
+              const c = ans.querySelector(":scope > .ctl");
+              return c ? getComputedStyle(c as HTMLElement).opacity : "missing";
+            }),
+          { timeout: 10_000 },
+        )
+        .toBe("1");
+      // One synchronous read: line boxes come from a Range over the
+      // text nodes — never the bubble box.
+      const placed = await a.evaluate((answer) => {
+        const bar = answer.querySelector(":scope > .ctl");
+        if (!(bar instanceof HTMLElement) || getComputedStyle(bar).opacity !== "1") return null;
+        const linesOf = (root: Element | null): DOMRect[] => {
+          if (!(root instanceof HTMLElement)) return [];
+          const range = document.createRange();
+          range.selectNodeContents(root);
+          const groups: DOMRect[][] = [];
+          for (const r of Array.from(range.getClientRects())) {
+            const band = groups.find(
+              (b) => r.top <= Math.max(...b.map((x) => x.bottom)) - 2 && r.bottom >= Math.min(...b.map((x) => x.top)) + 2,
+            );
+            if (band) band.push(r as DOMRect);
+            else groups.push([r as DOMRect]);
+          }
+          return groups.map(
+            (g) =>
+              ({
+                top: Math.min(...g.map((r) => r.top)),
+                left: Math.min(...g.map((r) => r.left)),
+                bottom: Math.max(...g.map((r) => r.bottom)),
+                right: Math.max(...g.map((r) => r.right)),
+              }) as DOMRect,
+          );
+        };
+        const turnEl = answer.closest(".turn");
+        const qLines = linesOf(turnEl?.querySelector(":scope [data-ask-question] .qband > p") ?? null);
+        const aSelf = answer.querySelector(":scope > .exp-b .blk:first-child > p.prose") ??
+          answer.querySelector(":scope > .exp-b .blk:first-child > h3.subhead") ??
+          answer.querySelector(":scope > .exp-b .blk:first-child li");
+        const aLines = linesOf(aSelf);
+        if (qLines.length === 0 || aLines.length === 0) return null;
+        const bb = bar.getBoundingClientRect();
+        const qLast = qLines[qLines.length - 1]!;
+        return {
+          barTop: bb.top,
+          barBottom: bb.bottom,
+          qCount: qLines.length,
+          qFirstRight: qLines[0]!.right,
+          qLastRight: qLast.right,
+          qLastBottom: qLast.bottom,
+          aFirstTop: aLines[0]!.top,
+        };
+      });
+      expect(placed).not.toBeNull();
+      // The setup itself must be real: the question wraps, and its last
+      // line fills the bubble (otherwise the clearance proves nothing).
+      expect.soft(placed!.qCount, "question wraps to several lines").toBeGreaterThanOrEqual(2);
+      expect.soft(
+        placed!.qLastRight,
+        "last question line fills the bubble",
+      ).toBeGreaterThanOrEqual(placed!.qFirstRight - 64);
+      expect.soft(
+        placed!.barTop,
+        "bar below the question's last text line",
+      ).toBeGreaterThanOrEqual(placed!.qLastBottom - 1);
+      expect.soft(
+        placed!.barBottom,
+        "bar above the answer's first text line",
+      ).toBeLessThanOrEqual(placed!.aFirstTop + 1);
+      // Both avatars top-align with their first text line (±4px).
+      const qGeo = await replyChrome(q);
+      expect(qGeo, "question chrome measurable").not.toBeNull();
+      expect.soft(
+        Math.abs(qGeo!.avTop - qGeo!.firstTop),
+        "question avatar top-aligned",
+      ).toBeLessThanOrEqual(4);
+      const aGeo = await replyChrome(a);
+      expect(aGeo, "answer chrome measurable").not.toBeNull();
+      expect.soft(
+        Math.abs(aGeo!.avTop - aGeo!.firstTop),
+        "answer avatar top-aligned",
+      ).toBeLessThanOrEqual(4);
     });
   });
 });
