@@ -586,6 +586,13 @@ export async function resolveHead(
   if (opts.pr !== undefined) {
     const info = await fetchPrInfo(runner, repoPath, opts.pr);
     await fetchPrHead(runner, repoPath, opts.pr, info.headRefName);
+    // #459: refresh computes the merge-base against the PR's current base
+    // tip — fetch it too (best effort), or a stale `origin/<base>` silently
+    // inflates the stored commits and diff. Ingest already fetches head +
+    // base together (`fetchPrHeadAndBase`); this is the refresh-side half.
+    if (info.baseRefName) {
+      await bestEffortFetch(runner, repoPath, info.baseRefName);
+    }
     let headSha = info.headRefOid;
     if (!headSha) {
       const local = await runGit(runner, ["rev-parse", info.headRefName], repoPath);
