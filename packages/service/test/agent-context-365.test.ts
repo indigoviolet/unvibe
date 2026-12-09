@@ -475,8 +475,9 @@ describe("minimal Ask/Explain turns (issue #365)", () => {
       expect(plainTurn).not.toContain("## Selected text");
       expect(plainTurn).not.toContain("same-version quote");
 
-      // Newer version with a recorded delta: a follow-up in the same
-      // (v1-anchored) thread carries the changed hunk IDs.
+      // Newer version with a recorded delta outside this thread: the
+      // follow-up carries the count line, not the unrelated hunk ID
+      // (#458: only the thread's own hunks ride along).
       await ctx.reviews.mutate(id, (draft) => {
         draft.version.n = 2;
         draft.sinceHunks = { added: [], changed: ["h:conn:deadbeef"] };
@@ -489,7 +490,8 @@ describe("minimal Ask/Explain turns (issue #365)", () => {
       expect(followup.status).toBe(200);
       if (followup.json.jobId) await waitForJob(ctx, followup.json.jobId as string);
       const turn = questionPrompts(agents).at(-1)!;
-      expect(turn).toContain("h:conn:deadbeef");
+      expect(turn).not.toContain("h:conn:deadbeef");
+      expect(turn).toContain("1 other hunk changed since this turn's version");
       expect(turn).not.toContain("(no changes)");
     } finally {
       await app.close();

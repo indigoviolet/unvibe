@@ -17,7 +17,7 @@ import type { SessionManager } from "../../sessions/manager.js";
 import type { SettingsStore } from "../../settings/index.js";
 import type { SharedContextService } from "../../sharedctx/service.js";
 import {
-  changedHunksForTurn,
+  changedHunksSection,
   findBlock,
   itemIdForAnchor,
   l4Variables,
@@ -164,6 +164,8 @@ export interface MinimalTurnInput {
   itemIdOverride?: string;
   /** The chip's recorded offsets win over the anchor's. */
   offsetsOverride?: { start: number; end: number };
+  /** Issue #458: the thread, when one exists, narrows the changed-hunks list. */
+  thread?: Thread;
 }
 
 export function minimalTurnVariables(
@@ -171,7 +173,7 @@ export function minimalTurnVariables(
   anchor: Anchor,
   input: MinimalTurnInput,
 ): Record<string, unknown> {
-  const changed = changedHunksForTurn(snapshot, anchor);
+  const changed = changedHunksSection(snapshot, anchor, input.thread);
   return {
     // The full selection travels verbatim: unlike the old prompt there
     // is no host block below to hold a truncated tail.
@@ -179,7 +181,7 @@ export function minimalTurnVariables(
     item_id: input.itemIdOverride ?? itemIdForAnchor(snapshot, anchor),
     offsets: offsetsTextFor(anchor, input.offsetsOverride),
     ...(input.threadText !== undefined ? { thread: input.threadText } : {}),
-    changed_hunks: changed.length > 0 ? changed.join("\n") : "(no changes)",
+    changed_hunks: changed,
     message: input.message,
   };
 }
@@ -220,10 +222,10 @@ export function minimalFollowupVariables(
       ].join("\n")
     : `This is turn [[${ownRef}]] in thread [[${threadRef}]], following the turns above. ` +
       `The session already holds the selection, the item and the earlier turns — answer only what is new.`;
-  const changed = changedHunksForTurn(snapshot, anchor);
+  const changed = changedHunksSection(snapshot, anchor, thread);
   return {
     followup,
-    changed_hunks: changed.length > 0 ? changed.join("\n") : "(no changes)",
+    changed_hunks: changed,
     message: input.message,
   };
 }
