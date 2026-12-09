@@ -40,7 +40,7 @@ class StubRunner {
     this.prompts.push({ sessionId: session.id, text });
     yield* textEvents("ready");
   }
-  async close(_session: Session): Promise<void> {}
+  async close(): Promise<void> {}
 }
 
 const KEY = {
