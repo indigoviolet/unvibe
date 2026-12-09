@@ -192,17 +192,37 @@ async function buildFiles(
   });
 }
 
+/** #459: `main` (gh's bare base name) and `origin/main` (the resolved ref)
+ * name the same base — compare without the remote prefix so a matching
+ * base does not re-resolve for nothing. Pure. */
+function sameBaseRef(a: string, b: string): boolean {
+  const strip = (s: string): string => (s.startsWith("origin/") ? s.slice("origin/".length) : s);
+  return strip(a) === strip(b);
+}
+
 async function resolveNewBase(
   runner: CommandRunner,
   repoPath: string,
+  currentBaseRef: string,
   oldBaseRef: string,
   newHead: string,
 ): Promise<{ baseRef: string; mergeBaseSha: string }> {
+  // #459: the PR's CURRENT base (from gh) comes first — the stored base may
+  // name a branch the PR no longer targets (stacked base merged, PR
+  // retargeted). The stored ref stays as a fallback so a missing current
+  // base still refreshes against the best base found rather than failing.
   // #93: the stored base may be a bare branch name whose clone only has
   // `origin/<base>` (stacked PR) — try the shared origin-first candidates.
   const seen = new Set<string>();
   const candidates: string[] = [];
-  for (const c of [...baseRefCandidates(oldBaseRef), "origin/main", "origin/master", "main", "master"]) {
+  for (const c of [
+    ...baseRefCandidates(currentBaseRef),
+    ...baseRefCandidates(oldBaseRef),
+    "origin/main",
+    "origin/master",
+    "main",
+    "master",
+  ]) {
     if (!c || seen.has(c)) continue;
     seen.add(c);
     candidates.push(c);
@@ -385,11 +405,15 @@ async function refreshReviewInner(
 
   const oldVersion = snapshot.version;
   const oldFiles = snapshot.files;
-  const base = await resolveNewBase(deps.runner, repoPath, oldVersion.baseRef, head.headSha);
+  // #459: the merge-base is computed against the PR's current base tip
+  // (fetched above in `resolveHead`), not the stored base the PR may no
+  // longer target. Branch reviews keep the ingested base.
+  const currentBaseRef = row.prNumber !== null && head.baseRef ? head.baseRef : oldVersion.baseRef;
+  const base = await resolveNewBase(deps.runner, repoPath, currentBaseRef, oldVersion.baseRef, head.headSha);
   // PR reviews track the PR's base branch; branch reviews keep the ingested base.
   const newBaseRef = row.prNumber !== null && head.baseRef ? head.baseRef : base.baseRef;
   let newBaseSha = base.mergeBaseSha;
-  if (row.prNumber !== null && head.baseRef && head.baseRef !== base.baseRef) {
+  if (row.prNumber !== null && head.baseRef && !sameBaseRef(head.baseRef, base.baseRef)) {
     // #93: same origin-first merge-base as ingest, through the shared helper.
     try {
       const resolved = await resolvePrMergeBase(deps.runner, repoPath, head.baseRef, head.headSha);

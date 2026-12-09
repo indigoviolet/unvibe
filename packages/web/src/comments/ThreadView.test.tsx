@@ -442,16 +442,18 @@ describe("ThreadView per-reply delete + quote chip (issue #364)", () => {
     }
   });
 
-  test("each answer carries a reverse link to its quoted passage", () => {
+  test("the quote line (not each answer) links back to the quoted passage", () => {
+    // Issue #457: the per-answer eye button is gone — the whole quote
+    // line is the passage link (jump icon + muted quote, one per thread).
     const t = askThread();
     const { container } = render(<MemoryRouter><ThreadView reviewId={REVIEW_ID} thread={t} /></MemoryRouter>);
-    const link = container.querySelector('[data-src-link="ans_ask1"]');
-    expect(link).not.toBeNull();
-    // Issue #381: icon-only — same tooltip and accessible name, no text.
-    expect(link?.getAttribute("aria-label")).toBe("Show the quoted passage");
-    expect(link?.getAttribute("data-tip")).toBe("Show the quoted passage");
-    expect(link?.querySelector("svg")).not.toBeNull();
-    expect(link?.textContent).toBe("");
+    expect(container.querySelector("[data-src-link]")).toBeNull();
+    const jump = container.querySelector(`[data-jump-thread="${t.id}"]`);
+    expect(jump).not.toBeNull();
+    expect(jump?.getAttribute("aria-label")).toBe("Show in guide");
+    expect(jump?.getAttribute("data-tip")).toBe("Show in guide");
+    expect(jump?.querySelector("svg")).not.toBeNull();
+    expect(jump?.textContent).toContain("On \u201c");
   });
 
   test("a tombstoned turn stays in place with Undelete; counts skip it", () => {

@@ -51,7 +51,7 @@ async function initRepo(featureCommits: number): Promise<string> {
   return repoDir;
 }
 
-async function waitForGuideCards(svc: RunningService, reviewId: string, timeoutMs = 90_000): Promise<void> {
+async function waitForGuideCards(svc: RunningService, reviewId: string, timeoutMs = 60_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const snap = await apiJson(svc, "GET", `/api/reviews/${reviewId}`);
@@ -86,7 +86,7 @@ test.describe("J431 long commit list, guide a few back", () => {
   });
 
   test("guide entry and guide row visible on open; rows show sha, subject and time", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
@@ -168,7 +168,7 @@ test.describe("J431 short commit list", () => {
   });
 
   test("a short list fits whole: every row with its time is in view", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);

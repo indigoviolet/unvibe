@@ -116,14 +116,14 @@ test.describe("L2 open and read", () => {
   });
 
   test("demo opens non-degraded, guide reads, citation reveals diff, reload keeps", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
 
     await test.step("the reader job finishes done with no degraded reason", async () => {
       if (!svc) throw new Error("no service");
       type JobRow = { kind: string; state: string; degradedReason?: string; error?: string };
       let reader: JobRow | undefined;
-      const deadline = Date.now() + 90_000;
+      const deadline = Date.now() + 60_000;
       for (;;) {
         const res = await apiJson(svc, "GET", `/api/jobs?review=${reviewId}`);
         reader = (res.json as { jobs: JobRow[] }).jobs.find((j) => j.kind === "reader");
@@ -221,7 +221,7 @@ test.describe("L2 open and read", () => {
   });
 
   test("seeded guide: concept page writes on open, citation reveals, collapse applies", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
 
     await test.step("a concept page writes on open with its stub title", async () => {
@@ -369,7 +369,7 @@ test.describe("L2 diff shapes: huge, empty, merged-equal-base (agent none)", () 
   });
 
   test("scratch repo opens with no agent: diff + metadata, no guide promised", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     await page.goto(`${svc.origin}/review/${ids["scratch"]}?token=${svc.token}`);
     const appFile = `[id="F-${fileKeyForPath("src/app.py")}"]`;
@@ -378,11 +378,11 @@ test.describe("L2 diff shapes: huge, empty, merged-equal-base (agent none)", () 
   });
 
   test("huge diff opens, filter and fold work, header count matches", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     await page.goto(`${svc.origin}/review/${ids["huge"]}?token=${svc.token}`);
     // First and last files eventually render (virtualised or not, they are addressable).
-    await expect.soft(page.locator('[id^="F-src-f0.py"], [id^="F-"]').first()).toBeVisible({ timeout: 120_000 });
+    await expect.soft(page.locator('[id^="F-src-f0.py"], [id^="F-"]').first()).toBeVisible({ timeout: 60_000 });
     const fileCount = await page.locator('[id^="F-"]').count();
     expect.soft(fileCount).toBeGreaterThan(0);
     // Open one hunk's file and fold it.
@@ -403,7 +403,7 @@ test.describe("L2 diff shapes: huge, empty, merged-equal-base (agent none)", () 
   });
 
   test("branch with no changes shows No changes to review, no guide started", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     if (!ids["empty"]) throw new Error("no empty review");
     const jobs = await apiJson(svc, "GET", `/api/jobs?review=${ids["empty"]}`);
@@ -423,7 +423,7 @@ test.describe("L2 diff shapes: huge, empty, merged-equal-base (agent none)", () 
   });
 
   test("merged PR whose head equals its base shows No changes to review", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     if (!ids["merged"]) throw new Error("no merged review");
     await page.goto(`${svc.origin}/review/${ids["merged"]}?token=${svc.token}`);
@@ -438,7 +438,7 @@ test.describe("L2 snapshot, hunk state and WS patch across reload + restart", ()
   let svc: RunningService | null = null;
 
   test("hunk state survives reload and restart, out-of-band PATCH arrives over WS", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l2real-repo-"));
     dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l2real-data-"));
     await makeScratchRepo(repoDir);
@@ -525,7 +525,7 @@ test.describe("L2 snapshot, hunk state and WS patch across reload + restart", ()
 
 test.describe("L2 refresh that empties the diff", () => {
   test("refresh-emptied diff says so in the diff and guide, no banner or versions", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const dir2 = mkdtempSync(path.join(os.tmpdir(), "unvibe-l2empty-repo2-"));
     const data2 = mkdtempSync(path.join(os.tmpdir(), "unvibe-l2empty-data2-"));
     let svc2: RunningService | null = null;
@@ -746,7 +746,7 @@ test.describe("L2 reviews-list progress line (j352)", () => {
   }
 
   test("opening, ingesting, building, done and failed share one under-title line", async ({ page }) => {
-    test.setTimeout(600_000);
+    test.setTimeout(180_000); // Geometry across the live ingest/build phases (measured ~54 s).
     if (!svc) throw new Error("no service");
     await page.setViewportSize({ width: 1440, height: 900 });
     await serviceStart(page, svc, repoId, "acme/app");
@@ -831,7 +831,7 @@ test.describe("L2 reviews-list progress line (j352)", () => {
     if (!reviewId) throw new Error("walk review missing from /api/reviews");
 
     await test.step("building shows hunks-reviewed progress with dots, still no pill", async () => {
-      await waitForStatus(reviewId, (s) => s.guideStatus === "running", 120_000);
+      await waitForStatus(reviewId, (s) => s.guideStatus === "running", 60_000);
       await page.reload();
       const buildingRow = page.locator(`[data-testid="session-${reviewId}"]`);
       await expect.soft(buildingRow).toBeVisible({ timeout: 30_000 });
@@ -844,7 +844,7 @@ test.describe("L2 reviews-list progress line (j352)", () => {
     });
 
     await test.step("done lands the guide with status icons on the right, still no pill", async () => {
-      await waitForStatus(reviewId, (s) => s.guideStatus === "ready", 300_000);
+      await waitForStatus(reviewId, (s) => s.guideStatus === "ready", 120_000);
       await page.reload();
       const doneRow = page.locator(`[data-testid="session-${reviewId}"]`);
       await expect.soft(doneRow).toBeVisible({ timeout: 30_000 });
@@ -963,7 +963,7 @@ test.describe("L2 start dots and review pill agree (j247)", () => {
   }
 
   test("list and snapshot agree through a live pipeline and after it drains", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(120_000); // Watches a live pipeline drain (measured ~25 s).
     if (!svc) throw new Error("no service");
     const created = await apiJson(svc, "POST", "/api/reviews", { repoId: "demo" });
     if (created.status !== 201 && created.status !== 200 && created.status !== 202) {
@@ -975,7 +975,7 @@ test.describe("L2 start dots and review pill agree (j247)", () => {
       if (!svc) throw new Error("no service");
       await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
       const count = page.locator("#reviewbar").getByRole("link", { name: /running, .* queued/ });
-      await expect.soft(count).toBeVisible({ timeout: 90_000 });
+      await expect.soft(count).toBeVisible({ timeout: 60_000 });
       await expect.soft(count).toHaveAttribute("href", `/review/${reviewId}/debug`);
       await count.click();
       await expect.soft(page).toHaveURL(new RegExp(`/review/${reviewId}/debug`));
@@ -1024,7 +1024,6 @@ test.describe("L2 start dots and review pill agree (j247)", () => {
   });
 
   test("list and review agree with stages stuck at running and no live job", async ({ page }) => {
-    test.setTimeout(240_000);
     // Separate service so it can be stopped for seeding. The demo review
     // runs its pipeline to a drained, guided state first.
     const stuckDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l2agree-stuck-"));
@@ -1045,7 +1044,7 @@ test.describe("L2 start dots and review pill agree (j247)", () => {
           const root = pages.find((p) => p.id === "root");
           const live = ((snap.json as { jobs?: L2JobRow[] }).jobs ?? []).filter((j) => L2_LIVE.has(j.state));
           if (root && root.cards.length > 0 && live.length === 0) break;
-          if (Date.now() - start > 120_000) throw new Error("demo pipeline never drained");
+          if (Date.now() - start > 60_000) throw new Error("demo pipeline never drained");
           await new Promise((r) => setTimeout(r, 250));
         }
       }

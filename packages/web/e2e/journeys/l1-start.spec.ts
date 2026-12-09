@@ -118,7 +118,7 @@ async function groupOf(page: Page, title: string): Promise<string | null> {
 
 test.describe("L1 start page shell (mock)", () => {
   test("selector, readiness line, lists follow the repo", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(120_000);
     await test.step("selector lists remembered and detected repos, persisted", async () => {
       await mockStart(page);
       const sel = page.getByLabel("Repo", { exact: true });
@@ -389,7 +389,7 @@ test.describe("L1 start page shell (mock)", () => {
   });
 
   test("PR opener, clone flows, managed clone, fresh install", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     await test.step("PR by number opens a review; a URL for another known repo switches the selector; bad input errors", async () => {
       await mockStart(page);
       // The remembered repo is selected by default; a number opens its PR.
@@ -531,7 +531,7 @@ test.describe("L1 start page shell (mock)", () => {
   });
 
   test("request groups, filters, block layout, kept rows", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     await test.step("review requests split into direct and team, newest first", async () => {
       await mockStart(page);
       await expect.soft(page.getByText("Your PRs")).toBeVisible();
@@ -792,7 +792,6 @@ test.describe("L1 start page PR lists (service)", () => {
 
   // Runs before the demo review exists (see the ordering note above).
   test("author filter reads and filters the requested groups", async ({ page }) => {
-    test.setTimeout(240_000);
     if (!svc) throw new Error("no service");
     await page.setViewportSize({ width: 1440, height: 900 });
     await serviceStart(page, svc, repoIds["filter"]!, "acme/filter");
@@ -843,7 +842,6 @@ test.describe("L1 start page PR lists (service)", () => {
   });
 
   test("load more pages past 30 and typing an author fetches them", async ({ page }) => {
-    test.setTimeout(240_000);
     if (!svc) throw new Error("no service");
     await page.setViewportSize({ width: 1440, height: 900 });
     await serviceStart(page, svc, repoIds["more"]!, "acme/more");
@@ -938,7 +936,6 @@ test.describe("L1 start page PR lists (service)", () => {
   });
 
   test("already-reviewed and typed-author lists (#385)", async ({ page }) => {
-    test.setTimeout(240_000);
     if (!svc) throw new Error("no service");
     await page.setViewportSize({ width: 1440, height: 900 });
     await serviceStart(page, svc, repoIds["reviewed"]!, "acme/reviewed");
@@ -998,7 +995,6 @@ test.describe("L1 start page PR lists (service)", () => {
   });
 
   test("PR lists, badges and the quiet remove", async ({ page }) => {
-    test.setTimeout(240_000);
     if (!svc) throw new Error("no service");
     const repoId = repoIds["prlist"]!;
 
@@ -1072,7 +1068,6 @@ test.describe("L1 start page PR lists (service)", () => {
   });
 
   test("PR state follows refresh with no new commits and no re-ingest", async ({ page }) => {
-    test.setTimeout(240_000);
     if (!svc) throw new Error("no service");
     const flipRepo = repoIds["flip"]!;
     const refreshRepo = repoIds["refresh"]!;
@@ -1240,7 +1235,7 @@ test.describe("L1 start page PR lists (service)", () => {
   });
 
   test("stacked badges, popover and the review bar", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     const stackRepo = repoIds["stack"]!;
     const barRepo = repoIds["bar"]!;
@@ -1557,7 +1552,7 @@ test.describe("L1 progressive start page (#383)", () => {
   });
 
   test("each list lands on its own, kept rows first, one fetch per load", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const active = svc;
     if (!active) throw new Error("no service");
     const fetchLog = path.join(logDir, "fetch.log");
@@ -1625,7 +1620,7 @@ test.describe("L1 progressive start page (#383)", () => {
   });
 
   test("reload keeps every section while all responses are held, then updates in place", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const active = svc;
     if (!active) throw new Error("no service");
     const altMarker = path.join(logDir, "alt");

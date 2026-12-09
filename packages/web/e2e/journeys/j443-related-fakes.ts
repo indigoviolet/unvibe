@@ -101,7 +101,7 @@ exec "${realGit}" "$@"
 export async function waitRelatedReaderDone(
   svc: RunningService,
   id: string,
-  timeoutMs = 240_000,
+  timeoutMs = 120_000,
 ): Promise<void> {
   const start = Date.now();
   for (;;) {

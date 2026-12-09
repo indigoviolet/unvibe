@@ -384,7 +384,11 @@ const DescriptionBody = forwardRef<HTMLDivElement, BodyProps>(function Descripti
             <div className="dseg-body" dangerouslySetInnerHTML={{ __html: seg.html }} />
             {open.map((t) => (
               <div className="dann" key={t.id}>
-                <ThreadView reviewId={reviewId} thread={t} />
+                <ThreadView
+                  reviewId={reviewId}
+                  thread={t}
+                  onFollowUp={(cardId, blockId, index) => performFollowUp(reviewId, cardId, blockId, index)}
+                />
               </div>
             ))}
             {seg.id ? (
@@ -443,7 +447,12 @@ const DescriptionBody = forwardRef<HTMLDivElement, BodyProps>(function Descripti
           {orphans
             .filter((t) => t.open || collapseAll)
             .map((t) => (
-              <ThreadView key={t.id} reviewId={reviewId} thread={t} />
+              <ThreadView
+                key={t.id}
+                reviewId={reviewId}
+                thread={t}
+                onFollowUp={(cardId, blockId, index) => performFollowUp(reviewId, cardId, blockId, index)}
+              />
             ))}
         </div>
       ) : null}

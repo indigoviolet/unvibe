@@ -93,7 +93,7 @@ async function waitFor(
   }
 }
 
-async function waitGuide(svc: RunningService, reviewId: string, timeoutMs = 240_000): Promise<void> {
+async function waitGuide(svc: RunningService, reviewId: string, timeoutMs = 120_000): Promise<void> {
   await waitFor(async () => {
     const res = await apiJson(svc, "GET", `/api/reviews/${reviewId}`);
     if (res.status !== 200) return false;
@@ -111,7 +111,7 @@ async function firstCardId(svc: RunningService, reviewId: string): Promise<strin
   return hit.id;
 }
 
-async function waitJobDone(svc: RunningService, jobId: string, timeoutMs = 180_000): Promise<void> {
+async function waitJobDone(svc: RunningService, jobId: string, timeoutMs = 120_000): Promise<void> {
   await waitFor(async () => (await jobState(svc, jobId)) === "done", timeoutMs, `job ${jobId}`);
 }
 
@@ -172,7 +172,7 @@ test.describe("J393 guide forks", () => {
   }
 
   test("re-do with Tutor re-runs the guide under the fork", async () => {
-    test.setTimeout(300_000);
+    test.setTimeout(120_000); // Guide re-run through the fork (measured ~1 s).
     const s = service();
     const redo = await apiJson(s, "POST", `/api/reviews/${reviewId}/redo`, { personaId: "tutor" });
     expect(redo.status).toBe(202);
@@ -195,7 +195,7 @@ test.describe("J393 guide forks", () => {
   });
 
   test("slower and Second opinion resolve through the fork", async () => {
-    test.setTimeout(300_000);
+    test.setTimeout(120_000);
     const s = service();
     const cardId = await firstCardId(s, reviewId);
 
@@ -233,7 +233,6 @@ test.describe("J393 guide forks", () => {
   });
 
   test("drift warning names the file", async () => {
-    test.setTimeout(120_000);
     const s = service();
     const base = path.join(promptsDir, "reader.md");
     writeFileSync(base, `${readFileSync(base, "utf8")}\nNew base rule.\n`);
@@ -244,7 +243,7 @@ test.describe("J393 guide forks", () => {
   });
 
   test("Re-do with Tutor from the review bar", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -271,7 +270,6 @@ test.describe("J393 guide forks", () => {
   });
 
   test("Settings shows the Tutor drift warning", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await page.setViewportSize({ width: 1440, height: 900 });
     await gotoPersonas(page, s);
@@ -281,7 +279,7 @@ test.describe("J393 guide forks", () => {
   });
 
   test("default guide: new reviews and plain Re-do run as Tutor", async () => {
-    test.setTimeout(300_000);
+    test.setTimeout(120_000); // Guide re-runs through the fork (measured ~2 s).
     const s = service();
     const saved = await apiJson(s, "PUT", "/api/settings", { defaultGuidePersonaId: "tutor" });
     expect(saved.status).toBe(200);

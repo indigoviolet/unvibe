@@ -65,7 +65,6 @@ test.describe("J446 budget limits", () => {
   }
 
   test("lowering the inline limit drops the full diff from the shared context", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     // The scratch diff is small: at the defaults it goes in whole.
     await gotoSharedContext(page);
@@ -102,7 +101,6 @@ test.describe("J446 budget limits", () => {
   });
 
   test("a diff limit above the prompt limit is rejected inline", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     await page.goto(`${s.origin}/settings?tab=limits&token=${s.token}`);
     await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible({ timeout: 30_000 });

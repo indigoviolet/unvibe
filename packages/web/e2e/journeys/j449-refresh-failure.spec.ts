@@ -67,7 +67,7 @@ function service(): RunningService {
   return svc;
 }
 
-async function waitReady(id: string, timeoutMs = 90_000): Promise<void> {
+async function waitReady(id: string, timeoutMs = 60_000): Promise<void> {
   const s = service();
   const start = Date.now();
   for (;;) {
@@ -82,7 +82,7 @@ async function waitReady(id: string, timeoutMs = 90_000): Promise<void> {
 
 test.describe("J449 refresh failure", () => {
   test("a failing automatic check stays silent", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     // GitHub goes down after a successful open: the check-on-open fails.
     await waitReady(reviewId);
@@ -110,7 +110,7 @@ test.describe("J449 refresh failure", () => {
   });
 
   test("a manual Pull reports the real reason", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     await waitReady(reviewId);
     // Independent of test order: the flag may already be set.

@@ -78,7 +78,7 @@ test.describe("J450 kept snapshot", () => {
   });
 
   test("reopen paints kept guide and PR title with no reviews-list fetch", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     const reviewUrl = `${svc.origin}/review/${reviewId}?token=${svc.token}`;
     let listFetches = 0;
