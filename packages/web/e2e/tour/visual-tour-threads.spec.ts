@@ -889,7 +889,14 @@ test.describe("J364 thread polish", () => {
       const victim = liveIds[0]!;
       const first = mine.locator(':scope > .turn:not(:has([data-tombstone]))').first();
       await first.hover();
-      await first.getByRole("button", { name: "Delete reply" }).first().click();
+      // Issue #457: hidden bars stay Playwright-visible (opacity-only,
+      // so keyboard focus can reach them) — scope to the answer row,
+      // never the ask turn's question-row twin.
+      await first
+        .locator(':scope > .spike-reply:not(.ask-question)')
+        .getByRole("button", { name: "Delete reply" })
+        .first()
+        .click();
       // Either its tombstone appears, or (last live turn) the thread goes.
       await expect
         .poll(async () => {
