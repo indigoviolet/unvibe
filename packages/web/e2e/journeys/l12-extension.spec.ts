@@ -234,7 +234,7 @@ test.describe("L12 extension PR button", () => {
   });
 
   test("button starts the review directly; plain links keep the styled confirm", async () => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     userDataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l12-profile-"));
     context = await chromium.launchPersistentContext(userDataDir, {
@@ -369,7 +369,6 @@ test.describe("L12 extension PR button", () => {
   });
 
   test("conversation header: one button across tab swaps (#333)", async () => {
-    test.setTimeout(240_000);
     const profileDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l12-333-profile-"));
     const ctx = await chromium.launchPersistentContext(profileDir, {
       channel: "chromium",
@@ -447,7 +446,6 @@ test.describe("L12 extension PR button", () => {
   });
 
   test("new PR Overview layout: one button in the PageHeader actions across tab switches (#410)", async () => {
-    test.setTimeout(240_000);
     const profileDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l12-410-profile-"));
     const ctx = await chromium.launchPersistentContext(profileDir, {
       channel: "chromium",
@@ -522,7 +520,6 @@ test.describe("L12 extension PR button", () => {
   });
 
   test("dialogs and non-PR pages never host the button (#392)", async () => {
-    test.setTimeout(240_000);
     const profileDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l12-392-profile-"));
     const ctx = await chromium.launchPersistentContext(profileDir, {
       channel: "chromium",

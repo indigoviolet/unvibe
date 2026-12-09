@@ -159,7 +159,7 @@ test.describe("L11 document review", () => {
   });
 
   test("create a document review, read it, explain, ask and comment; citations open the cited repo", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     await page.goto(`${svc.origin}/?token=${svc.token}`);
     // The PR start page holds no Document section and, later, no document
@@ -458,7 +458,6 @@ test.describe("L11 side panel over two repos", () => {
   });
 
   test("panel shows one thread and answers from two repos", async () => {
-    test.setTimeout(240_000);
     if (!svc) throw new Error("no service");
     // Issue #442: a different page from the previous test's ask, so this
     // thread starts empty. Sharing the page would seed 2 messages here and
