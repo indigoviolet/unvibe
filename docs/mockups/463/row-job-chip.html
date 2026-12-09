@@ -1,0 +1,119 @@
+<!doctype html>
+<!--
+  Mockup spec for #463: start-page review row with the live job chip.
+
+  Demo content only (bundled urllib3/urllib3 #5020 fixture — "Unfold
+  obsolete folded response headers"). Class names, CSS variables and the
+  chip mirror the real app: `.ci` / `.cj` / `.cw` / `.cx2` / `.hint` /
+  `.pw` / `.bar` row rules and the review bar's `.jcount` chip from
+  packages/web/src/styles/prototype.css (Default theme, light, 1440px).
+
+  States (top to bottom): running guide (chip `1 · 0` after the hunks
+  line), done guide (no chip, nothing reserved), failed guide (kept
+  "Guide didn't finish", no chip).
+
+  Geometry contract for the journey assertions (first commit):
+  - the chip sits on the same `row-progress` hint line as the hunks
+    count, one space after it, vertically centred on the line;
+  - chip font 12px mono, padding 2px 10px, pill radius — identical to the
+    review bar's `.jcount`;
+  - appearing/disappearing the chip never moves the title (the line is
+    the muted hint line under the title; no space is reserved when idle).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#463 mockup: row job chip</title>
+<style>
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --sunk: #eef0f3; --ink: #1b1f27; --muted: #5c6472; --line: #dde1e7;
+  --accent: #0b6e78; --accent-soft: #e2f1f2;
+  --add-ink: #1d6b34;
+  --sans: "Inter", -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --border-width: 1px; --radius-pill: 99px;
+  --control-sm: 28px;
+  --space-3: 12px;
+  color-scheme: light;
+}
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+h1 { font-size: 14px; margin: 24px 16px 4px; }
+p.spec { font-size: 12px; color: var(--muted); margin: 0 16px 12px; max-width: 900px; }
+.list { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); max-width: 1200px; margin: 0 16px; }
+/* Row rules copied from packages/web/src/styles/prototype.css */
+.ci { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: start; padding: var(--space-3); border-top: var(--border-width) solid var(--line); }
+.ci:first-child { border-top: 0; }
+.cj { border: 0; background: none; text-align: left; padding: 0; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cj .cw { font: 12.5px var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cj-open { border: 0; background: none; text-align: left; padding: 0; cursor: pointer; color: inherit; font: inherit; display: block; min-width: 0; }
+.cj .cx2 { font-size: 14px; color: var(--ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.hint { font-size: 12px; color: var(--muted); }
+[role="status"] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
+.pw { display: inline-flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.bar { display: block; height: 4px; width: 160px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--add-ink); }
+.err { color: #9b2c2c; }
+/* Chip rule copied verbatim from packages/web/src/styles/prototype.css (.jcount + .jcount.live) */
+.jcount { font-family: var(--mono); font-size: 12px; color: var(--muted); text-decoration: none; border: var(--border-width) solid var(--line); border-radius: var(--radius-pill); padding: 2px 10px; white-space: nowrap; background: var(--surface); }
+.jcount.live { position: relative; }
+.state { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 16px 16px 0; }
+</style>
+</head>
+<body>
+<h1>#463 — review row job chip (mockup spec, 1440px light Default)</h1>
+<p class="spec">The row reuses the review bar's <code>.jcount</code> chip (same class, same aria-label
+"<code>1 running, 0 queued</code>"), placed on the under-title hint line right after the hunks count.
+It replaces the processing dots for running guides and renders nothing when counts are 0.</p>
+
+<p class="state">Running — chip visible</p>
+<div class="list">
+  <div class="ci" data-testid="session-demo">
+    <div class="cj">
+      <span class="cw">urllib3/urllib3 · #5020 · 2h ago</span>
+      <button class="cj-open" type="button" title="Unfold obsolete folded response headers (main)">
+        <span class="cx2">Unfold obsolete folded response headers</span>
+      </button>
+      <span class="hint" role="status" data-testid="row-progress">
+        <span class="pw">0/41 hunks reviewed<span class="bar" aria-hidden="true"><i style="width: 0%"></i></span></span>
+        <a class="jcount live" href="#" aria-label="1 running, 0 queued" title="1 running, 0 queued">1 · 0</a>
+      </span>
+    </div>
+    <div class="frow"></div>
+  </div>
+</div>
+
+<p class="state">Done — no chip, no reserved space</p>
+<div class="list">
+  <div class="ci" data-testid="session-demo">
+    <div class="cj">
+      <span class="cw">urllib3/urllib3 · #5020 · 2h ago</span>
+      <button class="cj-open" type="button" title="Unfold obsolete folded response headers (main)">
+        <span class="cx2">Unfold obsolete folded response headers</span>
+      </button>
+      <span class="hint" role="status" data-testid="row-progress">
+        <span class="pw">41/41 hunks reviewed<span class="bar" aria-hidden="true"><i style="width: 100%"></i></span></span>
+      </span>
+    </div>
+    <div class="frow"></div>
+  </div>
+</div>
+
+<p class="state">Failed — kept "Guide didn't finish", no chip</p>
+<div class="list">
+  <div class="ci" data-testid="session-demo">
+    <div class="cj">
+      <span class="cw">urllib3/urllib3 · #5020 · 2h ago</span>
+      <button class="cj-open" type="button" title="Unfold obsolete folded response headers (main)">
+        <span class="cx2">Unfold obsolete folded response headers</span>
+      </button>
+      <span class="hint" role="status" data-testid="row-progress">
+        <span class="pw">12/41 hunks reviewed<span class="bar" aria-hidden="true"><i style="width: 29%"></i></span></span>
+        · <span class="err">Guide didn't finish</span>
+      </span>
+    </div>
+    <div class="frow"></div>
+  </div>
+</div>
+</body>
+</html>
