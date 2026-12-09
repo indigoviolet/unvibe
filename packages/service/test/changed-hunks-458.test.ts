@@ -35,6 +35,9 @@ function snapshotWithSince(): { snap: ReviewSnapshot; anchor: Thread["anchor"]; 
   const anchor: Thread["anchor"] = {
     version: 1,
     quotedText: "processItems",
+    prefix: "",
+    suffix: "",
+    position: 0,
     host: { kind: "hunk", fileKey: "src-mod0-ts", contentHash: "hash0" },
   };
   const thread = {
@@ -120,7 +123,7 @@ describe("changed hunks section (#458)", () => {
     } as unknown as Thread;
     // Anchor hunk hash0 IS in since (added[0]) — use an anchor outside since.
     const elsewhere: Thread["anchor"] = {
-      version: 1, quotedText: "x",
+      version: 1, quotedText: "x", prefix: "", suffix: "", position: 0,
       host: { kind: "hunk", fileKey: "src-mod999-ts", contentHash: "nope" },
     };
     const section = changedHunksSection(snap, elsewhere, farThread);

@@ -34,7 +34,9 @@ function fake(): FakeAgentRunner {
   ]);
 }
 
-async function boot(): Promise<{ app: Awaited<ReturnType<typeof createApp>>["app"]; ctx: Awaited<ReturnType<typeof createApp>>["ctx"]; agents: FakeAgentRunner; id: string }> {
+type App = Awaited<ReturnType<typeof createApp>>;
+
+async function boot(): Promise<{ app: App["app"]; ctx: App["ctx"]; agents: FakeAgentRunner; id: string }> {
   const agents = fake();
   const { app, ctx } = await createApp("tok", { agents });
   const created = await app.inject({ method: "POST", url: "/api/reviews", headers: authed, payload: { repoId: "demo" } } as never);
@@ -48,7 +50,7 @@ async function boot(): Promise<{ app: Awaited<ReturnType<typeof createApp>>["app
   return { app, ctx, agents, id };
 }
 
-async function postAction(app: never, id: string, body: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
+async function postAction(app: App["app"], id: string, body: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
   const res = await app.inject({ method: "POST", url: `/api/reviews/${id}/actions`, headers: authed, payload: body } as never);
   return { status: res.statusCode, json: (res.json() ?? {}) as Record<string, unknown> };
 }
@@ -93,7 +95,7 @@ describe("budget paths (#458)", () => {
       const l0Before = l0Starts(agents);
       // Grow the live base past the usable window (est, manager-side).
       await ctx.sessions.appendLogBatch(keys[0], { seq: 1, text: `growth ${"x".repeat(4 * (BUDGET + 50_000))}` });
-      const res = await postAction(app as never, id, {
+      const res = await postAction(app, id, {
         kind: "ask",
         quote: "raw CRLF",
         anchor: { where: "block", blockId: "b1" },
@@ -114,7 +116,7 @@ describe("budget paths (#458)", () => {
     try {
       await quiesce(ctx, id);
       const l0Before = l0Starts(agents);
-      const res = await postAction(app as never, id, {
+      const res = await postAction(app, id, {
         kind: "ask",
         quote: "raw CRLF",
         anchor: { where: "block", blockId: "b1" },
@@ -131,7 +133,7 @@ describe("budget paths (#458)", () => {
   it("an over-budget thread replays compactly on a fresh fork instead of resuming", { timeout: 120000 }, async () => {
     const { app, ctx, agents, id } = await boot();
     try {
-      const first = await postAction(app as never, id, {
+      const first = await postAction(app, id, {
         kind: "ask",
         quote: "raw CRLF",
         anchor: { where: "block", blockId: "b1" },
@@ -145,7 +147,7 @@ describe("budget paths (#458)", () => {
       // The thread session reports a window-sized history now.
       ctx.sessions.noteTurn(firstSession, 10, 10, 10, BUDGET + 1_000);
       const promptsBefore = agents.prompts.length;
-      const second = await postAction(app as never, id, { kind: "reply", annotationId, message: "And then?" });
+      const second = await postAction(app, id, { kind: "reply", annotationId, message: "And then?" });
       expect(second.status).toBe(200);
       expect(await waitJob(ctx, second.json.jobId as string)).toBe("done");
       const newPrompts = agents.prompts.slice(promptsBefore);
@@ -163,7 +165,7 @@ describe("budget paths (#458)", () => {
   it("a thread under budget resumes its session", { timeout: 120000 }, async () => {
     const { app, ctx, agents, id } = await boot();
     try {
-      const first = await postAction(app as never, id, {
+      const first = await postAction(app, id, {
         kind: "ask",
         quote: "raw CRLF",
         anchor: { where: "block", blockId: "b1" },
@@ -174,7 +176,7 @@ describe("budget paths (#458)", () => {
       const annotationId = first.json.annotationId as string;
       const firstSession = (ctx.jobs.get(first.json.jobId as string) as unknown as { sessionId: string }).sessionId;
       const promptsBefore = agents.prompts.length;
-      const second = await postAction(app as never, id, { kind: "reply", annotationId, message: "And then?" });
+      const second = await postAction(app, id, { kind: "reply", annotationId, message: "And then?" });
       expect(second.status).toBe(200);
       expect(await waitJob(ctx, second.json.jobId as string)).toBe("done");
       const newPrompts = agents.prompts.slice(promptsBefore);
@@ -206,7 +208,7 @@ describe("budget paths (#458)", () => {
         }
       });
       const l0Before = l0Starts(agents);
-      const res = await postAction(app as never, id, {
+      const res = await postAction(app, id, {
         kind: "ask",
         quote: "raw CRLF",
         anchor: { where: "block", blockId: "b1" },
@@ -221,7 +223,7 @@ describe("budget paths (#458)", () => {
       expect(l0Starts(agents)).toBe(l0Before + 1);
       // A second turn grows nothing new (cursor carried) and rebuilds
       // nothing further.
-      const res2 = await postAction(app as never, id, {
+      const res2 = await postAction(app, id, {
         kind: "ask",
         quote: "other text",
         anchor: { where: "block", blockId: "b1" },

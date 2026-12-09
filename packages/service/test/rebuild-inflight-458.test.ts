@@ -73,7 +73,7 @@ const KEY = {
   guideRevision: "g1",
   provider: "p",
   model: "m",
-  access: "review" as const,
+  access: "lockdown" as const,
   effort: "",
 };
 
