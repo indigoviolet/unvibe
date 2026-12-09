@@ -4,9 +4,14 @@
  * `mise run test:affected` (issue #358): the pre-fold / pre-report check.
  *
  * 1. Prints the changed files since the base (default: merge-base with
- *    `main-rc`; `--base <ref>` overrides) and the extra specs the trigger
- *    table pulls in, with reasons — before running anything.
- * 2. Runs the full fast suite (`mise run check`).
+ *    `main-rc`; `--base <ref>` overrides), the fast-suite scope (issue
+ *    #462: web-only diffs skip the service and shared vitest suites) and
+ *    the extra specs the trigger table pulls in, with reasons — before
+ *    running anything.
+ * 2. Runs the fast suite: the full `mise run check` normally, or lint +
+ *    typecheck (all packages) + web vitest only when the diff touches
+ *    nothing outside `packages/web/` (see `selectFastScope` in
+ *    `scripts/test-affected-lib.mjs`).
  * 3. Runs the needed builds once (`build`, `demo:build`: the same deps as
  *    `mise run test:e2e`, so `*-service` specs never hit a stale bundle).
  * 4. Runs Playwright on the import-graph-affected specs
@@ -20,13 +25,14 @@
  * Unknown args are forwarded to both Playwright invocations.
  * macOS + Linux: plain node (no shell tricks); git via execFile.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_BASE_BRANCH,
   normalizeRel,
+  selectFastScope,
   selectTriggerSpecs,
   toRunnerPath,
 } from "./test-affected-lib.mjs";
@@ -101,13 +107,44 @@ function run(cmd, args, cwd, extraEnv = {}) {
 }
 
 /**
+ * Run commands concurrently (stdio inherited, so output interleaves —
+ * same as `mise run check`'s parallel depends). Resolves with the first
+ * nonzero exit code, or 0 when every command succeeds.
+ */
+function runParallel(cmds, cwd) {
+  return new Promise((resolve) => {
+    let pending = cmds.length;
+    let failed = 0;
+    if (pending === 0) {
+      resolve(0);
+      return;
+    }
+    for (const [cmd, args] of cmds) {
+      const child = spawn(cmd, args, { cwd, stdio: "inherit" });
+      let settled = false;
+      const finish = (code) => {
+        if (settled) return;
+        settled = true;
+        if (code !== 0) failed = code;
+        if (--pending === 0) resolve(failed);
+      };
+      child.on("error", (err) => {
+        console.error(`test:affected: failed to start ${cmd}: ${err.message}`);
+        finish(1);
+      });
+      child.on("close", (code) => finish(code ?? 1));
+    }
+  });
+}
+
+/**
  * Browser runs go at normal speed: Playwright's default workers
  * (`min(4, cores/2)`, playwright.config.ts) and no CPU throttle. Set
  * `UNVIBE_E2E_WORKERS=1 UNVIBE_E2E_CPU_THROTTLE=4` in the environment
  * only to reproduce a specific timing flake; they pass straight through.
  */
 
-function main() {
+async function main() {
   const argv = process.argv.slice(2);
   const dryRun = argv.includes("--dry-run");
   const baseIdx = argv.indexOf("--base");
@@ -125,6 +162,7 @@ function main() {
   const { base, how } = resolveBase(explicitBase);
   const changed = changedPaths(base);
   const catalog = buildCatalog();
+  const fastScope = selectFastScope(changed);
   const triggers = selectTriggerSpecs(changed, catalog);
   const runnerPaths = triggers.map((t) => toRunnerPath(t.file));
 
@@ -132,6 +170,7 @@ function main() {
   console.log(`test:affected: ${changed.length} changed path(s) since base:`);
   for (const p of changed) console.log(`  changed  ${p}`);
   if (changed.length === 0) console.log("  (none: only the import-graph set applies)");
+  console.log(`test:affected: fast scope: ${fastScope.scope} (${fastScope.reason})`);
   console.log(`test:affected: ${triggers.length} trigger spec(s):`);
   for (const t of triggers) {
     console.log(`  trigger  ${toRunnerPath(t.file)}`);
@@ -145,7 +184,12 @@ function main() {
 
   if (dryRun) {
     console.log("test:affected: --dry-run, running nothing. Would run, in order:");
-    console.log("  mise run check");
+    if (fastScope.scope === "web-only") {
+      console.log("  mise run lint + typecheck + typecheck:tests (in parallel, as check does)");
+      console.log("  npm run build --workspace @unvibe/shared && npm run test:fast --workspace @unvibe/web");
+    } else {
+      console.log("  mise run check");
+    }
     console.log("  mise run build && mise run demo:build");
     console.log("  browser runs use Playwright's default workers, no CPU throttle");
     console.log(
@@ -161,8 +205,28 @@ function main() {
     return 0;
   }
 
-  let code = run("mise", ["run", "check"], ROOT);
-  if (code !== 0) return code;
+  let code;
+  if (fastScope.scope === "web-only") {
+    // Web-only diff (#462): lint + typecheck stay whole-repo (cheap;
+    // catches shared-type breaks) and run in parallel as `check` does;
+    // only the web vitest suite runs.
+    code = await runParallel(
+      [
+        ["mise", ["run", "lint"]],
+        ["mise", ["run", "typecheck"]],
+        ["mise", ["run", "typecheck:tests"]],
+      ],
+      ROOT,
+    );
+    if (code !== 0) return code;
+    code = run("npm", ["run", "build", "--workspace", "@unvibe/shared"], ROOT);
+    if (code !== 0) return code;
+    code = run("npm", ["run", "test:fast", "--workspace", "@unvibe/web"], ROOT);
+    if (code !== 0) return code;
+  } else {
+    code = run("mise", ["run", "check"], ROOT);
+    if (code !== 0) return code;
+  }
   code = run("mise", ["run", "build"], ROOT);
   if (code !== 0) return code;
   code = run("mise", ["run", "demo:build"], ROOT);
@@ -178,4 +242,11 @@ function main() {
   return 0;
 }
 
-process.exit(main());
+process.exitCode = 0;
+main().then(
+  (code) => process.exit(code),
+  (err) => {
+    console.error(err);
+    process.exit(1);
+  },
+);
