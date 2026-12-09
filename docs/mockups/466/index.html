@@ -7,23 +7,23 @@
 <link rel="stylesheet" href="../../../packages/web/src/styles/prototype.css">
 <link rel="stylesheet" href="../../../packages/web/src/ui/ui.css">
 <style>
-  /* Mockup-only scaffolding. Everything structural reuses prototype.css
-     classes (.rbar, .seg, .tabs/.tab, .desc, .dbar, .ui-btn/.btn, .ib,
-     .hint, .sp, .cw, .frow, .submit); only layout of the new sections
-     and state colours are local. */
+  /* Mockup-only scaffolding. Everything structural reuses prototype.css /
+     ui.css classes (.rbar, .seg, .tabs/.tab, .desc, .dbar, .ui-btn, .ib,
+     .ui-card, .chead, .blk, .prose, .hint, .sp, .cw, .frow, .submit);
+     only the layout of the new sections and state colours are local. */
   body { margin: 0; }
   .app { max-width: 1440px; margin: 0 auto; }
-  .cols { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0;
+  /* Real geometry at 1440px: ~782px guide pane, splitter, ~650px source pane. */
+  .cols { display: grid; grid-template-columns: 782px 8px minmax(0, 1fr);
     border-top: 1px solid var(--line); min-height: 640px; }
-  .guide-stub { border-right: 1px solid var(--line); padding: 16px;
-    color: var(--muted); font-size: 13px; background: var(--bg); }
-  .guide-stub .gcard { background: var(--surface); border: 1px solid var(--line);
-    border-radius: var(--radius-6); padding: 10px 12px; margin-bottom: 10px; }
-  .guide-stub .gcard b { display: block; color: var(--ink); font-size: 13px; margin-bottom: 4px; }
+  .guidepane { border-right: 1px solid var(--line); background: var(--bg);
+    padding: 22px 40px 140px; min-width: 0; }
+  .guidepane .ui-card { margin: 0 0 12px; }
+  .handle { background: var(--surface); border-right: 1px solid var(--line); cursor: col-resize; }
   .srcpane { background: var(--bg); display: flex; flex-direction: column; min-width: 0; }
   .rstick { position: sticky; top: 0; z-index: 5; background: var(--surface);
     border-bottom: 1px solid var(--line); }
-  .tabwrap { padding: 18px 28px 120px; max-width: 860px; }
+  .tabwrap { padding: 18px 20px 120px; }
   .msec { margin: 0 0 22px; }
   .msec > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
     color: var(--muted); margin: 0 0 8px; font-weight: 600; }
@@ -45,7 +45,7 @@
     border: 1px solid var(--field-border); border-radius: var(--radius-6);
     padding: 8px 10px; min-height: 74px; resize: vertical; }
   .rowbtns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
-  .ob-item { display: flex; gap: 10px; align-items: flex-start;
+  .ob-item { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap;
     border: 1px solid var(--line); border-radius: var(--radius-6);
     padding: 10px 12px; background: var(--surface); }
   .ob-item + .ob-item { margin-top: 8px; }
@@ -64,19 +64,20 @@
   .radio-row label.sel { border-color: var(--accent); background: var(--accent-soft); }
   .radio-row label.dis { opacity: .55; }
   .radio-row .why { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
-  .kindseg { display: flex; gap: 8px; margin: 4px 0 10px; }
+  .kindseg { display: inline-flex; margin: 4px 0 10px; }
   .banner { border-radius: var(--radius-6); padding: 10px 12px; font-size: 13.5px;
     display: flex; gap: 8px; align-items: flex-start; margin-bottom: 10px; }
   .banner.ok { background: var(--add); color: var(--add-ink); }
   .banner.err { background: var(--del); color: var(--del-ink); }
+  .banner.warn { background: var(--note-soft); color: var(--ink); }
   .banner .ic { flex: none; margin-top: 1px; }
   .spin { width: 14px; height: 14px; border-radius: 50%; flex: none; margin-top: 2px;
     border: 2px solid var(--line); border-top-color: var(--accent);
     animation: rot 0.8s linear infinite; }
   @keyframes rot { to { transform: rotate(360deg); } }
-  .subtabs { display: flex; gap: 2px; padding: 0 28px; }
-  .rail-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px;
-    padding: 18px 28px 60px; align-items: start; }
+  .subtabs { display: flex; gap: 2px; padding: 0 20px; }
+  .rail-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px;
+    padding: 18px 20px 60px; align-items: start; }
   .rail-cols > * { min-width: 0; }
   .rail { position: sticky; top: 64px; display: flex; flex-direction: column; gap: 14px; }
   .rail .ob-item { flex-wrap: wrap; }
@@ -101,10 +102,8 @@
 <div class="app" id="app">
   <div class="rbar" id="reviewbar"></div>
   <div class="cols">
-    <div class="guide-stub" aria-hidden="true">
-      <div class="gcard"><b>Guide</b>Review guide cards live here (unchanged). The Source pane on the right now owns comments, Outbox and Submit.</div>
-      <div class="gcard"><b>Connection handling</b>“The socket regression covers the original folded Set-Cookie…”</div>
-    </div>
+    <div class="guidepane" id="guidepane" aria-label="Guide pane (unchanged)"></div>
+    <div class="handle" aria-hidden="true"></div>
     <section class="srcpane" aria-label="Source pane">
       <div class="rstick"><div class="tabs" role="tablist" id="maintabs"></div><div class="subtabs" id="subtabs" hidden></div></div>
       <div id="tabbody"></div>
@@ -120,8 +119,8 @@ const q = new URLSearchParams(location.search);
 const option = q.get("option") || "a";            // a | b | c
 const state = q.get("state") || "full";           // empty | full | choice | submitting | submitted | failed
 const subtab = q.get("sub") || "submit";          // for option b: desc | comments | outbox | submit
-const hasItems = state !== "empty" && state !== "submitted";
 const justPosted = state === "submitted";
+const hasItems = state !== "empty" && !justPosted;
 const FAILED_MSG = "GitHub didn't accept the review (502): review pull request failed. Nothing was posted — your Outbox is intact.";
 
 /* Tabler-style outline icons (same set the app's Icon component serves). */
@@ -133,7 +132,6 @@ const P = {
   trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   alert: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
   chev: '<path d="m9 18 6-6-6-6"/>',
-  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>',
   open: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/>',
   pull: '<path d="M18 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M6 21v-2a4 4 0 0 1 4-4h4"/><path d="M6 3v6a3 3 0 0 0 3 3"/>',
@@ -142,7 +140,7 @@ const P = {
 };
 const icon = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
-/* ---------- review bar: Comments + Submit buttons are gone ---------- */
+/* ---------- review bar: Comments + Submit review buttons are gone ---------- */
 const outboxN = hasItems ? 4 : 0;   // 2 inline + 2 PR-level
 $("#reviewbar").innerHTML = `
   <div class="rid">
@@ -156,6 +154,19 @@ $("#reviewbar").innerHTML = `
     <a class="jump" href="#outbox" title="Jump to the Outbox in the PR description tab">${icon("comment")} Outbox ${outboxN} ${icon("chev")}</a>
   </span>`;
 
+/* ---------- guide pane: static rendering of the demo guide's first cards ---------- */
+$("#guidepane").innerHTML = `
+  <nav class="crumbs" aria-label="Trail"><span>Unfold obsolete folded response headers</span></nav>
+  <h1 class="title">Unfold obsolete folded response headers</h1>
+  <section class="ui-card child"><div class="chead"><h2 class="ct">The problem</h2></div>
+    <div class="blk"><p class="prose">An old server can split one header value across lines by putting a line break followed by spaces or a tab inside the value. The current standard calls that sequence an obsolete fold, and the parser preserves it verbatim…</p></div>
+    <div class="blk"><p class="prose">That raw line break then leaked into visible behaviour. A folded <code>Set-Cookie</code> line stayed folded in both urllib3's view and the parser's mapping, so a cookie consumer such as Requests could re-emit the raw…</p></div>
+  </section>
+  <section class="ui-card child"><div class="chead"><h2 class="ct">The central idea</h2></div>
+    <div class="blk"><p class="prose">Clean each folded sequence once, at the point where the response is built, and hand the cleaned list to both holders of the headers so neither copy keeps a raw line break.</p></div>
+    <div class="blk"><p class="prose">The cleaning step scans each value for a line break surrounded by spaces and tabs and substitutes one space for the whole run. Values without a line break take an early return and pass through untouched…</p></div>
+  </section>`;
+
 /* ---------- shared fragments ---------- */
 const DESC_HTML = `<div class="desc">
   <h3>Unfold obsolete folded response headers</h3>
@@ -168,7 +179,7 @@ const DESC_HTML = `<div class="desc">
 
 function descSection() {
   return `<div class="msec"><h2>PR description</h2><div class="card">
-    <div class="dbar"><span class="hint">by sethmlarson · open</span><span class="sp"></span><span class="hint">read-only — you're reviewing someone else's PR</span></div>
+    <div class="dbar"><span class="hint">by the author · open</span><span class="sp"></span><span class="hint">read-only — you're reviewing someone else's PR</span></div>
     ${DESC_HTML}</div></div>`;
 }
 function prCommentsSection() {
@@ -185,6 +196,10 @@ function prCommentsSection() {
     <div class="composer" style="margin-top:10px"><textarea placeholder="Write a PR-level comment…" aria-label="Write a PR-level comment"></textarea>
     <div class="rowbtns"><button class="ui-btn" data-variant="primary" data-size="sm" type="button">${icon("comment")} Add PR-level comment</button></div></div></div>`;
 }
+/* Model decision: the PR-level section owns the drafts (edit/delete + composer
+   live there, where they are written). The Outbox is the pre-submit checklist:
+   inline items in full, PR-level items as a one-line summary — no control
+   appears twice. */
 function outboxSection() {
   if (justPosted) return `<div class="msec" id="outbox"><h2>Outbox</h2>
     <div class="card"><span class="hint">Everything is on GitHub — the Outbox is empty. New “Add to Outbox” comments will collect here.</span></div></div>`;
@@ -197,12 +212,9 @@ function outboxSection() {
     <div class="ob-item"><span class="file">test_connection.py:214</span><span class="kind">inline</span>
       <span class="txt">Parametrized SP/HTAB cases cover the fold shapes well; adjacent-fold case is my favourite.<span class="q">on test/test_connection.py:214 · draft text editable here</span></span>
       <button class="x" type="button">View</button></div>
-    <div class="ob-item"><span class="file">PR #5020</span><span class="kind">PR-level</span>
-      <span class="txt">Could the changelog fragment mention RFC 9112 explicitly…<span class="q">posts as a plain PR conversation comment when “no review” is chosen</span></span>
-      <button class="x" type="button">Edit</button></div>
-    <div class="ob-item"><span class="file">PR #5020</span><span class="kind">PR-level</span>
-      <span class="txt">Checklist item 8: ran the socket-level test locally on 3.12, green…<span class="q">posts as a plain PR conversation comment when “no review” is chosen</span></span>
-      <button class="x" type="button">Edit</button></div></div>`;
+    <div class="ob-item"><span class="kind">PR-level</span>
+      <span class="txt">2 PR-level comments live in the section above — they post with this submit.<span class="q">edit/delete them there; nothing appears twice</span></span>
+      <a class="jump" href="#prcomments">see above</a></div></div>`;
 }
 function submitSection() {
   let inner = "";
@@ -231,8 +243,7 @@ function submitSection() {
 function submitForm(disabled, picked, footer) {
   const d = disabled ? "disabled" : "";
   const foot = footer ?? `<button class="ui-btn" data-variant="secondary" data-size="sm" type="button" ${d}>Cancel</button>
-      <button class="ui-btn" data-variant="primary" data-size="sm" type="button" data-submitgo="" ${d}>${state === "submitting" ? "Submitting…" : "Submit as sandy"}</button>`;
-  const noReviewDisabled = true; // inline items present → GitHub can't post them without a review
+      <button class="ui-btn" data-variant="primary" data-size="sm" type="button" data-submitgo="" ${d}>${state === "submitting" ? "Submitting…" : "Submit review"}</button>`;
   return `
     <div class="radio-row" role="radiogroup" aria-label="How to submit">
       <label class="dis">
@@ -271,16 +282,17 @@ if (option === "a") {
   const map = { desc: descSection(), comments: prCommentsSection(), outbox: outboxSection(), submit: submitSection() };
   body.innerHTML = `<div class="tabwrap">${map[subtab]}</div>`;
 } else {
-  body.innerHTML = `<div class="rail-cols"><div>${descSection()}${prCommentsSection()}</div>
+  body.innerHTML = `<div class="tabwrap"><div class="banner warn">${icon("alert")}<span><b>Option C at the real pane width (~600px):</b> a 340px rail leaves ~200px for the description and composer — below a readable width. <b>Verdict: C doesn't fit;</b> the squeeze below is the evidence. (Recommendation stays A.)</span></div></div>
+  <div class="rail-cols"><div>${descSection()}${prCommentsSection()}</div>
     <div class="rail">${outboxSection()}${submitSection()}</div></div>`;
 }
 
 /* ---------- header strip + notes ---------- */
-const NAMES = { a: "A — stacked sections (recommended)", b: "B — sub-tabs", c: "C — sticky rail" };
+const NAMES = { a: "A — stacked sections (recommended)", b: "B — sub-tabs", c: "C — sticky rail (doesn't fit — see banner)" };
 const STATES = { empty: "empty Outbox", full: "Outbox with inline + PR-level items", choice: "submit choice open",
   submitting: "submitting", submitted: "submitted", failed: "failed" };
 $("#optbar").innerHTML = `<b>Mockup · issue #466</b><span>Option ${NAMES[option]}</span><span>·</span><span>state: ${STATES[state]}</span>
-  <span class="sp" style="flex:1"></span><span class="hint">urllib3/urllib3#5020 demo data · light Default theme · 1440px</span>`;
+  <span class="sp" style="flex:1"></span><span class="hint">urllib3/urllib3#5020 demo data · neutral logins only · light Default theme · 1440px</span>`;
 $("#notes").innerHTML = `
   <h2>What “without a review” means on GitHub (all options)</h2>
   <p>GitHub has two different post targets. <b>PR-level items</b> post as plain PR conversation comments (no review object). <b>Inline comments</b> cannot: the API only accepts them inside a review, so any submit carrying inline items creates a review — the lightest kind is a <kbd class="k">COMMENT</kbd> review, which sets no approval state.</p>
@@ -288,12 +300,15 @@ $("#notes").innerHTML = `
   <p>Everything goes through the existing Submit path (<kbd class="k">packages/service/src/submit/</kbd>): one <kbd class="k">POST …/reviews</kbd> with <kbd class="k">event</kbd> for review submits, plus per-comment conversation calls for the no-review case, all covered by the same crash-safe in-flight lease (<kbd class="k">submit/lease.ts</kbd>) so retries reconcile instead of double-posting. The “nothing outside <kbd class="k">agent/acp/</kbd>” and “only Submit writes to GitHub” rules are unchanged.</p>
   <h2>What replaces Comments / Submit review in the review bar</h2>
   <p>Both buttons are <b>removed</b>. One small link — <b>“Outbox N ›”</b> — sits at the right end of the review bar and jumps to the Outbox section of this tab (shown in every frame). Counts stay visible without a second submit affordance competing with the tab's Submit box; nothing can be posted from the bar any more.</p>
+  <h2>One model for PR-level comments (no duplication)</h2>
+  <p>The <b>PR-level section owns the drafts</b>: edit/delete and the composer live there, where the comments are written. The <b>Outbox is the pre-submit checklist</b>: inline items in full (file:line + editable draft text), PR-level items as a one-line summary (“2 PR-level comments live in the section above”). No control appears twice; the Submit box still counts all four items. The rejected alternative — the Outbox as the single editable list for everything — would divorce PR-level drafts from the composer and duplicate the section.</p>
   <h2>Trade-offs &amp; recommendation</h2>
   <table><tr><th>Option</th><th>Good</th><th>Cost</th></tr>
-  <tr><td><b>A — stacked sections</b></td><td>One scroll: description → drafts → Outbox → Submit. Counts visible at a glance; sticky Submit stays in reach; matches the prototype's stacked-card language.</td><td>Long tab with a full Outbox (Outbox items are compact rows, so this stays manageable).</td></tr>
-  <tr><td><b>B — sub-tabs</b></td><td>Each concern gets a clean, short surface; description stays pristine.</td><td>Extra navigation layer; Outbox/Submit counts hide behind badges; easy to forget a draft on another sub-tab; two tab rows compete visually.</td></tr>
-  <tr><td><b>C — sticky rail</b></td><td>Composer + Outbox + Submit always visible beside the description; shortest path to submit.</td><td>340px rail squeezes draft editing and the review-body field; cramped at 960px (rail must collapse below the description, becoming option A with extra steps).</td></tr></table>
-  <p><b>Recommended: option A.</b> The submit flow is linear (write → collect → choose → post) and A lays it out in that order with nothing hidden. B hides state behind tabs; C spends permanent width on controls used once per review.</p>`;
+  <tr><td><b>A — stacked sections</b></td><td>One scroll: description → drafts → Outbox → Submit. Counts visible at a glance; sticky Submit stays in reach; matches the prototype's stacked-card language; fits the real ~600px pane.</td><td>Long tab with a full Outbox (Outbox items are compact rows, so this stays manageable).</td></tr>
+  <tr><td><b>B — sub-tabs</b></td><td>Each concern gets a clean, short surface; description stays pristine; fits the pane.</td><td>Extra navigation layer; Outbox/Submit counts hide behind badges; easy to forget a draft on another sub-tab; two tab rows compete visually.</td></tr>
+  <tr><td><b>C — sticky rail</b></td><td>Composer + Outbox + Submit always visible beside the description.</td><td><b>Doesn't fit the real ~600px pane:</b> a 340px rail leaves ~200px for content (see the C frame). Cramped at any width; at 960px the rail must collapse below the description, becoming option A with extra steps.</td></tr></table>
+  <p><b>Recommended: option A.</b> The submit flow is linear (write → collect → choose → post) and A lays it out in that order with nothing hidden, at the real pane width. B hides state behind tabs; C doesn't fit.</p>
+  <p class="hint">People/logins are neutral throughout (“by the author”, “Submit review”) — only demo PR title, description, file content and guide text appear. Geometry matches the app at 1440px: ~782px guide pane + splitter + ~650px source pane.</p>`;
 </script>
 </body>
 </html>
