@@ -2267,12 +2267,43 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       if (geo!.lineCount >= 2 && geo!.secondRight !== null) {
         expect.soft(geo!.first.right, "first line as wide as the second").toBeGreaterThanOrEqual(geo!.secondRight - 64);
       }
+      // The first turn's bar floats in the divider gap: while visible
+      // it must touch neither the header's actions nor any text.
+      const clearOfHeader = await mine.evaluate((sec) => {
+        const bar = sec.querySelector(':scope > .turn.first-turn [data-reply] > .ctl');
+        if (!(bar instanceof HTMLElement) || getComputedStyle(bar).opacity !== "1") return null;
+        const bb = bar.getBoundingClientRect();
+        const hits: string[] = [];
+        sec.querySelectorAll(":scope > .thd > button:not([data-jump-thread]), :scope > .thd .count").forEach((el) => {
+          const r = (el as HTMLElement).getBoundingClientRect();
+          if (bb.left < r.right && r.left < bb.right && bb.top < r.bottom && r.top < bb.bottom) {
+            hits.push(el.className || el.tagName);
+          }
+        });
+        return hits;
+      });
+      expect(clearOfHeader).not.toBeNull();
+      expect.soft(clearOfHeader, "first-turn bar clears the header actions").toEqual([]);
       // Focus-within reveals it too (keyboard readers; touch taps
       // land on focusable content or pin the bar via tap).
       await page.mouse.move(0, 0);
       await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("0");
       await ctl.locator("button").first().focus();
       await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("1");
+    });
+
+    await test.step("no blank band: the first message sits a normal gap under the divider", async () => {
+      // Hidden bars reserve nothing: the first reply starts a normal
+      // turn gap below the quote-line divider (the old in-flow slot
+      // parked ~60px of blank band here).
+      const gap = await mine.evaluate((sec) => {
+        const head = sec.querySelector(":scope > .thd");
+        const first = sec.querySelector(":scope > .turn.first-turn > .spike-reply");
+        if (!(head instanceof HTMLElement) || !(first instanceof HTMLElement)) return null;
+        return head.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
+      });
+      expect(gap).not.toBeNull();
+      expect.soft(Math.abs(gap!), "first message a normal gap under the divider").toBeLessThanOrEqual(40);
     });
 
     await test.step("each answer has its own bar; follow-ups sit after the answer", async () => {
@@ -2397,6 +2428,19 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         placed!.barBottom,
         "bar above the answer's first text line",
       ).toBeLessThanOrEqual(placed!.aFirstTop + 1);
+      // Both avatars top-align with their first text line (±4px).
+      const qGeo = await replyChrome(q);
+      expect(qGeo, "question chrome measurable").not.toBeNull();
+      expect.soft(
+        Math.abs(qGeo!.avTop - qGeo!.firstTop),
+        "question avatar top-aligned",
+      ).toBeLessThanOrEqual(4);
+      const aGeo = await replyChrome(a);
+      expect(aGeo, "answer chrome measurable").not.toBeNull();
+      expect.soft(
+        Math.abs(aGeo!.avTop - aGeo!.firstTop),
+        "answer avatar top-aligned",
+      ).toBeLessThanOrEqual(4);
     });
   });
 });

@@ -1802,34 +1802,20 @@ mark[data-explain-term] { background: var(--accent-soft); color: inherit; border
   grid-column: 2;
   grid-row: 1;
 }
-.spike-thread .turn.first-turn > .spike-reply > .av { grid-row: 2; }
-.spike-thread .turn.first-turn > .spike-reply > .ctl {
-  position: static;
-  bottom: auto;
-  grid-column: 2;
-  grid-row: 1;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  min-height: 30px;
-  margin: 0;
-  padding: 0;
-  background: none;
-  border: 0;
-  box-shadow: none;
-}
-.spike-thread .turn.first-turn > .spike-reply > .exp-b,
-.spike-thread .turn.first-turn > .spike-reply > p,
-.spike-thread .turn.first-turn > .spike-reply > .working,
-.spike-thread .turn.first-turn > .spike-reply > .perr {
-  grid-column: 2;
-  grid-row: 2;
-}
+/* Issue #457: the first turn sits right under the quote line, so its
+   bar floats in the gap between divider and first message — overlapping
+   the divider line, but never the header actions or any text. The gap
+   is just tall enough (reply top padding), and the header's own
+   controls stack above the bar, so they stay clickable. No slot is
+   reserved: while hidden the bar takes no space beyond the normal gap. */
+.spike-thread .turn.first-turn > .spike-reply:not(.ask-answer) { padding-top: 24px; }
+.spike-thread .turn.first-turn > .spike-reply:not(.ask-answer) > .ctl { bottom: 100%; margin-bottom: -20px; }
+.spike-thread .thr-head > * { position: relative; z-index: 2; }
 .spike-thread .spike-reply.ask-answer > .exp-b {
   grid-column: 2;
   grid-row: 2;
 }
-.spike-thread .spike-reply.ask-question > .qband { grid-column: 2; grid-row: 2; background: var(--accent-soft); border-radius: var(--radius-6); padding: 6px 10px; }
+.spike-thread .spike-reply.ask-question > .qband { grid-column: 2; background: var(--accent-soft); border-radius: var(--radius-6); padding: 4px 10px 6px; }
 .spike-thread .spike-reply.ask-question > .qband > p { margin: 0; font-weight: 500; }
 /* Issue #364: the deleted-turn tombstone — quiet text with an Undelete
    action, holding its turn's place until restored or the thread goes. */
