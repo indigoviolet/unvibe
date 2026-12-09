@@ -19,6 +19,7 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  jobCounts,
   jobDedupeKeyString,
   type AccessMode,
   type Job,
@@ -319,6 +320,11 @@ export class JobQueue {
    * first. Full bodies beyond the finished cap live only in the DB.
    */
   private readonly finishedIndex = new Map<string, Array<JobStatus & { seq: number }>>();
+  /**
+   * Issue #463: last published `running:queued` counts per review, so
+   * the global `job-counts` channel emits only on change.
+   */
+  private readonly lastCounts = new Map<string, string>();
   private seq = 0;
   private readonly maxAttempts: number;
   private readonly backoffBaseMs: number;
@@ -1424,6 +1430,26 @@ export class JobQueue {
       delete job.promptSnapshot;
       delete job.replySnapshot;
       this.onEvent(entry.reviewId, { type: "job", job });
+      // Issue #463: per-review live counts for the start page's global
+      // channel. Emitted only when the counts change (not on every
+      // usage/text republish), so the channel stays quiet while work
+      // streams; the terminal transition back to 0 · 0 rides the same
+      // path and clears the row chip.
+      try {
+        const counts = jobCounts(this.listReviewStates(entry.reviewId));
+        const key = `${counts.running}:${counts.queued}`;
+        if (this.lastCounts.get(entry.reviewId) !== key) {
+          this.lastCounts.set(entry.reviewId, key);
+          this.onEvent(entry.reviewId, {
+            type: "job-counts",
+            reviewId: entry.reviewId,
+            running: counts.running,
+            queued: counts.queued,
+          });
+        }
+      } catch {
+        // Best-effort delivery, like the job event above.
+      }
     } catch (err) {
       console.warn(
         `JobQueue: emitting job ${entry.job.id} event failed: ${err instanceof Error ? err.message : String(err)}`,

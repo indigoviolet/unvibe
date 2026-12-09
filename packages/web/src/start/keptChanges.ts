@@ -7,11 +7,11 @@
  * client stamps the fetch time itself.
  *
  * Storage key, shape and limits:
- * - key `unvibe.start.keptChanges.v2` (versioned; a version mismatch or a
- *   malformed entry is dropped, never thrown on). v1 (and the old
+ * - key `unvibe.start.keptChanges.v3` (versioned; a version mismatch or a
+ *   malformed entry is dropped, never thrown on). v2 (and the older
  *   `unvibe.start.keptReviews.v1` key) is never read: there is no
  *   backward compatibility in this repo.
- * - shape `{ version: 2, viewer, repos, reviews, readiness, demo,
+ * - shape `{ version: 3, viewer, repos, reviews, readiness, demo,
  *   perRepo }` (see `StoredDoc` below);
  * - at most the last 10 repos' per-repo entries (oldest `fetchedAt`
  *   evicted first);
@@ -20,7 +20,7 @@
 import type { PrStackInfo, ReadinessCheck, Repo, RepoChange, ReviewSummary } from "@unvibe/shared";
 
 /** Versioned key: bump to drop every kept entry at once. */
-export const KEPT_CHANGES_KEY = "unvibe.start.keptChanges.v2";
+export const KEPT_CHANGES_KEY = "unvibe.start.keptChanges.v3";
 
 /** How many repos are kept at most (oldest `fetchedAt` evicted first). */
 export const MAX_KEPT_REPOS = 10;
@@ -294,7 +294,7 @@ function readStorage(): KeptDoc {
     return doc;
   }
   const d = parsed as StoredDoc;
-  if (typeof d !== "object" || d === null || d.version !== 2) return doc;
+  if (typeof d !== "object" || d === null || d.version !== 3) return doc;
   if (typeof d.viewer === "string") doc.viewer = d.viewer;
   if (typeof d.repos === "object" && d.repos !== null) {
     doc.repos = toKeptRepos(d.repos as StoredRepos);
@@ -333,7 +333,7 @@ function readStorage(): KeptDoc {
 function writeStorage(doc: KeptDoc): void {
   try {
     const stored = {
-      version: 2,
+      version: 3,
       viewer: doc.viewer,
       repos: doc.repos,
       reviews: doc.reviews === null ? null : { ...doc.reviews, viewer: doc.reviewsViewer },

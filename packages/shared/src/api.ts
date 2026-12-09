@@ -855,6 +855,13 @@ export interface ReviewSummary {
   guideStatus: "ready" | "running" | "error" | "idle" | "disabled";
   guideDetail?: string;
   /**
+   * Issue #463: live job counts for the review (running · queued),
+   * computed from the same job-queue source as the review bar's chip.
+   * The running state of `guideStatus` derives from these counts, so
+   * the row and the bar agree by construction.
+   */
+  jobs: { running: number; queued: number };
+  /**
    * #92: ingest state for the front-screen row. Loading/failed rows show
    * their marker, reopen to the loading/failed page, and can be removed
    * (failed: retry).
@@ -2252,6 +2259,7 @@ export type StatePatchOp =
 
 export type ReviewEvent =
   | { type: "job"; job: Job }
+  | { type: "job-counts"; reviewId: string; running: number; queued: number }
   | { type: "text"; jobId: string; cardId?: string; annotationId?: string; delta: string }
   | { type: "patch"; baseRev: number; headRev: number; ops: StatePatchOp[] }
   | { type: "snapshot"; snapshot: ReviewSnapshot }
