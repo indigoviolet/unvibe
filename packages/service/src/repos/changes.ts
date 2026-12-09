@@ -21,7 +21,6 @@ import {
   decodeChangesCursor,
   displayedReviewDecision,
   encodeChangesCursor,
-  hasNewCommits,
   normalizeChangesAuthor,
   normalizeChangesLimit,
   prStateFromGh,
@@ -425,31 +424,21 @@ interface ReviewMarks {
 
 function reviewMarksFor(db: DatabaseSync, repoId: string): ReviewMarks {
   const marks: ReviewMarks = { pr: new Map(), branch: new Map() };
-  let rows: { id: string; pr_number: number | null; branch: string; snapshot: string | null }[];
+  let rows: { id: string; pr_number: number | null; branch: string; stale: number }[];
   try {
+    // Issue #454: staleness reads the summary column — no snapshot parse.
     rows = db
       .prepare(
-        `SELECT r.id AS id, r.pr_number AS pr_number, r.branch AS branch, rs.snapshot AS snapshot
-         FROM reviews r LEFT JOIN review_snapshots rs ON rs.review_id = r.id
-         WHERE r.repo_id = ? ORDER BY COALESCE(rs.updated_at, r.created_at) DESC`,
+        `SELECT r.id AS id, r.pr_number AS pr_number, r.branch AS branch, r.stale AS stale
+         FROM reviews r
+         WHERE r.repo_id = ? ORDER BY r.last_opened DESC, r.created_at DESC`,
       )
       .all(repoId) as unknown as typeof rows;
   } catch {
     return marks;
   }
   for (const row of rows) {
-    let stale = false;
-    if (row.snapshot) {
-      try {
-        // Issue #413: unreviewed new commits (hunk changes), never a flag.
-        stale = hasNewCommits(
-          (JSON.parse(row.snapshot) as { versionStatus?: import("@unvibe/shared").VersionStatus }).versionStatus,
-        );
-      } catch {
-        // Unreadable snapshot: not stale as far as we know.
-      }
-    }
-    const mark: ReviewMark = { id: row.id, stale };
+    const mark: ReviewMark = { id: row.id, stale: row.stale === 1 };
     if (row.pr_number !== null) {
       if (!marks.pr.has(row.pr_number)) marks.pr.set(row.pr_number, mark);
     } else {

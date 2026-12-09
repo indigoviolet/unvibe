@@ -46,6 +46,7 @@ import {
   readReviewRow,
   writeReviewRows,
 } from "../ingest/index.js";
+import { writeIngestCompletedRows } from "../ingest/complete.js";
 import { transaction } from "../store/index.js";
 import { guidePick } from "../settings/index.js";
 import type { ServiceContext } from "./context.js";
@@ -61,14 +62,15 @@ import {
   type ExplainReplyParser,
 } from "../versions/explain.js";
 import { demoFixtureName, fixturesDirDefault, ingestDemo, isDemoRequest } from "../pipeline/demo.js";
-import { refreshManagedCheckout, resolveContextRepo } from "../repos/index.js";
+import { fetchRelatedPrs, filesDiffText, refreshManagedCheckout, resolveContextRepo } from "../repos/index.js";
 import { dispatchAction } from "../pipeline/actions/dispatcher.js";
 import type { Pipeline } from "../pipeline/index.js";
 import {
+  buildReviewIdentity,
   deleteAllReviewRows,
   listReviewIds,
   listReviewSummaries,
-  touchReviewOpened,
+  markReviewOpened,
 } from "../reviews/index.js";
 import { registerExtensionRoutes } from "./extension.js";
 import { createReviewRemover } from "./review-remover.js";
@@ -120,7 +122,7 @@ function findReusableReview(
       rows = ctx.db
         .prepare(
           `SELECT r.id AS id FROM reviews r LEFT JOIN review_snapshots rs ON rs.review_id = r.id
-           WHERE r.repo_id = ? AND r.pr_number = ? ORDER BY COALESCE(rs.updated_at, r.created_at) DESC`,
+           WHERE r.repo_id = ? AND r.pr_number = ? ORDER BY r.last_opened DESC, r.created_at DESC`,
         )
         .all(repoId, pr) as { id: string }[];
     } else {
@@ -128,7 +130,7 @@ function findReusableReview(
         .prepare(
           `SELECT r.id AS id FROM reviews r LEFT JOIN review_snapshots rs ON rs.review_id = r.id
            WHERE r.repo_id = ? AND r.pr_number IS NULL AND r.branch = ?
-           ORDER BY COALESCE(rs.updated_at, r.created_at) DESC`,
+           ORDER BY r.last_opened DESC, r.created_at DESC`,
         )
         .all(repoId, branch ?? "") as { id: string }[];
     }
@@ -154,23 +156,18 @@ export async function resumeInterruptedIngests(
   ctx: ServiceContext,
   opts: { pipeline?: Pipeline; autoPipeline?: boolean } = {},
 ): Promise<{ resumed: number; failed: number }> {
-  let rows: { review_id: string }[];
+  // Issue #454: loading reviews are found by the summary column — no
+  // snapshot scan across every review at startup.
+  let rows: { id: string }[];
   try {
-    rows = ctx.db.prepare("SELECT review_id FROM review_snapshots").all() as { review_id: string }[];
+    rows = ctx.db.prepare("SELECT id FROM reviews WHERE ingest_status = 'loading'").all() as { id: string }[];
   } catch {
     return { resumed: 0, failed: 0 };
   }
   let resumed = 0;
   let failed = 0;
   for (const row of rows) {
-    let snap: ReviewSnapshot | null = null;
-    try {
-      snap = ctx.reviews.getSnapshot(row.review_id);
-    } catch {
-      continue;
-    }
-    if (!snap || ingestStatusOf(snap) !== "loading") continue;
-    const started = startIngestBackground(ctx, opts, snap.review.id);
+    const started = startIngestBackground(ctx, opts, row.id);
     if (started) resumed += 1;
     else failed += 1;
   }
@@ -261,6 +258,28 @@ async function runIngestBackground(
       }
       return;
     }
+    // Issue #443: related PRs ride the ingest (stack + references),
+    // before the pipeline starts so the reader prompt carries them.
+    // Best effort: a gh failure leaves the field absent, never a failed
+    // ingest. Branch reviews have no PR number and skip the fetch.
+    let relatedPrs: ReviewSnapshot["relatedPrs"];
+    if (args.pr !== undefined) {
+      const relatedRepo = ctx.repos.get(repoId);
+      if (relatedRepo && relatedRepo.owner !== "local") {
+        try {
+          const fetched = await fetchRelatedPrs(
+            ctx.runner,
+            relatedRepo,
+            args.pr,
+            ingested.description.baseMarkdown ?? "",
+            filesDiffText(ingested.files),
+          );
+          if (fetched.length > 0) relatedPrs = fetched;
+        } catch {
+          // Leave absent; the reader runs without the section.
+        }
+      }
+    }
     const snapshot: ReviewSnapshot = {
       review: { ...ingested.review, repoId },
       version: ingested.version,
@@ -269,6 +288,7 @@ async function runIngestBackground(
       files: ingested.files,
       description: ingested.description,
       commits: ingested.commits,
+      ...(relatedPrs !== undefined ? { relatedPrs } : {}),
       pages: [],
       annotations: [],
       hunkStates: [],
@@ -280,29 +300,7 @@ async function runIngestBackground(
       rev: 1,
       ingest: { status: "ready" },
     };
-    transaction(ctx.db, () => {
-      ctx.db.prepare("UPDATE reviews SET branch = ?, pr_number = ?, current_version = ?, data = ? WHERE id = ?").run(
-        snapshot.review.branch,
-        snapshot.review.prNumber ?? null,
-        snapshot.review.currentVersion,
-        JSON.stringify({ title: ingested.title }),
-        reviewId,
-      );
-      ctx.db
-        .prepare(
-          "INSERT INTO versions (review_id, n, head_sha, merge_base_sha, base_ref, fetched_at, id_mapping) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(review_id, n) DO NOTHING",
-        )
-        .run(
-          reviewId,
-          snapshot.version!.n,
-          snapshot.version!.headSha,
-          snapshot.version!.mergeBaseSha,
-          snapshot.version!.baseRef,
-          snapshot.version!.fetchedAt,
-          JSON.stringify(snapshot.version!.idMapping),
-        );
-      saveVersionFiles(ctx.db, reviewId, snapshot.version!.n, snapshot.files!);
-    });
+    writeIngestCompletedRows(ctx.db, reviewId, snapshot, ingested.title);
     // One mutate so the UI gets one patch (ready through the usual events).
     // Issue #393: the finished review keeps the Guide persona the
     // loading placeholder recorded (redo-with included).
@@ -313,6 +311,7 @@ async function runIngestBackground(
       // Issue #421: no guide yet — v1 is what the reader will describe.
       draft.guideHead = { version: snapshot.review.currentVersion, sha: snapshot.version!.headSha };
       draft.files = snapshot.files as ReviewSnapshot["files"];
+      if (snapshot.relatedPrs !== undefined) draft.relatedPrs = snapshot.relatedPrs.map((r) => ({ ...r }));
       draft.description = snapshot.description ? { ...snapshot.description } : undefined;
       draft.commits = snapshot.commits ? snapshot.commits.map((c) => ({ ...c })) : undefined;
       draft.pages = [];
@@ -464,7 +463,7 @@ async function beginReviewFromSourceInner(
     if (settled.ok) return { ok: true, status: 200, snapshot: { ...settled.snapshot, reused: true } };
     const retry = findReusableReview(ctx, repo.id, args.pr, args.branch);
     if (retry) {
-      if (ingestStatusOf(retry.snapshot) === "ready") touchReviewOpened(ctx.db, retry.id);
+      if (ingestStatusOf(retry.snapshot) === "ready") markReviewOpened(ctx.db, retry.id);
       return { ok: true, status: 200, snapshot: { ...retry.snapshot, reused: true } };
     }
   }
@@ -480,7 +479,7 @@ async function beginReviewFromSourceInner(
   if (reusable) {
     pendingIngests.set(key, reusable.id);
     // Opening a finished review counts as opening it (front-screen order).
-    if (ingestStatusOf(reusable.snapshot) === "ready") touchReviewOpened(ctx.db, reusable.id);
+    if (ingestStatusOf(reusable.snapshot) === "ready") markReviewOpened(ctx.db, reusable.id);
     return { ok: true, status: 200, snapshot: { ...reusable.snapshot, reused: true } };
   }
 
@@ -505,7 +504,7 @@ async function beginReviewFromSourceInner(
     const late = findReusableReview(ctx, repo.id, args.pr, args.branch);
     if (late) {
       pendingIngests.set(key, late.id);
-      if (ingestStatusOf(late.snapshot) === "ready") touchReviewOpened(ctx.db, late.id);
+      if (ingestStatusOf(late.snapshot) === "ready") markReviewOpened(ctx.db, late.id);
       return done({ ok: true, status: 200, snapshot: { ...late.snapshot, reused: true } });
     }
     // #92: create the row + loading snapshot and answer at once (202),
@@ -546,7 +545,7 @@ async function beginReviewFromSourceInner(
   transaction(ctx.db, () => {
     ctx.db
       .prepare(
-        "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         reviewId,
@@ -555,7 +554,15 @@ async function beginReviewFromSourceInner(
         args.pr ?? null,
         0,
         now,
-        JSON.stringify({ title: titleHint, ...(args.author ? { author: args.author } : {}) }),
+        // Issue #454: creation is an explicit open.
+        now,
+        // Issue #454: remember a passed title so ingest completion
+        // keeps it instead of overwriting it with the branch name.
+        JSON.stringify({
+          title: titleHint,
+          ...(args.title?.trim() ? { titlePassed: true } : {}),
+          ...(args.author ? { author: args.author } : {}),
+        }),
       );
     ctx.reviews.putSnapshot(reviewId, placeholder);
   });
@@ -610,6 +617,47 @@ export function defaultGuideForNewReview(deps: RegisterReviewsDeps): string {
 }
 
 /** #115: the stored title hint for a review's loading page (best effort). */
+/**
+ * Issue #450: attach the review's serve-time identity to a snapshot
+ * being sent to the review page (GET, create, retry, redo). Never
+ * stored: `putSnapshot` keeps the bare snapshot, and this returns a
+ * new object. Best effort — a row the lookup misses still serves the
+ * snapshot, falling back to its own branch/root title as before.
+ */
+function serveSnapshot(
+  ctx: ServiceContext,
+  id: string,
+  snapshot: ReviewSnapshot,
+): ReviewSnapshot {
+  try {
+    const row = readReviewRow(ctx.db, id);
+    const repoId = row?.repoId ?? snapshot.review.repoId;
+    let owner: string | null = null;
+    let name: string | null = null;
+    try {
+      const repo = ctx.repos.get(repoId);
+      owner = repo?.owner ?? null;
+      name = repo?.name ?? null;
+    } catch {
+      // Gone repo: the list-style fallbacks below still identify it.
+    }
+    return {
+      ...snapshot,
+      identity: buildReviewIdentity({
+        dataTitle: storedTitle(ctx.db, id) ?? "",
+        branch: row?.branch ?? snapshot.review.branch,
+        prNumber: row?.prNumber ?? snapshot.review.prNumber ?? null,
+        owner,
+        name,
+        repoId,
+        snapshot,
+      }),
+    };
+  } catch {
+    return snapshot;
+  }
+}
+
 function storedTitle(db: ServiceContext["db"], reviewId: string): string | undefined {
   try {
     const row = db.prepare("SELECT data FROM reviews WHERE id = ?").get(reviewId) as
@@ -621,6 +669,30 @@ function storedTitle(db: ServiceContext["db"], reviewId: string): string | undef
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Issue #449: gh's own first line for the `github-unreachable` detail —
+ * what the owner acts on (log in, fix PATH, check the network, check the
+ * PR number). `gh pr view N failed: <stderr>` carries the CLI's words;
+ * a missing binary and exit-0 garbage name themselves. ANSI-stripped,
+ * first non-blank line, capped so a proxy novel stays out of the toast.
+ * Undefined when there is nothing meaningful to show (the toast then
+ * omits the parenthetical).
+ */
+function ghDetail(message: string): string | undefined {
+  if (/^spawn gh ENOENT/.test(message)) return "command not found";
+  if (/returned unexpected output/.test(message)) return "returned unexpected output";
+  const after = message.replace(/^gh pr view \d+ failed:\s*/, "");
+  // No \x1b literal: `no-control-regex` forbids control escapes in regex
+  // literals, so the ESC comes from a char code.
+  const ansi = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+  const line = after
+    .split("\n")
+    .map((l) => l.replace(ansi, "").trim())
+    .find((l) => l !== "");
+  if (!line) return undefined;
+  return line.slice(0, 160);
 }
 
 export async function registerReviews(
@@ -668,7 +740,7 @@ export async function registerReviews(
     const jobs = (deps as RouteDeps).jobs;
     const reviews = listReviewSummaries({
       db: ctx.db,
-      ...(jobs ? { jobsByReview: (id: string) => jobs.listByReview(id) } : {}),
+      ...(jobs ? { jobsByReviews: (ids: string[]) => jobs.listByReviews(ids) } : {}),
       pipelineDisabled,
     });
     return { reviews };
@@ -698,6 +770,12 @@ export async function registerReviews(
       if (await removeReview(id)) reviewsRemoved += 1;
     }
     deleteAllReviewRows(ctx.db);
+    // #453: every row is gone — drop the whole snapshot cache.
+    try {
+      ctx.reviews.clear();
+    } catch {
+      // Best effort: the rows are already gone.
+    }
     const body: ResetDataResponse = { ok: true, reviewsRemoved };
     return body;
   });
@@ -782,8 +860,8 @@ export async function registerReviews(
       };
       transaction(ctx.db, () => {
         ctx.db
-          .prepare("INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(reviewId, contextRepos[0].repoId, "document", null, 1, now, JSON.stringify({ title: document.title }));
+          .prepare("INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(reviewId, contextRepos[0].repoId, "document", null, 1, now, now, JSON.stringify({ title: document.title }));
         ctx.db
           .prepare("INSERT INTO versions (review_id, n, head_sha, merge_base_sha, base_ref, fetched_at, id_mapping) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(review_id, n) DO NOTHING")
           .run(reviewId, 1, docSha, docSha, "document", now, "{}");
@@ -794,7 +872,7 @@ export async function registerReviews(
       } catch {
         // Ignore.
       }
-      return reply.code(201).send(snapshot);
+      return reply.code(201).send(serveSnapshot(ctx, snapshot.review.id, snapshot));
     }
     const body = raw as CreateReviewRequest;
     if (!body.repoId) return reply.code(400).send({ error: "repoId is required" });
@@ -851,7 +929,7 @@ export async function registerReviews(
         // Fire-and-forget: startReview resolves live model defaults first.
         void pipeline.startReview(reviewId).catch(() => {});
       }
-      return reply.code(201).send(snapshot);
+      return reply.code(201).send(serveSnapshot(ctx, snapshot.review.id, snapshot));
     }
 
     if (body.pr === undefined && !body.branch) {
@@ -871,7 +949,7 @@ export async function registerReviews(
       },
     );
     if (!created.ok) return reply.code(created.status).send({ error: created.error });
-    return reply.code(created.status).send(created.snapshot);
+    return reply.code(created.status).send(serveSnapshot(ctx, created.snapshot.review.id, created.snapshot));
   });
 
   // #92: retry a failed ingest. Loading reviews return the current snapshot
@@ -882,7 +960,7 @@ export async function registerReviews(
     if (!snap) return reply.code(404).send({ error: "unknown review" });
     const st = ingestStatusOf(snap);
     if (st === "ready") return reply.code(409).send({ error: "the review already opened" });
-    if (st === "loading") return reply.code(200).send(snap);
+    if (st === "loading") return reply.code(200).send(serveSnapshot(ctx, id, snap));
     if (snap.review.repoId === "demo") {
       return reply.code(409).send({ error: "the demo can't be retried" });
     }
@@ -894,7 +972,7 @@ export async function registerReviews(
     if (!started) {
       return reply.code(502).send({ error: "this review's repo is gone — add the repo again, then open the review again" });
     }
-    return reply.code(202).send(after ?? snap);
+    return reply.code(202).send(serveSnapshot(ctx, id, after ?? snap));
   });
 
   // #115: re-do a review's guide — delete + create in one call, reusing
@@ -966,7 +1044,7 @@ export async function registerReviews(
       },
     );
     if (!created.ok) return reply.code(created.status).send({ error: created.error });
-    return reply.code(created.status).send(created.snapshot);
+    return reply.code(created.status).send(serveSnapshot(ctx, created.snapshot.review.id, created.snapshot));
   });
 
   app.get("/api/reviews/:id", async (req, reply) => {
@@ -974,8 +1052,10 @@ export async function registerReviews(
     const snapshot = ctx.reviews.getSnapshot(id);
     if (!snapshot) return reply.code(404).send({ error: "unknown review" });
     // Opening a review marks it recently opened for the front-screen list
-    // (most recent first).
-    touchReviewOpened(ctx.db, id);
+    // (most recent first). Only this open path (and create/retry/resume)
+    // stamps `last_opened` — background reads, job writes and WS traffic
+    // never do, so they never reorder the list.
+    markReviewOpened(ctx.db, id);
     // Issue #356: review-open-to-first-card — watch for the first guide
     // content when the opened review has no cards yet (already-guided
     // opens return below without watching).
@@ -990,7 +1070,7 @@ export async function registerReviews(
     // waiting for a patch event.
     const jobs = (deps as RouteDeps).jobs;
     const withJobs: ReviewSnapshot = jobs ? { ...snapshot, jobs: jobs.listByReview(id) } : snapshot;
-    return withJobs;
+    return serveSnapshot(ctx, id, withJobs);
   });
 
   app.post("/api/reviews/:id/refresh", async (req, reply) => {
@@ -1002,7 +1082,13 @@ export async function registerReviews(
     const first = ctx.reviews.getSnapshot(id);
     if (!first) return reply.code(404).send({ error: "unknown review" });
     const refused = ingestRefusal(first);
-    if (refused) return reply.code(409).send({ error: refused });
+    if (refused) {
+      // Issue #449: the code tells the web whether to say "still
+      // opening" or to quote the stored failure. The automatic
+      // check-on-open stays silent either way (see ReviewBar).
+      const code = ingestStatusOf(first) === "loading" ? "review-opening" : "review-not-ready";
+      return reply.code(409).send({ error: refused, code });
+    }
     // Issue #222: document reviews have a single version — refresh is a
     // no-op (the web checks for new commits on every review open).
     if (isDocumentReview(first)) {
@@ -1044,7 +1130,23 @@ export async function registerReviews(
         },
       );
     } catch (err) {
-      return reply.code(502).send({ error: `refresh failed: ${(err as Error).message}` });
+      const message = (err as Error).message;
+      // Issue #449: name the failure so a manual Refresh can say it in
+      // plain words (the automatic check stays silent; see ReviewBar).
+      // `failed` (nonzero exit: offline, bad auth, unknown PR) and
+      // `returned unexpected output` (exit-0 non-JSON: a wrapper's
+      // notice or a truncated pipe) both mean GitHub gave no usable
+      // answer for this PR. A missing `gh` binary (`spawn gh ENOENT`)
+      // is the same bucket: the owner installs or fixes PATH. The
+      // `detail` carries gh's own first line so the toast says how to
+      // fix it; the short `error` stays stable for matching.
+      if (/^gh pr view \d+ (failed|returned unexpected output)/.test(message) || /^spawn gh ENOENT/.test(message)) {
+        return reply.code(502).send({ error: "couldn't reach GitHub", code: "github-unreachable", detail: ghDetail(message) });
+      }
+      if (/^the PR's branch /.test(message)) {
+        return reply.code(502).send({ error: message, code: "branch-deleted" });
+      }
+      return reply.code(502).send({ error: `refresh failed: ${message}` });
     }
     // Issue #168: existing GitHub comments reload with the review (PRs
     // only), whether or not new commits arrived — best effort, so a gh
@@ -1066,6 +1168,27 @@ export async function registerReviews(
         await ctx.reviews
           .mutate(id, (draft) => {
             draft.prConversation = conversation.map((c) => ({ ...c }));
+          })
+          .catch(() => {});
+      } catch {
+        // Keep the previous list.
+      }
+      // Issue #443: refresh the stored related-PR data on Pull (stack +
+      // references). The existing guide card is NOT rewritten (#413);
+      // Re-do picks the new data up. Best effort: keep the previous list.
+      try {
+        const snap = ctx.reviews.getSnapshot(id);
+        const related = await fetchRelatedPrs(
+          ctx.runner,
+          repo,
+          row.prNumber,
+          snap?.description?.baseMarkdown ?? "",
+          filesDiffText(snap?.files ?? []),
+        );
+        await ctx.reviews
+          .mutate(id, (draft) => {
+            if (related.length > 0) draft.relatedPrs = related.map((r) => ({ ...r }));
+            else delete draft.relatedPrs;
           })
           .catch(() => {});
       } catch {
@@ -1188,6 +1311,8 @@ export async function registerReviews(
       if (resolved.baseline.kind === "version" && resolved.baseline.version >= snapshot.review.currentVersion) {
         return reply.code(409).send({ error: "Nothing to explain: X is the current head" });
       }
+      // Issue #446: the explain pass caps `{{x_hunks}}` at the prompt size limit.
+      const explainCap = (deps as RouteDeps).settings?.get()?.promptSizeLimitTokens;
       const job = enqueueExplainPass(
         {
           jobs: deps.jobs,
@@ -1199,6 +1324,7 @@ export async function registerReviews(
           model,
           effort,
           ...(explainGuideId !== undefined ? { guidePersonaId: explainGuideId, lens: explainLens } : {}),
+          ...(explainCap !== undefined ? { promptCapTokens: explainCap } : {}),
         },
         { reviewId: id, toVersion: snapshot.review.currentVersion, baseline: resolved.baseline, since: resolved.since },
       );

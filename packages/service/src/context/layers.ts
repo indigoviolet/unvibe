@@ -106,6 +106,27 @@ export interface L1Options {
   pinnedHunkHashes?: ReadonlySet<string>;
 }
 
+export interface L1bOptions {
+  estimator?: TokenEstimator;
+  /**
+   * Hard cap in tokens for the whole L1b text (issue #445). Absent =
+   * no cap: every pin renders in full, exactly as before. Past it, the
+   * oldest pins are left out (pins are stored oldest-first, so the tail
+   * is the most recent) with a notice, so the pack stays in budget.
+   */
+  baseCapTokens?: number;
+}
+
+export interface L2Options {
+  estimator?: TokenEstimator;
+  /**
+   * Hard cap in tokens for the whole L2 text (issue #445). Absent =
+   * no cap: the full guide, exactly as before. Past it, L2 trims by its
+   * own rungs (finding bodies, then later cards to titles) with notices.
+   */
+  baseCapTokens?: number;
+}
+
 /**
  * L1 ladder rungs (issue #107), cheapest last. One function
  * (`buildLadder`) renders them in order and takes the first that fits the
@@ -762,15 +783,43 @@ function pushFileLine(byFile: Map<string, string[]>, file: ContextFile, line: st
 }
 
 /** Build L1b: pinned excerpts, each with a `code:` ID. */
-export function buildL1bPinned(pins: PinnedExcerpt[]): string {
+export function buildL1bPinned(pins: PinnedExcerpt[], opts: L1bOptions = {}): string {
+  const estimator = opts.estimator ?? charTokenEstimator;
+  const capTokens = opts.baseCapTokens;
   if (pins.length === 0) return "## Pinned code\n\n(none)\n";
-  const parts = ["## Pinned code", ""];
-  for (const pin of pins) {
-    parts.push(`### [[${pinnedId(pin)}]]`, "");
-    // Pins stored before their text was persisted (or whose file could
-    // not be resolved) carry empty text: say so instead of an empty fence.
-    if (pin.text) parts.push(`\`\`\`${pin.language ?? ""}`, pin.text, "```", "");
-    else parts.push("(pinned excerpt unavailable — needs re-pinning)", "");
+  const sections = pins.map(renderPinSection);
+  const full = ["## Pinned code", "", ...sections].join("\n");
+  if (capTokens === undefined || estimator.estimateTokens(full) <= capTokens) return full;
+  // Over budget: drop the oldest pins first (pins are stored
+  // oldest-first, so the tail is the most recent) until the newest
+  // survivors plus the notice fit. When even the newest pin alone
+  // cannot fit, all go, so the pack stays in budget.
+  for (let start = 1; start < sections.length; start++) {
+    const kept = sections.slice(start);
+    const text = composeL1b(kept, sections.length - kept.length, capTokens);
+    if (estimator.estimateTokens(text) <= capTokens) return text;
+  }
+  return composeL1b([], sections.length, capTokens);
+}
+
+/** One pinned excerpt with its `code:` ID, exactly as the full L1b renders it. */
+function renderPinSection(pin: PinnedExcerpt): string {
+  const parts = [`### [[${pinnedId(pin)}]]`, ""];
+  // Pins stored before their text was persisted (or whose file could
+  // not be resolved) carry empty text: say so instead of an empty fence.
+  if (pin.text) parts.push(`\`\`\`${pin.language ?? ""}`, pin.text, "```", "");
+  else parts.push("(pinned excerpt unavailable — needs re-pinning)", "");
+  return parts.join("\n");
+}
+
+function composeL1b(kept: string[], dropped: number, capTokens: number): string {
+  const parts = ["## Pinned code", "", ...kept];
+  if (dropped > 0) {
+    parts.push(
+      `> ${dropped} of ${kept.length + dropped} pinned excerpts were left out to fit the prompt cap (${capTokens} tokens). ` +
+        "Read the ranges with `get_code`.",
+      "",
+    );
   }
   return parts.join("\n");
 }
@@ -798,13 +847,156 @@ export function formatFinding(finding: FindingInput): string {
  * findings.
  */
 export function buildGuideSection(snapshot: PromptReviewSnapshot): string {
+  return [renderGuideCardsBlock(snapshot.cards), renderFindingsBlockFull(snapshot.findings)].join("\n");
+}
+
+/** Guide cards block, byte for byte what the full guide section carries. */
+function renderGuideCardsBlock(cards: GuideCardInput[]): string {
   const parts = ["## Guide", ""];
-  if (snapshot.cards.length === 0) parts.push("(guide not generated yet)", "");
-  for (const card of snapshot.cards) parts.push(formatGuideCard(card));
-  parts.push("## Findings", "");
-  if (snapshot.findings.length === 0) parts.push("(no findings)", "");
-  for (const finding of snapshot.findings) parts.push(formatFinding(finding));
+  if (cards.length === 0) parts.push("(guide not generated yet)", "");
+  for (const card of cards) parts.push(formatGuideCard(card));
   return parts.join("\n");
+}
+
+/** Findings block in full, byte for byte what the full guide section carries. */
+function renderFindingsBlockFull(findings: FindingInput[]): string {
+  const parts = ["## Findings", ""];
+  if (findings.length === 0) parts.push("(no findings)", "");
+  for (const finding of findings) parts.push(formatFinding(finding));
+  return parts.join("\n");
+}
+
+/** L2 trim rungs (issue #445), cheapest last. */
+export type L2Rung = "full" | "summarized-findings" | "trimmed-cards" | "minimal";
+
+export interface L2Ladder {
+  text: string;
+  /** True when a trim rung was used. */
+  overBudget: boolean;
+  /** Which trim rung produced the text. */
+  rung: L2Rung;
+  /** Full guide cards kept (trimmed-cards rung and above). */
+  keptCards: number;
+}
+
+/** One-line title row for a card trimmed to its title (issue #445). */
+function formatGuideCardTitleRow(card: GuideCardInput): string {
+  const title = card.title ?? "(untitled)";
+  return `### ${title} [[card:${card.id}]]`;
+}
+
+/**
+ * Findings block with bodies summarised away: title, confidence, page
+ * reference and summary per finding, plus a notice naming the cut.
+ */
+function renderFindingsBlockSummarized(findings: FindingInput[], capTokens: number): string {
+  const parts = ["## Findings", ""];
+  if (findings.length === 0) parts.push("(no findings)", "");
+  for (const finding of findings) {
+    parts.push(`### ${finding.title} (${finding.confidence}) [[page:${finding.pageId}]]`, "", finding.summary, "");
+  }
+  if (findings.length > 0) {
+    parts.push(
+      `> ${findings.length} finding bodies were left out to fit the prompt cap (${capTokens} tokens).`,
+      "",
+    );
+  }
+  return parts.join("\n");
+}
+
+/** Findings block as counts only (the minimal rung). */
+function renderFindingsBlockCounts(findings: FindingInput[], capTokens: number): string {
+  const parts = ["## Findings", ""];
+  if (findings.length === 0) {
+    parts.push("(no findings)", "");
+  } else {
+    parts.push(
+      `- findings: ${findings.length} (titles and summaries left out to fit the prompt cap (${capTokens} tokens)).`,
+      "",
+    );
+  }
+  return parts.join("\n");
+}
+
+/**
+ * Guide cards block with only the first `kept` cards in full; the rest
+ * are title rows, plus a notice naming the cut.
+ */
+function renderGuideCardsTrimmed(cards: GuideCardInput[], kept: number, capTokens: number): string {
+  const parts = ["## Guide", ""];
+  if (cards.length === 0) {
+    parts.push("(guide not generated yet)", "");
+    return parts.join("\n");
+  }
+  for (const card of cards.slice(0, kept)) parts.push(formatGuideCard(card));
+  for (const card of cards.slice(kept)) parts.push(formatGuideCardTitleRow(card), "");
+  if (kept < cards.length) {
+    parts.push(
+      `> ${cards.length - kept} of ${cards.length} later cards were summarised to titles to fit the prompt cap (${capTokens} tokens).`,
+      "",
+    );
+  }
+  return parts.join("\n");
+}
+
+/**
+ * The L2 ladder (issue #445): render the guide in order from the full
+ * text to the cheapest trim, and take the first rung that fits the cap.
+ * Without a cap (or when the full guide fits) the text is byte for byte
+ * what previous releases sent, so small reviews — including every
+ * prompt golden — are unchanged.
+ */
+export function buildL2Ladder(snapshot: PromptReviewSnapshot, opts: L2Options = {}): L2Ladder {
+  const estimator = opts.estimator ?? charTokenEstimator;
+  const capTokens = opts.baseCapTokens;
+  const concepts = buildConceptsSection(snapshot);
+  const glossary = buildGlossarySection(snapshot);
+  const fits = (text: string): boolean =>
+    capTokens === undefined || estimator.estimateTokens(text) <= capTokens;
+  const assemble = (guide: string): string => [guide, concepts, glossary].join("\n");
+  const pack = (rung: L2Rung, text: string, keptCards: number): L2Ladder => ({
+    text,
+    overBudget: rung !== "full",
+    rung,
+    keptCards,
+  });
+
+  const full = assemble(buildGuideSection(snapshot));
+  if (fits(full)) return pack("full", full, snapshot.cards.length);
+  const cap = capTokens ?? 0;
+  const summarized = assemble(
+    [renderGuideCardsBlock(snapshot.cards), renderFindingsBlockSummarized(snapshot.findings, cap)].join("\n"),
+  );
+  if (fits(summarized)) {
+    return pack("summarized-findings", summarized, snapshot.cards.length);
+  }
+  // Later cards to titles, keeping a shrinking full prefix: halves down
+  // to one, then titles only.
+  const keeps: number[] = [];
+  for (let k = Math.ceil(snapshot.cards.length / 2); k >= 1; k = Math.floor(k / 2)) {
+    keeps.push(k);
+    if (k === 1) break;
+  }
+  keeps.push(0);
+  for (const kept of [...new Set(keeps)]) {
+    const trimmed = assemble(
+      [
+        renderGuideCardsTrimmed(snapshot.cards, kept, cap),
+        renderFindingsBlockSummarized(snapshot.findings, cap),
+      ].join("\n"),
+    );
+    if (fits(trimmed)) return pack("trimmed-cards", trimmed, kept);
+  }
+  // Minimal: every card a title row, findings as counts; concepts and
+  // the glossary stay (one-liners, nearly free). Returned even past the
+  // cap — the base pack then throws the plain impossible-case error.
+  const minimal = assemble(
+    [
+      renderGuideCardsTrimmed(snapshot.cards, 0, cap),
+      renderFindingsBlockCounts(snapshot.findings, cap),
+    ].join("\n"),
+  );
+  return pack("minimal", minimal, 0);
 }
 
 /** The `{{concepts}}` variable: the one-line concept index. */
@@ -824,9 +1016,13 @@ export function buildConceptsSection(snapshot: PromptReviewSnapshot): string {
 /**
  * Build L2 Reader output: guide cards, findings, the one-line concept
  * index (PRD §9.1), plus the glossary (issue #252).
+ *
+ * Without a cap the output is byte for byte what previous releases
+ * sent. With a cap (issue #445) the trim ladder applies: finding bodies
+ * summarised away first, then later cards to titles, with notices.
  */
-export function buildL2Guide(snapshot: PromptReviewSnapshot): string {
-  return [buildGuideSection(snapshot), buildConceptsSection(snapshot), buildGlossarySection(snapshot)].join("\n");
+export function buildL2Guide(snapshot: PromptReviewSnapshot, opts: L2Options = {}): string {
+  return buildL2Ladder(snapshot, opts).text;
 }
 
 /**

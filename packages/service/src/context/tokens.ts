@@ -9,8 +9,7 @@
  * high side for dense code (which is what we want for an *inline* budget:
  * over-estimating keeps prompts inside the real limit). Documented here so
  * M0/M2 measurements (§19.2) can calibrate it later.
- */
-export interface TokenEstimator {
+ */export interface TokenEstimator {
   estimateTokens(text: string): number;
 }
 
@@ -22,6 +21,15 @@ export const charTokenEstimator: TokenEstimator = {
     return Math.max(1, Math.ceil(countCodePoints(text) / 4));
   },
 };
+
+/**
+ * Issue #458: the same heuristic for a known character count, without
+ * materialising a string (session-size bookkeeping counts lengths).
+ */
+export function estimateTokensForChars(n: number): number {
+  if (n <= 0) return 0;
+  return Math.ceil(n / 4);
+}
 
 /**
  * Code-point length without materialising an array (issue #107): spreading
@@ -44,8 +52,12 @@ export function countCodePoints(text: string): number {
 }
 import { BASE_PROMPT_CAP_TOKENS } from "@unvibe/shared";
 
-/** Starting guess for the L1 inline budget: ~40k tokens of diff (PRD §9.1). */
-export const DEFAULT_INLINE_BUDGET_TOKENS = 40_000;
+/**
+ * Default L1 inline budget: diffs up to ~200k tokens go in whole (PRD §9.1).
+ * Above it the agent fetches code with its tools. Issue #446: raised from
+ * 40k alongside the 400k prompt cap (see BASE_PROMPT_CAP_TOKENS).
+ */
+export const DEFAULT_INLINE_BUDGET_TOKENS = 200_000;
 
 /**
  * Hard cap for one L1 prompt text in tokens (issue #107).
@@ -71,6 +83,17 @@ export const DEFAULT_BASE_PROMPT_CAP_TOKENS = BASE_PROMPT_CAP_TOKENS;
  * notice always fit.
  */
 export const DEFAULT_LEFTOVER_FLOOR_TOKENS = 500;
+
+/**
+ * Minimum room left for L1 after L1b + L2 are measured (issue #445).
+ *
+ * L1 steps down to its cheapest tier (counts source + counts-only diff +
+ * hidden counts + notices) when the remainder is small; that tier runs
+ * ~1k tokens on very large reviews, so 2k reserves it plus margin. When
+ * even this plus the trimmed L1b/L2 minima cannot fit, the review is
+ * genuinely too large and the base pack throws instead of overflowing.
+ */
+export const DEFAULT_MIN_L1_TOKENS = 2_000;
 
 /** Base-growth batch threshold: ~2k tokens per appended batch (PRD §9.3). */
 export const DEFAULT_LOG_BATCH_TOKENS = 2_000;

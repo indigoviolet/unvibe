@@ -1,4 +1,5 @@
 export * from "./entities.js";
+export * from "./job-counts.js";
 export * from "./document.js";
 export * from "./budgets.js";
 export * from "./guide.js";
@@ -19,6 +20,7 @@ export * from "./personas.js";
 export * from "./glossary.js";
 export * from "./data-format.js";
 export * from "./stacks.js";
+export * from "./related-prs.js";
 export * from "./extension.js";
 export * from "./webdoc.js";
 export * from "./traces.js";

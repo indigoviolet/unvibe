@@ -111,6 +111,12 @@ declare module "*test-affected-lib.mjs" {
     catalog: { file: string; text: string }[],
   ): { file: string; reasons: string[] }[];
   export function toRunnerPath(file: string): string;
+  export const FAST_SCOPE_WEB_ONLY: string;
+  export const FAST_SCOPE_FULL: string;
+  export function selectFastScope(changedPaths: string[]): {
+    scope: "web-only" | "full";
+    reason: string;
+  };
 }
 
 declare module "*extension-version-lib.mjs" {

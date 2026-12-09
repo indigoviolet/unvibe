@@ -1057,3 +1057,45 @@ test.describe("J245 PR review bar frames (boxed link, icon inside)", () => {
     });
   }
 });
+
+test.describe("row job chip (#463)", () => {
+  let dataDir = "";
+  let svc: RunningService | null = null;
+  let reviewId = "";
+
+  test.beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour463-data-"));
+    svc = await startService(dataDir, {
+      agent: "replay",
+      label: "tour463",
+      // Stretch the replay chunk delay so the building phase (and its
+      // row chip) is still live when the frame lands.
+      extraEnv: { UNVIBE_REPLAY_DELAY_MS: "250" },
+    });
+    const created = await apiJson(svc, "POST", "/api/reviews", { repoId: "demo" });
+    reviewId = (created.json as { review: { id: string } }).review.id;
+  });
+  test.afterAll(async () => {
+    await svc?.stop().catch(() => {});
+    if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  for (const combo of tourCombos("rowChip", [{ name: "1440-light", width: 1440, dark: false }] as const)) {
+    test(`review row carries the live job chip (${combo.name})`, async ({ page }) => {
+      test.setTimeout(120_000);
+      if (!svc) throw new Error("no service");
+      await page.setViewportSize({ width: combo.width, height: 900 });
+      await page.goto(`${svc.origin}/?token=${svc.token}`);
+      await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible({ timeout: 30_000 });
+      const row = page.locator(`[data-testid="session-${reviewId}"]`);
+      const chip = row.locator('[data-testid="row-progress"] .jcount');
+      // Live while the replayed guide builds (no done wait: the frame is
+      // the running state).
+      await expect(chip).toBeVisible({ timeout: 60_000 });
+      await expect(chip).toHaveAccessibleName(/^\d+ running, \d+ queued$/);
+      await row.scrollIntoViewIfNeeded();
+      await checkLayout(page, `start-row-chip-${combo.name}`);
+      await page.screenshot({ path: `${SHOTS}/start-row-chip-${combo.name}.png` });
+    });
+  }
+});

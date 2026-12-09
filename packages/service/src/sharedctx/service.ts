@@ -91,7 +91,7 @@ export class SharedContextService {
       const res = await this.deps.reviews.mutate(reviewId, (draft) => {
         const seq = draft.logTail.reduce((m, e) => Math.max(m, e.seq), 0) + 1;
         draft.logTail.push({ seq, kind, payload, scope });
-      });
+      }, "sharedctx-log");
       const added = res.snapshot.logTail[res.snapshot.logTail.length - 1];
       return added ?? null;
     } catch {
@@ -137,6 +137,7 @@ export class SharedContextService {
           ...(cardId ? { cardId } : {}),
           ...(hunkHash ? { hunkHash } : {}),
           now: this.clock.now(),
+          reviewId,
         });
       }
     }
@@ -158,7 +159,7 @@ export class SharedContextService {
   ): number {
     const max = this.maxSeq(reviewId);
     if (opts.conversationKey) {
-      this.deps.store.advanceCursor(opts.conversationKey, max, { now: this.clock.now() });
+      this.deps.store.advanceCursor(opts.conversationKey, max, { now: this.clock.now(), reviewId });
     }
     if (opts.sessionId) {
       try {
@@ -240,7 +241,7 @@ export class SharedContextService {
     opts: {
       /** Base under evaluation; defaults to the review's current base key. */
       baseKey?: string;
-      onRebuild: (reasons: string[]) => Promise<{ newBaseKey: string; newBaseTokens: number }>;
+      onRebuild: (reasons: string[], base: { baseKey: string }) => Promise<{ newBaseKey: string; newBaseTokens: number }>;
       pruneBases?: (reviewId: string, keep: Set<string>) => Promise<void>;
     },
   ): Promise<{ rebuilt: boolean; reasons: string[] }> {
@@ -293,7 +294,7 @@ export class SharedContextService {
             payload: { summary: `base rebuilt (${plan.reasons.join(", ")}): consolidated ${merged.length} contributions` },
             scope: { scope: "global" },
           });
-        });
+        }, "sharedctx-consolidate");
         void retiredTokens;
         if (retiredTokens > 0) {
           const cur = this.deps.store.statsForReview(reviewId).find((s) => s.baseKey === baseKey);
@@ -314,7 +315,7 @@ export class SharedContextService {
       }
     }
 
-    const built = await opts.onRebuild(plan.reasons);
+    const built = await opts.onRebuild(plan.reasons, { baseKey });
     this.deps.store.observe({
       reviewId,
       baseKey: built.newBaseKey,
@@ -421,7 +422,7 @@ export class SharedContextService {
       revision = card.revision;
       const stored = draft.contributions.find((x) => x.id === contributionId);
       if (stored) stored.status = "accepted";
-    });
+    }, "sharedctx-accept");
     if (revision === 0) throw codedError("unknown-card", `unknown card ${target.cardId}`);
     return { cardId: target.cardId, revision };
   }
@@ -436,7 +437,7 @@ export class SharedContextService {
     await this.deps.reviews.mutate(reviewId, (draft) => {
       const stored = draft.contributions.find((x) => x.id === contributionId);
       if (stored) stored.status = "dismissed";
-    });
+    }, "sharedctx-dismiss");
     return { dismissedId: contributionId };
   }
 
@@ -459,7 +460,7 @@ export class SharedContextService {
         payload: { summary: `contribution ${contributionId} deleted` },
         scope: { scope: "global" },
       });
-    });
+    }, "sharedctx-delete");
     return { deletedId: contributionId };
   }
 

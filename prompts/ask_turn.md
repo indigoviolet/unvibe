@@ -18,6 +18,8 @@ what is new.
 
 {{changed_hunks}}
 
+Only hunks this thread is about are listed by ID above; the count line covers the rest. Fetch current code with get_hunk/get_code before relying on what you saw earlier.
+
 ## The follow-up question
 
 {{message}}

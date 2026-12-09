@@ -84,6 +84,8 @@ import {
   git,
   makeScratchRepo,
   realGitPath,
+  seedSnapshotReview,
+  serviceSeedUtils,
   stampDataFormat,
   writeFakeGh,
   writeFakeGitOffline,
@@ -95,6 +97,7 @@ import {
   D2_MIN_VERSION,
   parseReply,
   type DiagramBlock,
+  type ReviewSnapshot,
 } from "@unvibe/shared";
 
 test.use({ channel: "chromium" });
@@ -206,7 +209,7 @@ const D2_DIALOG = '[role="dialog"][aria-label="Expanded diagram"]';
 
 test.describe("L3 guide mock shell", () => {
   test("dotted links preview, popovers dismiss, scroll re-arms hover", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(120_000);
     await test.step("dotted-link hover preview: timing and content", async () => {
       await gotoMockReview(page);
       const link = page.locator('#page a.cx[data-link="concept:obs-fold"]').first();
@@ -275,7 +278,7 @@ test.describe("L3 guide mock shell", () => {
   });
 
   test("citations preview real lines; pages, trail and back all work", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(120_000);
     await test.step("citation hover previews real cited lines", async () => {
       await gotoMockReview(page);
       await closeSeedCard(page);
@@ -340,7 +343,6 @@ test.describe("L3 guide mock shell", () => {
   });
 
   test("card controls reveal on hover or focus with the shared Tooltip (#274)", async ({ page }) => {
-    test.setTimeout(180_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await gotoMockReview(page);
     await test.step("the toolbar lives in the heading row and reveals on hover or focus", async () => {
@@ -365,7 +367,7 @@ test.describe("L3 guide mock shell", () => {
   });
 
   test("highlighting, selection, Explain/Close and revealSource coexist", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(120_000);
     await test.step("?nohl=1 renders the plain first-paint state (no token spans)", async () => {
       // Deterministic escape-hatch check: with ?nohl=1 the Shiki chunk must
       // never even load (not just "no spans yet", which passes vacuously when
@@ -479,7 +481,6 @@ test.describe("L3 guide mock shell", () => {
   });
 
   test("anchor marks stay flat under patches and highlight upgrades (#15, #101)", async ({ page }) => {
-    test.setTimeout(240_000);
     await test.step("many snapshot patches leave mark depth 1; selection and reply focus survive", async () => {
       await gotoMockReview(page);
       await expect.soft(page.locator('mark.anc.ex[data-jump="x-seed"]')).toBeVisible({ timeout: 8000 });
@@ -562,7 +563,6 @@ test.describe("L3 guide mock shell", () => {
     test.use({ serviceWorkers: "block" });
 
     test("highlight upgrade onto marked diff cells shows no page error (#101)", async ({ page }) => {
-      test.setTimeout(240_000);
       const errors: string[] = [];
       page.on("pageerror", (err) => errors.push(String(err)));
 
@@ -644,7 +644,7 @@ test.describe("L3 guide mock shell", () => {
   });
 
   test("inline diagrams fit, zoom, pan and cite without leaving the block", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(120_000);
     const inlineTransform = (): Promise<string> =>
       page.locator(`${D2_BLOCK} .dg-doc`).evaluate((el) => (el as HTMLElement).style.transform);
 
@@ -800,7 +800,7 @@ test.describe("L3 guide mock shell", () => {
   });
 
   test("expanded overlay locks, zooms, pans, cites and theme-swaps", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(120_000);
     const overlayTransform = (): Promise<string> =>
       page.locator(".dg-ov-doc").evaluate((el) => (el as HTMLElement).style.transform);
     const openOverlay = async (): Promise<void> => {
@@ -923,7 +923,7 @@ test.describe("L3 guide mock shell", () => {
   });
 
   test("multi-line labels stack inline and expanded, in light and dark", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     const BLOCK = "#C-g-pattern #B-b-mock-d2-multiline";
     // One flow instead of three page loads (issue #119): inline light,
     // flip to dark, expand, measure dark, flip back, measure light.
@@ -1192,7 +1192,7 @@ test.describe("L3 demo guide reading", () => {
   }
 
   test("glossary terms link, preview and label; thread marks read differently", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -1270,7 +1270,7 @@ test.describe("L3 demo guide reading", () => {
       await expect.soft(thread).toBeVisible({ timeout: 30_000 });
       const threadId = await thread.getAttribute("data-thread");
       expect.soft(threadId).toBeTruthy();
-      await expect.soft(thread.locator("[data-ask-answer] .exp-b").first()).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(thread.locator("[data-ask-answer] .exp-b").first()).not.toBeEmpty({ timeout: 60_000 });
       await thread.getByRole("button", { name: "Close" }).click();
       await expect.soft(page.locator(`#C-problem section.ithread[data-thread="${threadId}"]`)).toHaveCount(0, {
         timeout: 15_000,
@@ -1313,7 +1313,7 @@ test.describe("L3 demo guide reading", () => {
   });
 
   test("cross-node, list and loose-list marks; select popups paint above cards", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -1362,7 +1362,7 @@ test.describe("L3 demo guide reading", () => {
       const threadId = await thread.getAttribute("data-thread");
       expect.soft(threadId).toBeTruthy();
       await expect.soft(thread.locator('[data-reply][data-kind="explain"] .exp-b').first()).not.toBeEmpty({
-        timeout: 90_000,
+        timeout: 60_000,
       });
       await thread.getByRole("button", { name: "Close" }).click();
       await expect.soft(page.locator(`#C-problem section.ithread[data-thread="${threadId}"]`)).toHaveCount(0, {
@@ -1504,7 +1504,6 @@ test.describe("L3 demo guide reading", () => {
   });
 
   test("description reads like a guide card; comments-menu jump works (#263)", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -1615,7 +1614,7 @@ test.describe("L3 demo guide reading", () => {
   });
 
   test("scroll restores across pages; filling never scrolls on its own (#266)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -1708,13 +1707,13 @@ test.describe("L3 demo guide reading", () => {
       const top = await scroller.evaluate((el) => el.scrollTop);
       await page.locator('#selbar [data-act="explain"]').click();
       const exp = page.locator('#C-central section.ithread[data-thread]:has([data-reply][data-kind="explain"])').first();
-      await expect.soft(exp.locator(".exp-b").first()).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(exp.locator(".exp-b").first()).not.toBeEmpty({ timeout: 60_000 });
       expect.soft(await scroller.evaluate((el) => el.scrollTop)).toBe(top);
     });
   });
 
   test("one critic job, findings, on-demand pages and go-deeper (j20)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     type Snap = {
@@ -1725,7 +1724,7 @@ test.describe("L3 demo guide reading", () => {
       (await apiJson(s, "GET", `/api/reviews/${id}`)).json as Snap;
     const jobs = async (id: string): Promise<JobRow[]> =>
       ((await apiJson(s, "GET", `/api/jobs?review=${id}`)).json as { jobs: JobRow[] }).jobs;
-    const poll = async <T>(fn: () => Promise<T>, ok: (v: T) => boolean, timeoutMs = 90_000): Promise<T> => {
+    const poll = async <T>(fn: () => Promise<T>, ok: (v: T) => boolean, timeoutMs = 60_000): Promise<T> => {
       const deadline = Date.now() + timeoutMs;
       for (;;) {
         const v = await fn();
@@ -1860,7 +1859,7 @@ test.describe("L3 demo guide reading", () => {
   });
 
   test("placed highlights stay stable; unplaced anchors chip, reopen and restore (#206)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(180_000); // Waits for the demo pipeline to go quiet before asserting DOM stability.
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -2057,7 +2056,7 @@ test.describe("L3 demo guide reading", () => {
       await page.locator("#C-central").hover();
       await pressSimplify();
       await expect
-        .poll(async () => page.locator("#C-central").getByText("If at least one value changed").count(), { timeout: 90_000 })
+        .poll(async () => page.locator("#C-central").getByText("If at least one value changed").count(), { timeout: 60_000 })
         .toBeGreaterThan(0);
       const blocks = await centralBlocks();
       expect.soft(blocks.map((b) => b.type)).toEqual([
@@ -2144,7 +2143,7 @@ test.describe("L3 demo guide reading", () => {
   test("Help me understand menu: Simplify rewrites one card; Explain terms picks and rewrites one card (#418)", async ({
     page,
   }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -2173,7 +2172,7 @@ test.describe("L3 demo guide reading", () => {
             const jobs = ((snap.json as { jobs?: { state: string }[] }).jobs ?? []);
             return jobs.length > 0 && jobs.every((j) => j.state === "done" || j.state === "error" || j.state === "cancelled");
           },
-          { timeout: 120_000 },
+          { timeout: 60_000 },
         )
         .toBe(true);
     };
@@ -2215,7 +2214,7 @@ test.describe("L3 demo guide reading", () => {
       await openUnderstandMenu("central");
       await page.locator('[data-understand-menu-list="central"]').getByRole("menuitem", { name: "Simplify" }).click();
       await expect
-        .poll(async () => (await cardParas(simplifyReview)).get("central"), { timeout: 120_000 })
+        .poll(async () => (await cardParas(simplifyReview)).get("central"), { timeout: 60_000 })
         .not.toBe(before.get("central"));
       const after = await cardParas(simplifyReview);
       for (const [cid, txt] of before) {
@@ -2250,7 +2249,7 @@ test.describe("L3 demo guide reading", () => {
           const cards = ((snap.json as { pages: { id: string; cards: { id: string; blocks: unknown[] }[] }[] }).pages ?? [])
             .flatMap((p) => p.cards);
           return cards.find((c) => c.id === "g-sync")?.blocks.length ?? 0;
-        }, { timeout: 120_000 })
+        }, { timeout: 60_000 })
         .toBeGreaterThan(0);
       if (await flow.evaluate((el) => el.classList.contains("collapsed"))) {
         await flow.getByRole("button", { name: "Expand" }).click();
@@ -2286,7 +2285,7 @@ test.describe("L3 demo guide reading", () => {
       await expect(tray).toBeHidden({ timeout: 30_000 });
       await expect(page.locator("mark[data-explain-term]")).toHaveCount(0);
       await expect
-        .poll(async () => (await cardParas(explainReview)).get("g-sync"), { timeout: 120_000 })
+        .poll(async () => (await cardParas(explainReview)).get("g-sync"), { timeout: 60_000 })
         .not.toBe(before.get("g-sync"));
       const after = await cardParas(explainReview);
       for (const [cid, txt] of before) {
@@ -2356,7 +2355,6 @@ test.describe("L3 demo guide reading", () => {
   });
 
   test("a python block highlights, an unknown block stays plain, comment places (#255)", async ({ page }) => {
-    test.setTimeout(300_000);
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -2437,7 +2435,6 @@ test.describe("L3 demo guide reading", () => {
   });
 
   test("review-page polish: no shared-context line, action-only tooltips (j225)", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     if (!s) throw new Error("no service");
     await openReview(page, "j225-seed");
@@ -2501,7 +2498,7 @@ test.describe("L3 demo guide reading", () => {
   });
 
   test("plotline rows carry no summary tooltip; picking one marks its row (#406)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     // Filter state is mutable: a fresh review, never shared.
     const reviewId = await createDemoReview(s);
@@ -2545,7 +2542,6 @@ test.describe("L3 demo guide reading", () => {
   });
 
   test("card copies its Markdown to the clipboard (#377)", async ({ page, context }) => {
-    test.setTimeout(180_000);
     const s = service();
     await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
     await openReview(page, readReview);
@@ -2578,7 +2574,6 @@ test.describe("L3 demo guide reading", () => {
   });
 
   test("review top bar copies the whole guide as Markdown (#384)", async ({ page, context }) => {
-    test.setTimeout(180_000);
     const s = service();
     await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
     await openReview(page, readReview);
@@ -2626,7 +2621,7 @@ test.describe("L3 demo guide reading", () => {
   });
 
   test("a diagram in the guide renders on demand; without d2 the fallback links Settings", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -2638,7 +2633,7 @@ test.describe("L3 demo guide reading", () => {
       await page.locator("#C-central").getByRole("button", { name: "Add diagram" }).click();
       const svg = page.locator("#C-central .dg-svg svg").first();
       const fallback = page.locator("#C-central .dg-fallback").first();
-      await expect.soft(svg.or(fallback)).toBeVisible({ timeout: 90_000 });
+      await expect.soft(svg.or(fallback)).toBeVisible({ timeout: 60_000 });
       if ((await svg.count()) > 0) {
         await expect.soft(svg).toBeVisible();
       } else {
@@ -2675,7 +2670,8 @@ test.describe("L3 demo guide reading", () => {
         });
         const db = new DatabaseSync(path.join(badData, "unvibe.db"));
         try {
-          db.exec(`CREATE TABLE IF NOT EXISTS review_snapshots (review_id TEXT PRIMARY KEY, rev INTEGER NOT NULL, snapshot JSON NOT NULL, updated_at INTEGER NOT NULL);`);
+          // Issue #454: tables come from the service's own migrate.
+          serviceSeedUtils().migrate(db);
           db.prepare("INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(review_id) DO UPDATE SET rev = excluded.rev, snapshot = excluded.snapshot")
             .run("l3-d2-seed", seeded.rev, JSON.stringify(seeded), Date.now());
           stampDataFormat(db);
@@ -2684,7 +2680,7 @@ test.describe("L3 demo guide reading", () => {
         await page.goto(`${bad.origin}/review/l3-d2-seed?token=${bad.token}`);
         await expect.soft(page.locator("#page .doc h1.title")).toContainText("Unfold obsolete folded response headers", { timeout: 30_000 });
         const fallback = page.locator(".dg-fallback").first();
-        await expect.soft(fallback).toBeVisible({ timeout: 90_000 });
+        await expect.soft(fallback).toBeVisible({ timeout: 60_000 });
         await expect.soft(fallback).toContainText(/Settings/);
       } finally {
         await bad?.stop().catch(() => {});
@@ -2765,7 +2761,7 @@ test.describe("L3 scratch file tabs", () => {
     // them (stopping over a snapshot that still says "loading" lets boot
     // recovery re-ingest on the restart and replace the seeded guide).
     for (const id of [review81, review317]) {
-      const deadline = Date.now() + 90_000;
+      const deadline = Date.now() + 60_000;
       for (;;) {
         const res = await apiJson(svc, "GET", `/api/reviews/${id}`);
         const snap = res.json as unknown as {
@@ -2791,7 +2787,7 @@ test.describe("L3 scratch file tabs", () => {
   }
 
   test("code citations outside the diff hover, open a file tab and comment (#81, #332)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     type SnapProbe = {
@@ -2975,7 +2971,7 @@ test.describe("L3 scratch file tabs", () => {
   });
 
   test("a citation into a big non-diff file scrolls, highlights and re-scrolls (#317)", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     if (!s) throw new Error("no service");
     type SnapProbe = {
@@ -2987,7 +2983,7 @@ test.describe("L3 scratch file tabs", () => {
 
     await test.step("seed deep + near citations into the 3000-line file", async () => {
       let head = "";
-      const settleDeadline = Date.now() + 90_000;
+      const settleDeadline = Date.now() + 60_000;
       for (;;) {
         const res = await apiJson(s, "GET", `/api/reviews/${review317}`);
         const snap = res.json as unknown as SnapProbe;
@@ -3225,39 +3221,19 @@ function seedD2Review(dataDir: string): void {
       status: "unavailable",
     },
   } as DiagramBlock);
+  // Issue #454: rows come from the shared seeder (service-owned migrate
+  // + summary code), never copied DDL.
+  seedSnapshotReview({
+    dataDir,
+    reviewId: D2_SEED_REVIEW_ID,
+    repoId: "seed-repo",
+    repoOwner: "seed",
+    repoName: "repo",
+    localPath: "/tmp",
+    snapshot: seeded as unknown as ReviewSnapshot,
+  });
   const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
   try {
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS review_snapshots (
-        review_id TEXT PRIMARY KEY,
-        rev INTEGER NOT NULL,
-        snapshot JSON NOT NULL,
-        updated_at INTEGER NOT NULL
-      );`,
-    );
-    db.prepare(
-      "INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, ?, ?, ?) " +
-        "ON CONFLICT(review_id) DO UPDATE SET rev = excluded.rev, snapshot = excluded.snapshot",
-    ).run(D2_SEED_REVIEW_ID, seeded.rev, JSON.stringify(seeded), Date.now());
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS repos (
-        id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL,
-        local_path TEXT NOT NULL, last_opened INTEGER NOT NULL DEFAULT 0
-      );
-      CREATE TABLE IF NOT EXISTS reviews (
-        id TEXT PRIMARY KEY, repo_id TEXT NOT NULL REFERENCES repos(id),
-        branch TEXT NOT NULL, pr_number INTEGER, current_version INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL, data JSON NOT NULL DEFAULT '{}'
-      );`,
-    );
-    db.prepare(
-      "INSERT INTO repos (id, owner, name, local_path, last_opened) VALUES (?, ?, ?, ?, ?) " +
-        "ON CONFLICT(id) DO NOTHING",
-    ).run("seed-repo", "seed", "repo", "/tmp", Date.now());
-    db.prepare(
-      "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT(id) DO NOTHING",
-    ).run(D2_SEED_REVIEW_ID, "seed-repo", "main", 5020, 1, Date.now(), JSON.stringify({}));
     stampDataFormat(db);
   } finally {
     db.close();
@@ -3274,7 +3250,7 @@ for (const mode of [
     let demoReviewId = "";
 
     test.beforeAll(async () => {
-      test.setTimeout(240_000);
+      test.setTimeout(60_000);
       expect(D2_SEEDED_HASHES.has(D2_EXTRA_HASH)).toBe(false);
       expect(D2_SEEDED_HASHES.has(D2_LIFTED_HASH)).toBe(false);
       dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l3-d2-data-"));
@@ -3329,7 +3305,6 @@ for (const mode of [
     }
 
     test("endpoint serves seeded light + dark SVG and 404s unknown hashes", async () => {
-      test.setTimeout(60_000);
       const s = running();
       const dia = (hash: string, theme: string): Promise<D2ApiResult> =>
         d2Api(s.origin, s.token, "GET", `/api/reviews/${D2_SEED_REVIEW_ID}/diagrams/${hash}?theme=${theme}`);
@@ -3357,7 +3332,6 @@ for (const mode of [
     });
 
     test("fresh diagram renders on demand with d2, 409s without", async () => {
-      test.setTimeout(120_000);
       const s = running();
       const urlPath = `/api/reviews/${D2_SEED_REVIEW_ID}/diagrams/${D2_EXTRA_HASH}?theme=light`;
       const got = await d2Api(s.origin, s.token, "GET", urlPath);
@@ -3381,7 +3355,6 @@ for (const mode of [
     });
 
     test("lifted #286 features render on demand with d2, 409 without", async () => {
-      test.setTimeout(120_000);
       const s = running();
       const urlPath = `/api/reviews/${D2_SEED_REVIEW_ID}/diagrams/${D2_LIFTED_HASH}?theme=light`;
       const got = await d2Api(s.origin, s.token, "GET", urlPath);
@@ -3409,7 +3382,6 @@ for (const mode of [
     test("seeded diagram renders in light and dark, hover previews, click reveals", async ({
       page,
     }) => {
-      test.setTimeout(120_000);
       await openReview(page, D2_SEED_REVIEW_ID);
       // Issue #341: the seed carries the recorded diagram-central block.
       const host = "#C-g-pattern #B-b-seed-central .dg-svg > svg";
@@ -3445,7 +3417,6 @@ for (const mode of [
     });
 
     test("fresh diagram shows SVG with d2, source fallback without", async ({ page }) => {
-      test.setTimeout(120_000);
       await openReview(page, D2_SEED_REVIEW_ID);
       if (mode.expectBinary) {
         await expect(page.locator("#B-b-seed-extra .dg-svg > svg")).toBeVisible({ timeout: 30_000 });
@@ -3461,7 +3432,6 @@ for (const mode of [
     });
 
     test("lifted #286 diagram shows SVG with d2, source fallback without", async ({ page }) => {
-      test.setTimeout(120_000);
       await openReview(page, D2_SEED_REVIEW_ID);
       if (mode.expectBinary) {
         await expect(page.locator("#B-b-seed-lifted .dg-svg > svg")).toBeVisible({ timeout: 30_000 });
@@ -3478,7 +3448,6 @@ for (const mode of [
     test("failed compile shows a plain note with a retry and no zoom controls (#130)", async ({
       page,
     }) => {
-      test.setTimeout(120_000);
       await openReview(page, D2_SEED_REVIEW_ID);
       const fallback = page.locator("#B-b-seed-broken .dg-fallback");
       await expect(fallback).toBeVisible({ timeout: 30_000 });
@@ -3496,7 +3465,6 @@ for (const mode of [
     });
 
     test("fresh demo review serves its on-demand diagram from seed", async () => {
-      test.setTimeout(240_000);
       const s = running();
       // Issue #341: diagrams are on-demand fills now — fire the action for
       // central (replay serves the diagram-central recording), then the
@@ -3507,7 +3475,7 @@ for (const mode of [
       });
       expect(acted.status).toBe(200);
       let hash = "";
-      const deadline = Date.now() + 150_000;
+      const deadline = Date.now() + 60_000;
       for (;;) {
         const snap = await d2Api(s.origin, s.token, "GET", `/api/reviews/${demoReviewId}`);
         expect(snap.status).toBe(200);
@@ -3529,11 +3497,11 @@ for (const mode of [
     });
 
     test("fresh demo review renders its diagram in the guide", async ({ page }) => {
-      test.setTimeout(240_000);
+    test.setTimeout(60_000);
       await openReview(page, demoReviewId);
       // The on-demand diagram was added to the central card above, which
       // is expanded by default; the SVG renders once the fill lands.
-      await expect(page.locator("#C-central .dg-svg > svg")).toBeVisible({ timeout: 120_000 });
+      await expect(page.locator("#C-central .dg-svg > svg")).toBeVisible({ timeout: 60_000 });
     });
   });
 }

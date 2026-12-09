@@ -25,6 +25,7 @@ import type { Thread } from "@unvibe/shared";
 import { api, friendlyError } from "../api/client.js";
 import { WorkingPlaceholder } from "../components/WorkingPlaceholder.js";
 import { toast } from "../floating/Toast.js";
+import { performFollowUp } from "../guide/actions.js";
 import { anchorMatchesBlock } from "../guide/guideUtils.js";
 import { onCloseBlockThread, onOpenBlockThread } from "../guide/annotations.js";
 import { inflightForBlock, inflightLabel } from "../guide/inflight.js";
@@ -359,7 +360,12 @@ export function GuideBlockThreads({ reviewId, cardId, blockId, personaId }: Bloc
   return (
     <>
       {threads.map((t) => (
-        <ThreadView key={t.id} reviewId={reviewId} thread={t} />
+        <ThreadView
+          key={t.id}
+          reviewId={reviewId}
+          thread={t}
+          onFollowUp={(cardId, blockId, index) => performFollowUp(reviewId, cardId, blockId, index)}
+        />
       ))}
       {placeholder ? <WorkingPlaceholder label={inflightLabel(placeholder.kind)} /> : null}
       {pending ? (

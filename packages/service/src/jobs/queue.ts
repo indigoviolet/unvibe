@@ -19,11 +19,13 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  jobCounts,
   jobDedupeKeyString,
   type AccessMode,
   type Job,
   type JobDedupeKey,
   type JobKind,
+  type JobState,
   type JobTurnRecord,
   type ReviewEvent,
   type TokenUsage,
@@ -174,6 +176,14 @@ interface Entry {
   abort?: AbortController;
   /** Streamed reply text, accumulated for `replySnapshot` on failure (#180). */
   replyText?: string;
+  /**
+   * Issue #453: coalesced WS text. Deltas accumulate here and flush as
+   * one event at most every `TEXT_FLUSH_MS` (plus at job end), so the
+   * stream stays live without a 1:1 event per delta.
+   */
+  textPending?: string;
+  textFlushedAt?: number;
+  textTimer?: NodeJS.Timeout;
   /** Issue #207: the open turn record (also the last of `job.turnRecords`). */
   currentTurn?: JobTurnRecord;
   /** Issue #207: prompt snapshot already consumed by earlier turns. */
@@ -182,6 +192,13 @@ interface Entry {
 
 /** Cap on a stored failed reply: enough to read, bounded for the DB. */
 const REPLY_SNAPSHOT_CAP = 100_000;
+
+/**
+ * Issue #453: WS text events flush at most this often per job (plus at
+ * job end). The streaming UI stays live; the event count drops ~8x in
+ * the storage bench (16-char deltas every 2 ms → one event per 50 ms).
+ */
+const TEXT_FLUSH_MS = 50;
 
 /** Issue #207: size caps for stored turn records. */
 export const TURN_PROMPT_CAP = 20_000;
@@ -204,6 +221,20 @@ function cloneRaw(raw: unknown): unknown {
   }
 }
 
+/**
+ * List-view copy of a job: prompt and reply snapshots ride separately
+ * (`GET /api/jobs/:id/output`, `GET /api/jobs/:id/reply`), so lists stay
+ * small after hundreds of jobs (PRD §16 snapshot size). `get()` keeps
+ * the full job.
+ */
+function stripForList(job: Job): Job {
+  const out = copy(job);
+  delete out.promptSnapshot;
+  delete out.replySnapshot;
+  delete out.turnRecords;
+  return out;
+}
+
 function copy(job: Job): Job {
   return {
     ...job,
@@ -222,12 +253,78 @@ function copy(job: Job): Job {
   };
 }
 
+/**
+ * Light copy for the per-tick paths (issue #454): the small save and
+ * WS events never carry turn records, so skip their deep copy — with
+ * hundreds of tool events per guide on growing records, the discarded
+ * deep copy was pure GC pressure on the streaming path.
+ */
+function copySmall(job: Job): Job {
+  return {
+    ...job,
+    usage: job.usage ? { ...job.usage } : undefined,
+    tools: job.tools ? job.tools.map((t) => ({ ...t })) : undefined,
+    attemptTimings: job.attemptTimings ? job.attemptTimings.map((t) => ({ ...t })) : undefined,
+    turns: job.turns ? job.turns.map((t) => ({ ...t })) : undefined,
+    turnRecords: undefined,
+  };
+}
+
 /** Cap on tool calls recorded per job (issue #160). */
 export const MAX_JOB_TOOLS = 100;
+
+/**
+ * Full finished jobs retained in memory per review (issue #453). Open
+ * jobs are always retained; beyond the finished cap only a compact
+ * {@link JobStatus} row is kept (the DB holds the full history — rows
+ * are never deleted). The cap keeps the last N finished jobs plus the
+ * newest finished job of every kind, so status checks that ask "what is
+ * the newest reader/base/critic outcome" stay exact.
+ */
+export const MAX_RETAINED_FINISHED = 10;
+
+/**
+ * Compact per-job status for scans (issue #453): id, kind, state, plus
+ * the dedupe key (hunk-pass budget/cited scans) and the error text
+ * (guide status detail). Fixed-size small — safe to retain for every
+ * finished job while full bodies live in the DB.
+ */
+export interface JobStatus {
+  id: string;
+  kind: JobKind;
+  state: JobState;
+  dedupeKey?: string;
+  error?: string;
+}
+
+function toStatus(job: Job): JobStatus {
+  return {
+    id: job.id,
+    kind: job.kind,
+    state: job.state,
+    ...(job.dedupeKey !== undefined ? { dedupeKey: job.dedupeKey } : {}),
+    ...(job.error !== undefined ? { error: job.error } : {}),
+  };
+}
 
 export class JobQueue {
   private readonly entries = new Map<string, Entry>();
   private readonly dedupe = new Map<string, string>();
+  /**
+   * Issue #453: full entries indexed by review (open jobs plus retained
+   * finished ones) — per-review reads never scan the whole queue.
+   */
+  private readonly reviewIndex = new Map<string, Set<string>>();
+  /**
+   * Issue #453: compact status of every finished job per review, oldest
+   * first. Full bodies beyond the finished cap live only in the DB.
+   */
+  private readonly finishedIndex = new Map<string, Array<JobStatus & { seq: number }>>();
+  /**
+   * Issue #463: last published `running:queued` counts per review, so
+   * the global `job-counts` channel emits only on change.
+   */
+  private readonly lastCounts = new Map<string, string>();
   private seq = 0;
   private readonly maxAttempts: number;
   private readonly backoffBaseMs: number;
@@ -320,8 +417,13 @@ export class JobQueue {
     // deliberately the raw (throwing) save: enqueue answers the caller,
     // so a store failure is a 500, not a silent drop (#276). Every other
     // save goes through the guarded `save`, which contains #354 crashes.
-    this.saveRaw(entry);
+    this.saveRaw(entry, "enqueue");
+    // Issue #454: the enqueue-time payloads (prompt) persist with the
+    // row, under the same throwing contract — a store failure surfaces
+    // to the caller, never a half-persisted job.
+    this.persist?.saveBlobs(copy(entry.job));
     this.entries.set(job.id, entry);
+    this.indexEntry(entry);
     if (scopedKey) this.dedupe.set(scopedKey, job.id);
     this.emit(entry);
     this.pump();
@@ -332,24 +434,85 @@ export class JobQueue {
 
   get(id: string): Job | undefined {
     const entry = this.entries.get(id);
-    return entry ? copy(entry.job) : undefined;
+    if (entry) return copy(entry.job);
+    // Issue #453: pruned finished jobs resolve from the DB on demand.
+    // Memory is the fast path; the store is the full history.
+    try {
+      const stored = this.persist?.get(id);
+      return stored ? copy(stored) : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
+  /**
+   * Full jobs for a review, oldest first: every open job plus the last
+   * {@link MAX_RETAINED_FINISHED} finished ones (issue #453). Pruned
+   * finished jobs resolve via {@link get} / {@link listHistory}.
+   */
   listByReview(reviewId: string): Job[] {
-    return [...this.entries.values()]
-      .filter((e) => e.reviewId === reviewId)
+    const ids = this.reviewIndex.get(reviewId);
+    if (!ids) return [];
+    const found: Entry[] = [];
+    for (const id of ids) {
+      const e = this.entries.get(id);
+      if (e) found.push(e);
+    }
+    return found.sort((a, b) => a.seq - b.seq).map((e) => stripForList(e.job));
+  }
+
+  /**
+   * Compact status of every job for a review, oldest first: open jobs
+   * plus one row per finished job (issue #453). Fixed-size rows, so
+   * scans (guide status, hunk-pass budget/completion) stay exact without
+   * holding full bodies.
+   */
+  listReviewStates(reviewId: string): JobStatus[] {
+    // Rollup rows first, then full entries (open or retained finished)
+    // overwrite by id — the full entry's state and seq are freshest.
+    const seen = new Map<string, JobStatus & { seq: number }>();
+    for (const row of this.finishedIndex.get(reviewId) ?? []) seen.set(row.id, row);
+    const ids = this.reviewIndex.get(reviewId);
+    if (ids) {
+      for (const id of ids) {
+        const e = this.entries.get(id);
+        if (e) seen.set(id, { ...toStatus(e.job), seq: e.seq });
+      }
+    }
+    return [...seen.values()]
       .sort((a, b) => a.seq - b.seq)
-      .map((e) => {
-        const job = copy(e.job);
-        // Prompt and reply snapshots ride separately
-        // (`GET /api/jobs/:id/output`, `GET /api/jobs/:id/reply`): lists
-        // stay small after hundreds of jobs (PRD §16 snapshot size).
-        // `get()` keeps the full job.
-        delete job.promptSnapshot;
-        delete job.replySnapshot;
-        delete job.turnRecords;
-        return job;
+      .map(({ seq, ...rest }: JobStatus & { seq: number }) => {
+        void seq;
+        return rest;
       });
+  }
+
+  /**
+   * Full history for a review, oldest first, from the DB (issue #453:
+   * Debug jobs history and any view that needs pruned finished jobs).
+   * Open jobs ride along from the same rows — every transition saves —
+   * so the list matches memory to within an in-flight turn.
+   */
+  listHistory(reviewId: string): Job[] {
+    if (!this.persist) return this.listByReview(reviewId);
+    try {
+      const stored = this.persist.listByReview(reviewId);
+      if (stored.length > 0) return stored.map((j) => stripForList(j));
+    } catch {
+      // Fall through to memory below.
+    }
+    return this.listByReview(reviewId);
+  }
+
+  /**
+   * Issue #450: jobs for many reviews in one pass. The front-screen
+   * list calls this once instead of once per review; per-review sublists
+   * keep `seq` order, identical to repeated `listByReview` calls.
+   */
+  listByReviews(reviewIds: string[]): Map<string, JobStatus[]> {
+    const out = new Map<string, JobStatus[]>();
+    for (const id of reviewIds) out.set(id, this.listReviewStates(id));
+    return out;
   }
 
   /**
@@ -391,7 +554,7 @@ export class JobQueue {
   setPriority(id: string, priority: number): Job {
     const entry = this.required(id);
     entry.job.priority = priority;
-    this.save(entry);
+    this.save(entry, "set-priority");
     this.emit(entry);
     this.pump();
     return copy(entry.job);
@@ -407,7 +570,7 @@ export class JobQueue {
     const entry = this.required(id);
     entry.job.cardId = cardId;
     entry.cardId = cardId;
-    this.save(entry);
+    this.save(entry, "retarget");
     this.emit(entry);
     return copy(entry.job);
   }
@@ -426,8 +589,11 @@ export class JobQueue {
     entry.job.nextRetryAt = undefined;
     if (entry.replyText) entry.job.replySnapshot = entry.replyText;
     this.forgetDedupe(entry);
-    this.save(entry);
+    this.flushText(entry);
+    this.save(entry, "cancel");
+    this.saveBlobs(entry);
     this.emit(entry);
+    this.noteFinished(entry);
     this.checkDrain();
     return copy(entry.job);
   }
@@ -446,6 +612,8 @@ export class JobQueue {
       this.forgetDedupe(entry);
       this.entries.delete(id);
     }
+    this.reviewIndex.delete(reviewId);
+    this.finishedIndex.delete(reviewId);
     this.checkDrain();
   }
 
@@ -476,7 +644,10 @@ export class JobQueue {
     entry.currentTurn = undefined;
     entry.snapshotBaseline = undefined;
     if (entry.job.dedupeKey) this.dedupe.set(this.dedupeScope(entry.reviewId, entry.job.dedupeKey), entry.job.id);
-    this.save(entry);
+    this.removeFinished(entry);
+    this.save(entry, "retry");
+    // Issue #454: retry cleared the in-memory payloads; clear the row too.
+    this.saveBlobs(entry);
     this.emit(entry);
     this.pump();
     return copy(entry.job);
@@ -520,18 +691,28 @@ export class JobQueue {
     // ones. (Explicit Debug cancels already settled their turns, so the
     // app's working-check skips them.)
     const cancelled: Job[] = [];
+    // Issue #453: finished jobs hydrate as compact rollup rows (plus the
+    // last N per review as full entries); the DB stays the full history.
+    // Only open jobs become interrupted full entries.
+    const finishedByReview = new Map<string, Job[]>();
     for (const saved of savedJobs) {
       if (this.entries.has(saved.id)) continue;
-      if (saved.state === "cancelled") cancelled.push(copy(saved));
-      const open = !isTerminal(saved.state);
-      const job: Job = open
-        ? {
-            ...saved,
-            state: "error",
-            error: INTERRUPTED_MESSAGE,
-            nextRetryAt: undefined,
-          }
-        : { ...saved };
+      if (isTerminal(saved.state)) {
+        const key = saved.reviewId ?? "";
+        let list = finishedByReview.get(key);
+        if (!list) {
+          list = [];
+          finishedByReview.set(key, list);
+        }
+        list.push(saved);
+        continue;
+      }
+      const job: Job = {
+        ...saved,
+        state: "error",
+        error: INTERRUPTED_MESSAGE,
+        nextRetryAt: undefined,
+      };
       this.entries.set(job.id, {
         job,
         run: undefined,
@@ -540,11 +721,39 @@ export class JobQueue {
         seq: this.seq++,
       });
       const entry = this.entries.get(job.id)!;
+      this.indexEntry(entry);
       // The dead job must not block a fresh re-enqueue under the same key.
       this.forgetDedupe(entry);
-      this.save(entry);
+      this.save(entry, "recover");
       this.emit(entry);
-      if (open) interrupted.push(copy(job));
+      interrupted.push(copy(job));
+    }
+    for (const [reviewId, list] of finishedByReview) {
+      for (const saved of list) {
+        if (saved.state === "cancelled") cancelled.push(copy(saved));
+        const rows = this.finishedIndex.get(reviewId) ?? [];
+        rows.push({ ...toStatus(saved), seq: this.seq++ });
+        this.finishedIndex.set(reviewId, rows);
+      }
+      // Last N finished per review plus the newest finished of every
+      // kind stay full entries (run undefined, as before — they never
+      // execute, never count as active), mirroring the steady-state
+      // retention in noteFinished. The entry shares its rollup row's seq
+      // so status order matches finish order.
+      const rows = this.finishedIndex.get(reviewId) ?? [];
+      const seqById = new Map(rows.map((r) => [r.id, r.seq]));
+      const keepIds = JobQueue.retainedIds(rows);
+      for (const saved of list) {
+        if (!keepIds.has(saved.id) || this.entries.has(saved.id)) continue;
+        this.entries.set(saved.id, {
+          job: { ...saved },
+          run: undefined,
+          reviewId,
+          ...(saved.cardId ? { cardId: saved.cardId } : {}),
+          seq: seqById.get(saved.id) ?? this.seq++,
+        });
+        this.indexEntry(this.entries.get(saved.id)!);
+      }
     }
     return { interrupted, orphaned, cancelled };
   }
@@ -559,8 +768,11 @@ export class JobQueue {
         entry.job.state = "cancelled";
         entry.job.nextRetryAt = undefined;
         if (entry.replyText) entry.job.replySnapshot = entry.replyText;
-        this.save(entry);
+        this.flushText(entry);
+        this.save(entry, "shutdown");
+        this.saveBlobs(entry);
         this.emit(entry);
+        this.noteFinished(entry);
       }
     }
     this.dedupe.clear();
@@ -725,7 +937,7 @@ export class JobQueue {
     job.attemptTimings = [...(job.attemptTimings ?? []), { attempt: job.attempts, startedAt: now }];
     const controller = new AbortController();
     entry.abort = controller;
-    this.save(entry);
+    this.save(entry, "start");
     this.emit(entry);
 
     const ctx = this.makeContext(entry, controller);
@@ -804,7 +1016,8 @@ export class JobQueue {
     job.state = "backing-off";
     job.error = err.message;
     job.nextRetryAt = this.clock.now() + delay;
-    this.save(entry);
+    this.flushText(entry);
+    this.save(entry, "backoff");
     this.emit(entry);
     try {
       await this.clock.sleep(delay, controller.signal);
@@ -828,7 +1041,7 @@ export class JobQueue {
     }
     job.state = "queued";
     job.nextRetryAt = undefined;
-    this.save(entry);
+    this.save(entry, "requeue");
     this.emit(entry);
     entry.abort = undefined;
     this.pump();
@@ -847,15 +1060,21 @@ export class JobQueue {
       entry.job.replySnapshot = entry.replyText;
     }
     if (isTerminal(state)) this.forgetDedupe(entry);
+    // Issue #453: the terminal job event follows the text remainder.
+    if (isTerminal(state)) this.flushText(entry);
     if (this.reviewGone(entry)) {
       // #354: the review was deleted mid-run — stop quietly. No save
       // (the rows are gone: persisting would throw FOREIGN KEY) and no
       // event; at most this one debug line, then pump + drain as usual.
       console.debug(`JobQueue: job ${entry.job.id} settled ${state} after its review was deleted; dropping`);
     } else {
-      this.save(entry);
+      this.save(entry, `settle-${state}`);
+      // Issue #454: the terminal write carries the final payloads
+      // (reply snapshot on failure, full turn records).
+      this.saveBlobs(entry);
       this.emit(entry);
     }
+    if (isTerminal(state)) this.noteFinished(entry);
     this.pump();
     this.checkDrain();
   }
@@ -885,7 +1104,7 @@ export class JobQueue {
         // never cached/input (which can exceed 1); writes never count.
         const total = job.usage.inputTokens + job.usage.cachedReadTokens + job.usage.cachedWriteTokens;
         job.cacheHitRate = total > 0 ? job.usage.cachedReadTokens / total : undefined;
-        this.save(entry);
+        this.save(entry, "usage");
         this.emit(entry);
       },
       reportText: (delta) => {
@@ -901,22 +1120,31 @@ export class JobQueue {
         if (turn.output.length < TURN_OUTPUT_CAP) {
           turn.output = (turn.output + delta).slice(0, TURN_OUTPUT_CAP);
         }
-        this.onEvent(entry.reviewId, {
-          type: "text",
-          jobId: job.id,
-          ...(entry.cardId ? { cardId: entry.cardId } : {}),
-          ...(entry.annotationId ? { annotationId: entry.annotationId } : {}),
-          delta,
-        });
+        // Issue #453: coalesce WS text — accumulate and flush one event
+        // per window; the last remainder flushes at job end (settle,
+        // back-off, cancel, shutdown), so no text is ever lost.
+        entry.textPending = (entry.textPending ?? "") + delta;
+        const now = this.clock.now();
+        if (now - (entry.textFlushedAt ?? 0) >= TEXT_FLUSH_MS) {
+          this.flushText(entry);
+        } else if (entry.textTimer === undefined) {
+          entry.textTimer = setTimeout(() => {
+            entry.textTimer = undefined;
+            this.flushText(entry);
+          }, TEXT_FLUSH_MS);
+          entry.textTimer.unref?.();
+        }
       },
       setPromptSnapshot: (text) => {
         job.promptSnapshot = text;
-        this.save(entry);
+        this.save(entry, "prompt-snapshot");
+        // Issue #454: the prompt lands once per turn, not per tick.
+        this.saveBlobs(entry);
         this.emit(entry);
       },
       setSessionId: (id) => {
         job.sessionId = id;
-        this.save(entry);
+        this.save(entry, "session");
         this.emit(entry);
       },
       reportTool: (name, detail, extra) => {
@@ -953,7 +1181,7 @@ export class JobQueue {
             rec.resultOriginalLength = extra.result.length;
           }
           if (detail !== undefined && (rec.detail === undefined || rec.detail === "{}")) rec.detail = truncateForRecord(detail, TOOL_DETAIL_CAP);
-          this.save(entry);
+          this.save(entry, "tool");
           this.emit(entry);
           return;
         }
@@ -978,7 +1206,7 @@ export class JobQueue {
             },
           ];
         }
-        this.save(entry);
+        this.save(entry, "tool");
         this.emit(entry);
       },
       beginTurn: (label, prompt) => {
@@ -989,7 +1217,7 @@ export class JobQueue {
         if (text !== undefined) this.setRecordPrompt(turn, text);
         job.turnRecords = [...(job.turnRecords ?? []), turn];
         entry.currentTurn = turn;
-        this.save(entry);
+        this.save(entry, "begin-turn");
         this.emit(entry);
       },
       endTurn: () => {
@@ -999,7 +1227,9 @@ export class JobQueue {
           open.finishedAt = this.clock.now();
         }
         this.closeTurnRecord(entry);
-        this.save(entry);
+        this.save(entry, "end-turn");
+        // Issue #454: turn records persist at turn end, never per tick.
+        this.saveBlobs(entry);
         this.emit(entry);
       },
       setTurnPrompt: (text) => {
@@ -1022,12 +1252,12 @@ export class JobQueue {
           outputTokens: (turn.usage?.outputTokens ?? 0) + usage.outputTokens,
         };
         if (raw !== undefined) turn.rawUsage = cloneRaw(raw);
-        this.save(entry);
+        this.save(entry, "turn-usage");
         this.emit(entry);
       },
       setDegradedReason: (reason) => {
         job.degradedReason = reason;
-        this.save(entry);
+        this.save(entry, "degraded");
         this.emit(entry);
       },
     };
@@ -1040,12 +1270,86 @@ export class JobQueue {
     if (this.dedupe.get(scoped) === entry.job.id) this.dedupe.delete(scoped);
   }
 
+  /** Issue #453: track a full entry in the per-review index. */
+  private indexEntry(entry: Entry): void {
+    let set = this.reviewIndex.get(entry.reviewId);
+    if (!set) {
+      set = new Set();
+      this.reviewIndex.set(entry.reviewId, set);
+    }
+    set.add(entry.job.id);
+  }
+
+  /** Issue #453: drop a full entry from the per-review index. */
+  private unindexEntry(entry: Entry): void {
+    const set = this.reviewIndex.get(entry.reviewId);
+    if (set) {
+      set.delete(entry.job.id);
+      if (set.size === 0) this.reviewIndex.delete(entry.reviewId);
+    }
+  }
+
+  /**
+   * Issue #453 retention: the last N finished rows plus the newest row
+   * of every kind stay full entries; the rest demote to rollup-only.
+   * Shared by steady-state settle and restart recovery so both paths
+   * retain the same set.
+   */
+  private static retainedIds(rows: Array<JobStatus & { seq: number }>): Set<string> {
+    const keep = new Set(rows.slice(-MAX_RETAINED_FINISHED).map((r) => r.id));
+    const seenKinds = new Set<string>();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (seenKinds.has(rows[i].kind)) continue;
+      seenKinds.add(rows[i].kind);
+      keep.add(rows[i].id);
+    }
+    return keep;
+  }
+
+  /**
+   * Issue #453: record a terminal job in the finished rollup, then
+   * demote full finished entries beyond the retention cap (last N plus
+   * newest per kind) to rollup-only. The DB keeps every full body; rows
+   * are never deleted.
+   */
+  private noteFinished(entry: Entry): void {
+    const reviewId = entry.reviewId;
+    let rows = this.finishedIndex.get(reviewId);
+    if (!rows) {
+      rows = [];
+      this.finishedIndex.set(reviewId, rows);
+    }
+    const at = rows.findIndex((r) => r.id === entry.job.id);
+    const row = { ...toStatus(entry.job), seq: entry.seq };
+    if (at >= 0) rows[at] = row;
+    else rows.push(row);
+    // Newest per kind always stays a full entry (status exactness).
+    const keepIds = JobQueue.retainedIds(rows);
+    for (const [id, e] of this.entries) {
+      if (e.reviewId !== reviewId || !isTerminal(e.job.state)) continue;
+      if (!keepIds.has(id)) {
+        this.entries.delete(id);
+        this.unindexEntry(e);
+      }
+    }
+  }
+
+  /** Issue #453: a retried job is open again — drop its finished rollup row. */
+  private removeFinished(entry: Entry): void {
+    const rows = this.finishedIndex.get(entry.reviewId);
+    if (!rows) return;
+    const at = rows.findIndex((r) => r.id === entry.job.id);
+    if (at >= 0) rows.splice(at, 1);
+    if (rows.length === 0) this.finishedIndex.delete(entry.reviewId);
+  }
+
   /**
    * Raw persist used only by `enqueue` (#221): a store failure there
    * answers the caller (a 500), so it must throw (#276).
    */
-  private saveRaw(entry: Entry): void {
-    this.persist?.save(copy(entry.job));
+  private saveRaw(entry: Entry, why = "unknown"): void {
+    // Issue #454: small row here; the payloads go through saveBlobs.
+    this.persist?.save(copySmall(entry.job), why);
   }
 
   /**
@@ -1056,15 +1360,57 @@ export class JobQueue {
    * contains any other store error to a log line; the in-memory state
    * above already holds.
    */
-  private save(entry: Entry): void {
+  private save(entry: Entry, why = "unknown"): void {
     if (this.reviewGone(entry)) return;
     try {
-      this.persist?.save(copy(entry.job));
+      this.persist?.save(copySmall(entry.job), why);
     } catch (err) {
       console.warn(
         `JobQueue: persisting job ${entry.job.id} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       reportError(err, { jobId: entry.job.id, kind: entry.job.kind, hook: "persist" });
+    }
+  }
+
+  /**
+   * Issue #454: heavy payloads persist once per turn (never per tick),
+   * through the same never-throw contract as `save`.
+   */
+  private saveBlobs(entry: Entry): void {
+    if (this.reviewGone(entry)) return;
+    try {
+      this.persist?.saveBlobs(copy(entry.job));
+    } catch (err) {
+      console.warn(
+        `JobQueue: persisting job blobs ${entry.job.id} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      reportError(err, { jobId: entry.job.id, kind: entry.job.kind, hook: "persist-blobs" });
+    }
+  }
+
+  /**
+   * Issue #453: flush a job's coalesced text remainder as one event.
+   * Never throws; a missing remainder is a no-op.
+   */
+  private flushText(entry: Entry): void {
+    if (entry.textTimer !== undefined) {
+      clearTimeout(entry.textTimer);
+      entry.textTimer = undefined;
+    }
+    const pending = entry.textPending;
+    entry.textPending = undefined;
+    if (!pending) return;
+    entry.textFlushedAt = this.clock.now();
+    try {
+      this.onEvent(entry.reviewId, {
+        type: "text",
+        jobId: entry.job.id,
+        ...(entry.cardId ? { cardId: entry.cardId } : {}),
+        ...(entry.annotationId ? { annotationId: entry.annotationId } : {}),
+        delta: pending,
+      });
+    } catch {
+      // Best-effort delivery, like emit below.
     }
   }
 
@@ -1077,9 +1423,33 @@ export class JobQueue {
     try {
       // Turn records ride the per-job output endpoint (#207), never the
       // event stream: they are far too large for every state change.
-      const job = copy(entry.job);
-      delete job.turnRecords;
+      // Issue #453: prompt and reply snapshots ride the same per-job
+      // endpoints (`GET /api/jobs/:id/...`) — never the event stream
+      // (4.3 MB per guide build in the #452 baseline).
+      const job = copySmall(entry.job);
+      delete job.promptSnapshot;
+      delete job.replySnapshot;
       this.onEvent(entry.reviewId, { type: "job", job });
+      // Issue #463: per-review live counts for the start page's global
+      // channel. Emitted only when the counts change (not on every
+      // usage/text republish), so the channel stays quiet while work
+      // streams; the terminal transition back to 0 · 0 rides the same
+      // path and clears the row chip.
+      try {
+        const counts = jobCounts(this.listReviewStates(entry.reviewId));
+        const key = `${counts.running}:${counts.queued}`;
+        if (this.lastCounts.get(entry.reviewId) !== key) {
+          this.lastCounts.set(entry.reviewId, key);
+          this.onEvent(entry.reviewId, {
+            type: "job-counts",
+            reviewId: entry.reviewId,
+            running: counts.running,
+            queued: counts.queued,
+          });
+        }
+      } catch {
+        // Best-effort delivery, like the job event above.
+      }
     } catch (err) {
       console.warn(
         `JobQueue: emitting job ${entry.job.id} event failed: ${err instanceof Error ? err.message : String(err)}`,

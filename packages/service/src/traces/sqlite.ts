@@ -3,10 +3,11 @@
  * execution, by operation name only (`SELECT reviews`, `INSERT jobs`).
  * Bound values never reach a span — only the timing and the schema's own
  * table names (safe tokens). Wiring lives in `store/db.ts`
- * (`TracedDatabaseSync`); when recording is off every call is a direct
- * passthrough with no span, no allocation beyond the prepare itself.
+ * (`TracedDatabaseSync`); when recording is off the raw statement is
+ * returned untouched — a direct passthrough with no span and no
+ * allocation at all.
  */
-import { getActiveTracer, traceSpan } from "./tracing.js";
+import { isTracerRecording, traceSpan } from "./tracing.js";
 import { isSafeToken } from "./scrub.js";
 
 const OP = /^\s*(select|insert|update|delete|pragma|create|drop|with|savepoint|release|rollback|begin|commit)\b/i;
@@ -21,9 +22,14 @@ export function parseSqlOperation(sql: string): { op: string; table?: string } {
   return table === undefined ? { op } : { op, table };
 }
 
-/** Wrap a prepared statement's executing methods with spans. */
+/**
+ * Wrap a prepared statement's executing methods with spans. Issue #453:
+ * when recording is off (the usual case) the raw statement is returned —
+ * no Proxy, no closure, no span per execution. Recording on keeps the
+ * exact spans as before.
+ */
 export function traceStatement<T extends object>(stmt: T, sql: string): T {
-  if (!getActiveTracer()) return stmt;
+  if (!isTracerRecording()) return stmt;
   const { op, table } = parseSqlOperation(sql);
   const name = `sqlite ${op}`;
   const attrs: Record<string, string> = table !== undefined ? { "sqlite.table": table } : {};

@@ -46,12 +46,19 @@ export class SharedContextStore {
     db.exec(
       `CREATE TABLE IF NOT EXISTS sharedctx_cursors (
          conversation_key TEXT PRIMARY KEY,
+         -- Issue #454: owning review, so a review delete cleans up.
+         review_id TEXT NOT NULL DEFAULT '',
          last_seen_seq INTEGER NOT NULL DEFAULT 0,
          card_id TEXT,
          hunk_hash TEXT,
          updated_at INTEGER NOT NULL DEFAULT 0
        )`,
     );
+    try {
+      db.exec(`CREATE INDEX IF NOT EXISTS sharedctx_cursors_review ON sharedctx_cursors (review_id)`);
+    } catch {
+      // Index best effort; the review-scoped delete works without it.
+    }
   }
 
   observe(obs: BaseObservation): void {
@@ -74,6 +81,12 @@ export class SharedContextStore {
     this.db.prepare("DELETE FROM sharedctx_bases WHERE review_id = ? AND base_key = ?").run(reviewId, baseKey);
   }
 
+  /** Remove every base stat and cursor belonging to a review (review delete). */
+  removeReview(reviewId: string): void {
+    this.db.prepare("DELETE FROM sharedctx_bases WHERE review_id = ?").run(reviewId);
+    this.db.prepare("DELETE FROM sharedctx_cursors WHERE review_id = ?").run(reviewId);
+  }
+
   /** Conversation cursor: last log seq the conversation has seen. */
   getCursor(conversationKey: string): { lastSeenSeq: number; cardId?: string; hunkHash?: string } {
     const row = this.db
@@ -94,14 +107,14 @@ export class SharedContextStore {
   advanceCursor(
     conversationKey: string,
     seq: number,
-    opts: { cardId?: string; hunkHash?: string; now?: number } = {},
+    opts: { cardId?: string; hunkHash?: string; now?: number; reviewId?: string } = {},
   ): boolean {
     const cur = this.getCursor(conversationKey);
     if (seq <= cur.lastSeenSeq) return false;
     this.db
       .prepare(
-        `INSERT INTO sharedctx_cursors (conversation_key, last_seen_seq, card_id, hunk_hash, updated_at)
-         VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO sharedctx_cursors (conversation_key, review_id, last_seen_seq, card_id, hunk_hash, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(conversation_key) DO UPDATE SET
            last_seen_seq = excluded.last_seen_seq,
            card_id = excluded.card_id,
@@ -110,6 +123,7 @@ export class SharedContextStore {
       )
       .run(
         conversationKey,
+        opts.reviewId ?? this.reviewIdFromKey(conversationKey),
         seq,
         opts.cardId ?? cur.cardId ?? null,
         opts.hunkHash ?? cur.hunkHash ?? null,
@@ -122,16 +136,25 @@ export class SharedContextStore {
   seedCursor(
     conversationKey: string,
     seq: number,
-    opts: { cardId?: string; hunkHash?: string; now?: number } = {},
+    opts: { cardId?: string; hunkHash?: string; now?: number; reviewId?: string } = {},
   ): void {
     const cur = this.getCursor(conversationKey);
     if (cur.lastSeenSeq > 0 || cur.cardId !== undefined || cur.hunkHash !== undefined) return;
     this.db
       .prepare(
-        `INSERT INTO sharedctx_cursors (conversation_key, last_seen_seq, card_id, hunk_hash, updated_at)
-         VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO sharedctx_cursors (conversation_key, review_id, last_seen_seq, card_id, hunk_hash, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(conversation_key) DO NOTHING`,
       )
-      .run(conversationKey, seq, opts.cardId ?? null, opts.hunkHash ?? null, opts.now ?? Date.now());
+      .run(conversationKey, opts.reviewId ?? this.reviewIdFromKey(conversationKey), seq, opts.cardId ?? null, opts.hunkHash ?? null, opts.now ?? Date.now());
+  }
+
+  /**
+   * Owning review for a conversation key. Keys are namespaced
+   * `<reviewId>:…`; an explicit `reviewId` opt wins when given.
+   */
+  private reviewIdFromKey(conversationKey: string): string {
+    const head = conversationKey.split(":", 1)[0] ?? "";
+    return head;
   }
 }

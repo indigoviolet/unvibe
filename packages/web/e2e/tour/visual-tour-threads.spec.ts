@@ -58,16 +58,21 @@ test.beforeEach(async ({ page }) => {
 /** Reply chrome geometry (#336): avatar vs first-line centres, and the
  * hover toolbar vs the first text line. The toolbar keeps its wrap space
  * while hidden, so its rect is measurable before hover; hover only
- * changes visibility. An agent reply is prose-first (text on the avatar's
- * line, `inline`) or list-first (content below the avatar, the #331
- * fallback): the first text line is a paragraph/heading or a list item. */
+ * changes opacity. Every message is a two-column grid (avatar |
+ * content), so wrapped lines stay in the content column. An agent reply
+ * is prose-first or list-first — both flow in the content column now
+ * (no #331 float fallback): the first text line is a paragraph/heading
+ * or a list item. */
 async function replyChrome(reply: Locator): Promise<{
   avCenter: number;
+  avTop: number;
+  avLeft: number;
   avBottom: number;
   firstCenter: number;
   firstTop: number;
   inline: boolean;
   lineCount: number;
+  secondLeft: number | null;
   secondRight: number | null;
   secondTop: number | null;
   bands: { top: number; left: number; bottom: number; right: number }[];
@@ -78,6 +83,7 @@ async function replyChrome(reply: Locator): Promise<{
   return reply.evaluate((el) => {
     const av = el.querySelector(":scope > .av");
     const text =
+      el.querySelector(":scope > .qband > p") ??
       el.querySelector(":scope > p") ??
       el.querySelector(
         ":scope > .exp-b .blk:first-child > p.prose, :scope > .exp-b .blk:first-child > h3.subhead",
@@ -119,11 +125,14 @@ async function replyChrome(reply: Locator): Promise<{
     const firstLine = merged[0]!;
     return {
       avCenter: (a.top + a.bottom) / 2,
+      avTop: a.top,
+      avLeft: a.left,
       avBottom: a.bottom,
       firstCenter: (firstLine.top + firstLine.bottom) / 2,
       firstTop: firstLine.top,
       inline: text.tagName !== "LI",
       lineCount: merged.length,
+      secondLeft: merged.length >= 2 ? merged[1]!.left : null,
       secondRight: merged.length >= 2 ? merged[1]!.right : null,
       secondTop: merged.length >= 2 ? merged[1]!.top : null,
       bands: merged,
@@ -133,14 +142,6 @@ async function replyChrome(reply: Locator): Promise<{
     };
   });
 }
-
-function intersects(
-  a: { top: number; left: number; bottom: number; right: number },
-  b: { top: number; left: number; bottom: number; right: number },
-): boolean {
-  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-}
-
 
 interface Reply {
   id: string;
@@ -330,7 +331,7 @@ test.describe("J273 flat threads", () => {
     await page.screenshot({ path: path.join(SHOTS, "j273-expanded.png") });
   });
 
-  test("reply chrome: controls never overlap, chips never empty, avatars centred (#336)", async ({
+  test("reply chrome: controls never overlap, chips never empty, avatars top-aligned (#336, #457)", async ({
     page,
   }) => {
     test.setTimeout(300_000);
@@ -366,7 +367,7 @@ test.describe("J273 flat threads", () => {
 
     // Explain "Fold" inside the thread appends a prose-first explain reply
     // in the same thread (flat): its recording is deterministic, so the
-    // agent-avatar-centring assertion always has an inline case.
+    // agent-avatar-top-align assertion always has an inline case.
     await selectText(page, `#C-problem section.ithread[data-thread="${threadId}"]`, "Fold");
     await page.locator('#selbar [data-act="explain"]').click();
     await expect
@@ -384,10 +385,10 @@ test.describe("J273 flat threads", () => {
       expect(((await chips.nth(i).textContent()) ?? "").trim()).not.toBe("");
     }
 
-    // Avatars centre on their own first line's box (agent serif prose and
-    // human sans alike), and the hovered toolbar never covers the text. A
-    // list-first agent answer keeps the #331 fallback (content below the
-    // avatar) instead of a centred first line.
+    // Issue #457: one avatar column — user and agent avatars top-align
+    // with their first line's box, wrapped lines stay in the content
+    // column, the first line uses the full width, and the bar floats
+    // above the first line.
     const checkChrome = async (label: string): Promise<void> => {
       // #336 follow-up: the toolbar float shortens at most the first
       // line. A non-final wrapped line always spans its available width,
@@ -415,27 +416,63 @@ test.describe("J273 flat threads", () => {
           ).toBeGreaterThanOrEqual(geo.replyRight - 128);
         }
       };
+      // Issue #457: one shared avatar column — every message's avatar
+      // sits at the same x; wrapped lines stay in the content column
+      // (never under the avatar); the first line uses the full width
+      // (no reserved gap); the bar floats above the first line.
+      const expectSharedColumn = (
+        geo: NonNullable<Awaited<ReturnType<typeof replyChrome>>>,
+        what: string,
+      ): void => {
+        if (geo.lineCount >= 2 && geo.secondLeft !== null) {
+          expect(
+            Math.abs(geo.secondLeft - geo.first.left),
+            `${label}: ${what} wrapped lines start at the content column`,
+          ).toBeLessThanOrEqual(4);
+          // The regression reserved ~250px beside the first line;
+          // word-wrap slack past the second line is far smaller.
+          expect(
+            geo.first.right,
+            `${label}: ${what} first line as wide as the second`,
+          ).toBeGreaterThanOrEqual(geo.secondRight! - 64);
+        }
+        if (geo.ctl) {
+          expect(
+            geo.ctl.bottom,
+            `${label}: ${what} bar floats above the first line`,
+          ).toBeLessThanOrEqual(geo.first.top + 1);
+        }
+      };
       const humanGeo = await replyChrome(human);
       expect(humanGeo, `${label}: human chrome measurable`).not.toBeNull();
       expect(humanGeo!.inline, `${label}: human comment flows inline`).toBe(true);
       expect(
-        Math.abs(humanGeo!.avCenter - humanGeo!.firstCenter),
-        `${label}: human avatar centred`,
-      ).toBeLessThanOrEqual(2);
+        Math.abs(humanGeo!.avTop - humanGeo!.firstTop),
+        `${label}: human avatar top-aligned`,
+      ).toBeLessThanOrEqual(3);
+      expectSharedColumn(humanGeo!, "human comment");
       const ansGeo = await replyChrome(answer);
       expect(ansGeo, `${label}: agent chrome measurable`).not.toBeNull();
       if (ansGeo!.inline) {
         expect(
-          Math.abs(ansGeo!.avCenter - ansGeo!.firstCenter),
-          `${label}: agent avatar centred`,
-        ).toBeLessThanOrEqual(2);
+          Math.abs(ansGeo!.avTop - ansGeo!.firstTop),
+          `${label}: agent avatar top-aligned`,
+        ).toBeLessThanOrEqual(3);
         expectFullSecondLine(ansGeo!, "agent answer");
       } else {
+        // Lists flow in the content column too (grid, never the old
+        // float fallback below the avatar).
         expect(
-          ansGeo!.firstTop,
-          `${label}: list-first answer starts below the avatar`,
-        ).toBeGreaterThanOrEqual(ansGeo!.avBottom - 2);
+          Math.abs(ansGeo!.avTop - ansGeo!.firstTop),
+          `${label}: agent avatar top-aligned (list-first)`,
+        ).toBeLessThanOrEqual(4);
       }
+      expectSharedColumn(ansGeo!, "agent answer");
+      // Every avatar in the thread shares one gutter column.
+      expect(
+        Math.abs(humanGeo!.avLeft - ansGeo!.avLeft),
+        `${label}: avatars share one column`,
+      ).toBeLessThanOrEqual(1);
       await answer.hover();
       // Let the hover toolbar fade in: poll its opacity, never a fixed
       // window (#363 B2 — the frame must catch it fully shown, not fading).
@@ -452,18 +489,23 @@ test.describe("J273 flat threads", () => {
       const hovered = await replyChrome(answer);
       expect(hovered?.ctl, `${label}: toolbar present`).not.toBeNull();
       expect(
-        intersects(hovered!.ctl!, hovered!.first),
-        `${label}: toolbar clear of first line`,
-      ).toBe(false);
+        hovered!.ctl!.bottom,
+        `${label}: hovered bar floats above the first line`,
+      ).toBeLessThanOrEqual(hovered!.first.top + 1);
       // The explain reply is prose-first by its recording: the agent
-      // avatar centres on its first line.
+      // avatar top-aligns with its first line.
       const explGeo = await replyChrome(expl);
       expect(explGeo, `${label}: explain chrome measurable`).not.toBeNull();
       expect(explGeo!.inline, `${label}: explain reply flows inline`).toBe(true);
       expect(
-        Math.abs(explGeo!.avCenter - explGeo!.firstCenter),
-        `${label}: explain avatar centred`,
-      ).toBeLessThanOrEqual(2);
+        Math.abs(explGeo!.avTop - explGeo!.firstTop),
+        `${label}: explain avatar top-aligned`,
+      ).toBeLessThanOrEqual(3);
+      expect(
+        Math.abs(explGeo!.avLeft - ansGeo!.avLeft),
+        `${label}: explain avatar shares the column`,
+      ).toBeLessThanOrEqual(1);
+      expectSharedColumn(explGeo!, "explain reply");
       expectFullSecondLine(explGeo!, "explain reply");
     };
 
@@ -500,6 +542,197 @@ test.describe("J273 flat threads", () => {
       await settleScroll(page);
     }
     await page.screenshot({ path: path.join(SHOTS, "j336-citations-light.png") });
+  });
+});
+
+// ---- J457 thread declutter (issue #457): quote line, hover bar, arrow
+// follow-ups. Slim set: 1440-light only — the bar/quote states restyle
+// cleanly with the theme, and the 960 no-overlap check runs as a local
+// screenshot during implementation, not a matrix keep.
+test.describe("J457 thread declutter", () => {
+  let dataDir = "";
+  let svc: RunningService | null = null;
+  let reviewId = "";
+
+  test.beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-j457-data-"));
+    svc = await startService(dataDir, { agent: "replay" });
+    reviewId = await createDemoReview(svc);
+  });
+  test.afterAll(async () => {
+    await svc?.stop().catch(() => {});
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test("ask thread with quote line and hover bar (1440-light)", async ({ page }) => {
+    test.setTimeout(300_000);
+    if (!svc) throw new Error("no service");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
+    await expect(page.locator("#C-problem")).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(() => document.fonts.ready).catch(() => {});
+
+    await selectText(page, "#C-problem", "folded");
+    await page.locator('#selbar [data-act="ask"]').click();
+    const composer = page.locator("#C-problem .ithread[data-pending-thread]");
+    await expect(composer).toBeVisible({ timeout: 10_000 });
+    await composer.locator("textarea").fill("What is line folding?");
+    await composer.getByRole("button", { name: "Ask" }).click();
+    const thread = page.locator("#C-problem section.ithread[data-thread]").first();
+    await expect(thread).toBeVisible({ timeout: 30_000 });
+    const answer = thread.locator("[data-ask-answer]").first();
+    await expect(answer.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
+
+    // Quote line: jump icon + muted quote on one line, thread actions
+    // right, no per-answer eye button.
+    const jump = thread.getByRole("button", { name: "Show in guide" });
+    await expect(jump).toBeVisible({ timeout: 15_000 });
+    await expect(thread.locator("[data-src-link]")).toHaveCount(0);
+    await thread.evaluate((el) => el.scrollIntoView({ block: "start", inline: "nearest" }));
+    await settleScroll(page);
+    await page.screenshot({ path: path.join(SHOTS, "j457-quote-line.png") });
+
+    // Hover bar: hidden until hovered, floating at the answer's top-right.
+    await answer.hover();
+    await expect
+      .poll(
+        () =>
+          answer.evaluate((el) => {
+            const c = el.querySelector(":scope > .ctl");
+            return c ? getComputedStyle(c as HTMLElement).opacity : "missing";
+          }),
+        { timeout: 10_000 },
+      )
+      .toBe("1");
+    await page.screenshot({ path: path.join(SHOTS, "j457-hover-bar.png") });
+
+    // Long question: wraps to a full last line — the bar must sit
+    // below the question's last text line and above the answer's first
+    // line. Same anchored asserts as the l4 journey, then the frame.
+    const longQ =
+      "Does a cookie header change this, and what about every other folded header that passes " +
+      "through the same unfolding path in this build? Is that really covered anywhere today?";
+    await thread.locator('textarea[aria-label="Reply"]').fill(longQ);
+    await thread.getByRole("button", { name: "Reply", exact: true }).click();
+    const turn = thread.locator(":scope > .turn").last();
+    const answer2 = turn.locator("[data-ask-answer]");
+    await expect(answer2.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
+    await answer2.hover();
+    await expect
+      .poll(
+        () =>
+          answer2.evaluate((ans) => {
+            const c = ans.querySelector(":scope > .ctl");
+            return c ? getComputedStyle(c as HTMLElement).opacity : "missing";
+          }),
+        { timeout: 10_000 },
+      )
+      .toBe("1");
+    const clear = await answer2.evaluate((ans) => {
+      const bar = ans.querySelector(":scope > .ctl");
+      if (!(bar instanceof HTMLElement) || getComputedStyle(bar).opacity !== "1") return null;
+      const linesOf = (root: Element | null): { top: number; left: number; bottom: number; right: number }[] => {
+        if (!(root instanceof HTMLElement)) return [];
+        const range = document.createRange();
+        range.selectNodeContents(root);
+        const bands: { top: number; left: number; bottom: number; right: number }[][] = [];
+        for (const r of Array.from(range.getClientRects())) {
+          const band = bands.find((b) => {
+            const top = Math.min(...b.map((x) => x.top));
+            const bottom = Math.max(...b.map((x) => x.bottom));
+            return r.top <= bottom - 2 && r.bottom >= top + 2;
+          });
+          if (band) band.push(r);
+          else bands.push([r]);
+        }
+        return bands.map((b) => ({
+          top: Math.min(...b.map((r) => r.top)),
+          left: Math.min(...b.map((r) => r.left)),
+          bottom: Math.max(...b.map((r) => r.bottom)),
+          right: Math.max(...b.map((r) => r.right)),
+        }));
+      };
+      const turnEl = ans.closest(".turn");
+      const qLines = linesOf(turnEl?.querySelector(":scope [data-ask-question] .qband > p") ?? null);
+      const aSelf =
+        ans.querySelector(":scope > .exp-b .blk:first-child > p.prose") ??
+        ans.querySelector(":scope > .exp-b .blk:first-child li");
+      const aLines = linesOf(aSelf);
+      if (qLines.length === 0 || aLines.length === 0) return null;
+      const bb = bar.getBoundingClientRect();
+      const qLast = qLines[qLines.length - 1]!;
+      return {
+        barTop: bb.top,
+        barBottom: bb.bottom,
+        qCount: qLines.length,
+        qFirstRight: qLines[0]!.right,
+        qLastRight: qLast.right,
+        qLastBottom: qLast.bottom,
+        aFirstTop: aLines[0]!.top,
+      };
+    });
+    expect(clear).not.toBeNull();
+    expect(clear!.qCount, "question wraps to several lines").toBeGreaterThanOrEqual(2);
+    expect(
+      clear!.qLastRight,
+      "last question line fills the bubble",
+    ).toBeGreaterThanOrEqual(clear!.qFirstRight - 64);
+    expect(
+      clear!.barBottom,
+      "bar above the answer's first text line",
+    ).toBeLessThanOrEqual(clear!.aFirstTop + 1);
+    // Frame the bar over the long question: scroll first, hover last —
+    // a scroll after the hover would park the mouse elsewhere and hide
+    // the bar again before the shot.
+    await turn.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
+    await settleScroll(page);
+    // #465: at rest the answer sits tight under the question — no band.
+    await page.mouse.move(0, 0);
+    await expect
+      .poll(() => answer2.evaluate((ans) => getComputedStyle(ans.querySelector(":scope > .ctl") as HTMLElement).opacity), {
+        timeout: 10_000,
+      })
+      .toBe("0");
+    await page.screenshot({ path: path.join(SHOTS, "j457-long-question-rest.png") });
+    await answer2.hover();
+    await expect
+      .poll(
+        () =>
+          answer2.evaluate((ans) => {
+            const c = ans.querySelector(":scope > .ctl");
+            return c ? getComputedStyle(c as HTMLElement).opacity : "missing";
+          }),
+        { timeout: 10_000 },
+      )
+      .toBe("1");
+    await page.screenshot({ path: path.join(SHOTS, "j457-long-question.png") });
+  });
+
+  test("explain thread: first-turn bar sits left of the header buttons (1440-light)", async ({ page }) => {
+    test.setTimeout(120_000);
+    if (!svc) throw new Error("no service");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
+    await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(() => document.fonts.ready).catch(() => {});
+    // An explain thread has no question bubble: its first reply sits
+    // right under the quote line, so its hover bar shares that row's
+    // height with the header's own buttons.
+    await selectText(page, "#C-central", "spaces and tabs");
+    await page.locator('#selbar [data-act="explain"]').click();
+    const thread = page.locator("#C-central section.ithread[data-thread]").first();
+    await expect(thread.locator(".exp-b").first()).not.toBeEmpty({ timeout: 60_000 });
+    await expect(thread.locator(".working")).toHaveCount(0, { timeout: 30_000 });
+    await thread.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
+    await settleScroll(page);
+    const first = thread.locator(":scope > .turn").first().locator(":scope > .spike-reply").first();
+    await first.hover();
+    await expect
+      .poll(() => first.evaluate((el) => getComputedStyle(el.querySelector(":scope > .ctl") as HTMLElement).opacity), {
+        timeout: 10_000,
+      })
+      .toBe("1");
+    await page.screenshot({ path: path.join(SHOTS, "j457-first-turn-bar.png") });
   });
 });
 
@@ -756,12 +989,12 @@ test.describe("J364 thread polish", () => {
       .toBe(true);
     await expect(mine).toBeVisible({ timeout: 15_000 });
 
-    // The reverse link scrolls to the highlight and flashes it. Agent
-    // threads carry no inline highlight of their own, so the link falls
-    // back to the margin marker's line and flashes that instead.
-    const srcLink = mine.locator('[data-src-link]').first();
-    await expect(srcLink).toBeVisible();
-    await srcLink.click();
+    // Issue #457: the quote line is the passage link now (no eye
+    // button). Agent threads carry no inline highlight of their own,
+    // so it falls back to the margin marker's line and flashes that.
+    const jump = mine.locator('[data-jump-thread]').first();
+    await expect(jump).toBeVisible();
+    await jump.click();
     await expect(margin).toHaveClass(/flash/, { timeout: 15_000 });
     // Frame 3: the reverse link target mid-flash. The click's smooth
     // scroll is still animating, so park the margin instantly (cancelling
@@ -824,7 +1057,14 @@ test.describe("J364 thread polish", () => {
       const victim = liveIds[0]!;
       const first = mine.locator(':scope > .turn:not(:has([data-tombstone]))').first();
       await first.hover();
-      await first.getByRole("button", { name: "Delete reply" }).first().click();
+      // Issue #457: hidden bars stay Playwright-visible (opacity-only,
+      // so keyboard focus can reach them) — scope to the answer row,
+      // never the ask turn's question-row twin.
+      await first
+        .locator(':scope > .spike-reply:not(.ask-question)')
+        .getByRole("button", { name: "Delete reply" })
+        .first()
+        .click();
       // Either its tombstone appears, or (last live turn) the thread goes.
       await expect
         .poll(async () => {
@@ -1129,7 +1369,7 @@ test.describe("381 reply footer", () => {
     // The long suggestion wraps onto two lines at 1440 (one line ≈ 27px).
     expect.soft((await long.boundingBox())?.height ?? 0, "long chip wraps").toBeGreaterThan(32);
     await expect(footer).not.toContainText("Follow up:");
-    const rev = mine.getByRole("button", { name: "Show the quoted passage" }).first();
+    const rev = mine.getByRole("button", { name: "Show in guide" }).first();
     await expect(rev).toBeVisible();
     await footer.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
     await settleScroll(page);

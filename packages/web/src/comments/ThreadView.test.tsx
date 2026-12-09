@@ -96,7 +96,7 @@ describe("ThreadView reply box", () => {
     expect(screen.getByLabelText("Reply")).toHaveValue("unsent draft");
   });
 
-  test("Discard clears the follow-up draft on an existing thread", async () => {
+  test("Discard clears the follow-up draft locally, with no server draft write", async () => {
     const found = useReview.getState().snapshot?.annotations[0] as Thread;
     const updateSpy = vi.spyOn(api, "updateComment").mockResolvedValue({ ok: true });
     render(<MemoryRouter><ThreadView reviewId={REVIEW_ID} thread={found} /></MemoryRouter>);
@@ -104,7 +104,10 @@ describe("ThreadView reply box", () => {
       const box = screen.getByLabelText("Reply") as HTMLTextAreaElement;
       fireEvent.change(box, { target: { value: "to clear" } });
       fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-      expect(updateSpy).toHaveBeenCalledWith(REVIEW_ID, found.id, { followupDraft: null });
+      // Issue #444: the draft lives in localStorage now — Discard never
+      // PATCHes a draft field, and clears the stored value.
+      expect(updateSpy).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem(`unvibe:draft:${REVIEW_ID}:${found.id}:followup`)).toBeNull();
       await vi.advanceTimersByTimeAsync(500);
       expect(screen.getByLabelText("Reply")).toHaveValue("");
     } finally {
@@ -135,7 +138,7 @@ describe("ThreadView reply box", () => {
   });
 
   test("a new comment offers Save and deletes on Discard", async () => {
-    const fresh = thread({ replies: [], reply: "" });
+    const fresh = thread({ replies: [] });
     useReview.getState().setSnapshot({ ...useReview.getState().snapshot!, annotations: [fresh] });
     const deleteSpy = vi.spyOn(api, "deleteComment").mockResolvedValue({ ok: true });
     render(<MemoryRouter><ThreadView reviewId={REVIEW_ID} thread={fresh} /></MemoryRouter>);
@@ -439,16 +442,18 @@ describe("ThreadView per-reply delete + quote chip (issue #364)", () => {
     }
   });
 
-  test("each answer carries a reverse link to its quoted passage", () => {
+  test("the quote line (not each answer) links back to the quoted passage", () => {
+    // Issue #457: the per-answer eye button is gone — the whole quote
+    // line is the passage link (jump icon + muted quote, one per thread).
     const t = askThread();
     const { container } = render(<MemoryRouter><ThreadView reviewId={REVIEW_ID} thread={t} /></MemoryRouter>);
-    const link = container.querySelector('[data-src-link="ans_ask1"]');
-    expect(link).not.toBeNull();
-    // Issue #381: icon-only — same tooltip and accessible name, no text.
-    expect(link?.getAttribute("aria-label")).toBe("Show the quoted passage");
-    expect(link?.getAttribute("data-tip")).toBe("Show the quoted passage");
-    expect(link?.querySelector("svg")).not.toBeNull();
-    expect(link?.textContent).toBe("");
+    expect(container.querySelector("[data-src-link]")).toBeNull();
+    const jump = container.querySelector(`[data-jump-thread="${t.id}"]`);
+    expect(jump).not.toBeNull();
+    expect(jump?.getAttribute("aria-label")).toBe("Show in guide");
+    expect(jump?.getAttribute("data-tip")).toBe("Show in guide");
+    expect(jump?.querySelector("svg")).not.toBeNull();
+    expect(jump?.textContent).toContain("On \u201c");
   });
 
   test("a tombstoned turn stays in place with Undelete; counts skip it", () => {

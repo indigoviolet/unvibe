@@ -134,6 +134,17 @@ function headerLabel(
   return "Comment";
 }
 
+/** Issue #457: touch devices have no hover — a tap on a reply (not on a
+ * control, link, field, or a live text selection) pins its action bar
+ * until the next tap. Selection still opens the selection toolbar. */
+function toggleBarPin(e: React.MouseEvent<HTMLElement>): void {
+  const target = e.target as HTMLElement;
+  if (target.closest('button, a, textarea, input, select, [role="button"]')) return;
+  const sel = typeof window !== "undefined" ? window.getSelection() : null;
+  if (sel && !sel.isCollapsed) return;
+  e.currentTarget.classList.toggle("pin-bar");
+}
+
 /** Issue #293: an Ask question renders as a reviewer-styled entry from the
  * stored `reply.question` — no stored change, so it never enters the
  * Outbox/Submit path (those read only `kind === "comment"` replies). */
@@ -159,6 +170,7 @@ function AskQuestionView({ reply, flash, onDelete, deleteDisabled }: { reply: Re
       data-ask-question={reply.id}
       role="article"
       aria-label="Your question"
+      onClick={toggleBarPin}
     >
       <span className="av you" role="img" aria-label="You">
         <Icon name="person" />
@@ -168,7 +180,11 @@ function AskQuestionView({ reply, flash, onDelete, deleteDisabled }: { reply: Re
       <div className="ctl">
         <ControlButton icon="trash" label="Delete reply" disabled={deleteDisabled} onClick={onDelete} />
       </div>
-      <p>{question}</p>
+      {/* Issue #457: the tint sits on the content cell, so both avatars
+          stay in one shared gutter column. */}
+      <div className="qband">
+        <p>{question}</p>
+      </div>
     </div>
   );
 }
@@ -330,6 +346,7 @@ function AgentReplyView({
       {...(hideQuestion ? { "data-ask-answer": reply.id } : {})}
       role="article"
       aria-label={agentLabel}
+      onClick={toggleBarPin}
     >
       <span className="av ai" role="img" aria-label={avatarLabel} {...(avatarStyle ? { style: avatarStyle } : {})}>
         <Icon name="spark" />
@@ -412,19 +429,6 @@ function AgentReplyView({
           ))}
           {renderBlocks(provisional ? [] : reply.blocks)}
         </div>
-      {/* Issue #364: reverse link — back to the quoted passage (or the
-          margin marker's line when the quote can't be placed), flashing it.
-          Issue #381: icon-only, styled like the other quiet thread icons. */}
-      <button
-        type="button"
-        className="ib"
-        data-src-link={reply.id}
-        data-tip="Show the quoted passage"
-        aria-label="Show the quoted passage"
-        onClick={() => revealThreadAnchor(thread.id)}
-      >
-        <Icon name="eye" />
-      </button>
     </div>
   );
 }
@@ -489,6 +493,7 @@ function CommentReplyView({
       data-comment={threadId}
       role="article"
       aria-label={commentLabel}
+      onClick={toggleBarPin}
     >
       <span className="av you" role="img" aria-label="You">
         <Icon name="person" />
@@ -747,11 +752,36 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
   // Quotes anchored on code (diff lines, hunks) render upright in the
   // code font so escapes read literally; prose quotes keep italic sans.
   const codeQuote = thread.anchor.host.kind === "diff-line" || thread.anchor.host.kind === "hunk";
+  const headActs = (!isNew && hasCommentReplies ? 1 : 0) + (isNew ? 0 : 1) + 1 + (isNew ? 0 : 1);
   return (
-    <section className="ithread spike-thread" id={thread.id} data-thread={thread.id} aria-label="Thread">
-      <div className="thd">
-        {showQuote ? <span className={codeQuote ? "mq code" : "mq"}>“{thread.anchor.quotedText}”</span> : null}
-        <span className="hint thd-loc">{headerLabel(snapshot, thread)}</span>
+    <section
+      className="ithread spike-thread"
+      id={thread.id}
+      data-thread={thread.id}
+      aria-label="Thread"
+      // Issue #457: the header's icon-button count — the first turn's
+      // hover bar sits left of them so neither covers the other.
+      style={{ "--thr-acts": headActs } as React.CSSProperties}
+    >
+      <div className="thd thr-head">
+        {/* Issue #457: the quote line replaces the header — the whole line
+            (jump icon + muted quote) links back to the passage, with the
+            thread's own actions on the right and a divider under it. */}
+        <button
+          type="button"
+          className="thr-jump"
+          data-jump-thread={thread.id}
+          data-tip="Show in guide"
+          aria-label="Show in guide"
+          onClick={() => revealThreadAnchor(thread.id)}
+        >
+          <Icon name="jump" />
+          {showQuote ? (
+            <span className={codeQuote ? "mq code" : "mq"}>On “{thread.anchor.quotedText}”</span>
+          ) : (
+            <span className="hint thd-loc">{headerLabel(snapshot, thread)}</span>
+          )}
+        </button>
         {footnoted ? <span className="hint">from an earlier wording</span> : null}
         {suggestedQuestion ? <span className="qtag">Suggested question</span> : null}
         {/* Owner decision (#331 follow-up): the count is replies after the
@@ -926,7 +956,6 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
         <ReplyBox
           reviewId={reviewId}
           annotationId={thread.id}
-          serverReply={thread.reply ?? undefined}
           placeholder="Write a comment…"
           ariaLabel="New comment"
           sendLabel="Save"
@@ -948,7 +977,6 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
         <ReplyBox
           reviewId={reviewId}
           annotationId={thread.id}
-          serverReply={thread.followupDraft ?? undefined}
           placeholder="Ask a follow-up…"
           ariaLabel="Reply"
           sendLabel="Reply"
@@ -957,9 +985,9 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
           allowEmptyDiscard
           sendDisabled={hasPendingAgent}
           sendDisabledTip={hasPendingAgent ? "Wait for the answer" : undefined}
-          persistField="followupDraft"
+          slot="followup"
           onSend={onAskFollowup}
-          onDiscard={() => api.updateComment(reviewId, thread.id, { followupDraft: null })}
+          onDiscard={() => Promise.resolve()}
           quoteChip={quoteChip?.quote ?? null}
           onRemoveQuoteChip={() => setQuoteChip(null)}
         />

@@ -345,7 +345,11 @@ export function buildApp(opts: BuildAppOptions): AppContext {
           return 16;
         }
       },
-      onEvent: (reviewId, event) => bus.publish(reviewId, event),
+      // Issue #463: `job-counts` rides the global channel the start
+      // page subscribes to; per-review subscribers (which compute their
+      // own chip from `job` events) never receive it.
+      onEvent: (reviewId, event) =>
+        bus.publish(event.type === "job-counts" ? "global" : reviewId, event),
       // Issue #160: stamp each job with the agent-access posture it was
       // enqueued under, and verify the review's checkout after each job
       // (reset + flag when full access let the agent change it).
@@ -371,9 +375,10 @@ export function buildApp(opts: BuildAppOptions): AppContext {
       // quietly (no save, no FOREIGN KEY error). The snapshot row is
       // removed in the same transaction as the review row, so its
       // absence means the review is gone; a lookup failure is not.
+      // Issue #453: a cache key hit or PK probe — never a full parse.
       isReviewGone: (reviewId) => {
         try {
-          return reviews.getSnapshot(reviewId) === null;
+          return !reviews.exists(reviewId);
         } catch {
           return false;
         }

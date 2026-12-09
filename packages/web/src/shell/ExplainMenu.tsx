@@ -8,7 +8,9 @@
  *   guide was written at (`guideHead`), the button carries the diff
  *   filter chip's dot (`.fdot`) and the tooltip/aria-label read "N new
  *   commit(s) since the guide was written"; otherwise "Explain changes
- *   since…".
+ *   since…" — or, when the guide's commit left the list (rebase/base
+ *   change), the honest "The branch was rebased or its base changed…"
+ *   line with no count and no dot (#459).
  * - **First item,** only with new commits: "Explain changes since the
  *   guide" — runs Explain from the guide's commit.
  * - **Commits group,** newest first. Each row shows the sha (the
@@ -141,10 +143,14 @@ export function ExplainMenu({ reviewId }: { reviewId: string }): React.JSX.Eleme
   // the hints. Empty before the reader lands (no guide yet).
   const guideSha = snapshot.guideHead.sha;
   const guideIdx = guideSha === "" ? -1 : commits.findIndex((c) => isSameSha(c.sha, guideSha));
-  // A rewrite may have moved the guide's commit out of the list — then
-  // the whole listed range counts (the old banner's fallback).
-  const newer = guideSha === "" ? 0 : (guideIdx >= 0 ? (newerCommitsSince(commits, guideSha) ?? 0) : commits.length);
-  const hasNew = newer > 0;
+  // #459: a rewrite may have moved the guide's commit out of the list —
+  // then the count is unknown, so say the branch moved on instead of
+  // falling back to `commits.length` ("240 new commits" for a few-commit
+  // branch). Patch-id counting would cost a git round-trip per render and
+  // still mislead after a squash, so the honest line wins: cheap and true.
+  const newer = guideSha === "" ? 0 : (guideIdx >= 0 ? (newerCommitsSince(commits, guideSha) ?? 0) : null);
+  const hasNew = newer !== null && newer > 0;
+  const rebasedAway = guideSha !== "" && guideIdx < 0;
   const earlier = commits.filter((c) => !isHeadSha(head, c.sha));
   const priorPickable =
     prior !== undefined && prior !== null && !isHeadSha(head, prior.sha) ? prior : null;
@@ -163,7 +169,9 @@ export function ExplainMenu({ reviewId }: { reviewId: string }): React.JSX.Eleme
   const busy = phase.name === "explaining";
   const label = hasNew
     ? `${newer} new commit${newer === 1 ? "" : "s"} since the guide was written`
-    : "Explain changes since…";
+    : rebasedAway
+      ? "The branch was rebased or its base changed since the guide was written"
+      : "Explain changes since…";
   return (
     <>
       <button

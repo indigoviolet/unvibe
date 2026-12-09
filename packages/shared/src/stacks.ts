@@ -164,6 +164,22 @@ export function inferStacks(prs: StackPrInput[], repoKey: string): Map<number, P
   return out;
 }
 
+/**
+ * ONE shared stack source (#443): merge native and inferred infos for a
+ * repo. Native wins per PR; the inferred chain fills the rest. Both the
+ * start page's stack markers and the reader's Related PRs card read this
+ * merge — never a second detection.
+ */
+export function mergeStackSources(
+  native: Map<number, PrStackInfo>,
+  inferred: Map<number, PrStackInfo>,
+): Map<number, PrStackInfo> {
+  const out = new Map<number, PrStackInfo>();
+  for (const [k, v] of inferred) out.set(k, v);
+  for (const [k, v] of native) out.set(k, v);
+  return out;
+}
+
 /** Build stack infos from native GitHub stack data. Pure. */
 export function nativeStacks(
   prs: (StackPrInput & { stackNumber?: number; stackSize?: number; stackPosition?: number; stackBaseRefName?: string; stackMembers?: StackMember[] })[],

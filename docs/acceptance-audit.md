@@ -269,6 +269,19 @@ UI); nothing below was edited by this pass.
   pruned and a changed login clears them. No contract change.
   `start/keptChanges.test.ts`, `start/StartPage.kept.test.tsx`,
   `e2e/start.spec.ts` kept-rows section).
+- Kept whole start page (#447) — met: the same module now keeps every
+  start-page section in one versioned store
+  (`unvibe.start.keptChanges.v2`; the v1 shape and the old
+  `unvibe.start.keptReviews.v1` key are never read): per-repo lists +
+  stack markers, and global repos list, Reviews list, readiness checks
+  and demo entry. First paint renders the kept copies; the network
+  refresh replaces them underneath and a failed refresh keeps what is
+  shown. Load-more pages join the kept rows without moving the fetch
+  time; typed author searches never touch the kept lists. Writes are
+  per-section, so a late response from a previous page load can never
+  resurrect cleared data. Covered by `start/keptChanges.test.ts`,
+  `start/StartPage.kept.test.tsx` and the `l1-start.spec.ts` #383
+  "reload keeps every section" journey.
 - Native folder picker (#26) — met: `POST /api/repos/pick-folder`
   (frontmost osascript dialog / zenity→kdialog with cancelled/unavailable
   outcomes, `pick-folder.test.ts`) plus the `BrowseFolderButton`
@@ -631,8 +644,9 @@ needed (that deviation is closed, not added).
   toolbar's Comment path (or a new comment) and lands as its own
   thread on the same host. New threads keep the comment composer box
   — met (`actions/conversation.ts`, `comments/ThreadView.tsx` +
-  `ReplyBox.tsx` with `followupDraft`, `conversation.test.ts`,
-  journeys J2/J9/J15/J17/J273). Issue #301 removed “Ask about this”:
+  `ReplyBox.tsx` (drafts in browser localStorage since #444 — no
+  server `reply`/`followupDraft` fields any more), `conversation.test.ts`,
+  journeys J2/J9/J15/J17/J273/J444). Issue #301 removed “Ask about this”:
   the Reply box is the only way a comment leads to an agent reply, and
   the answer is never submitted. The Outbox toggle shows on any thread
   with comment replies and works there whatever kind of reply started
@@ -675,11 +689,13 @@ needed (that deviation is closed, not added).
    ask-failed/ask-retried frames). Issue #271: the single Reply box
    stays visible and editable while a *follow-up* answer is pending,
    with Send disabled and the reason as its tooltip ("Wait for the
-   answer"); the kept draft (server-persisted `followupDraft`) sends
-   once the answer lands (first answers keep the #203 header-only
+   answer"); the kept draft (browser localStorage since #444: no
+   keystroke ever reaches the server, so no save echo can overwrite
+   newer typing and no per-keystroke patch re-renders the review)
+   sends once the answer lands (first answers keep the #203 header-only
    writing state, with the box hidden until the first agent reply
    arrives). On a failure the box hides and Retry governs (a draft
-   typed while pending is kept in the server draft and is back after
+   typed while pending is kept in localStorage and is back after
    the retry lands). In-progress labels in Ask/Explain and follow-ups
    carry no stacked ellipsis beside the dots ("Writing answer",
    "Thinking", "Asking", "Retrying"; reply-path fills unified on
@@ -839,8 +855,10 @@ needed (that deviation is closed, not added).
   (`comments/threads.test.ts`, `ThreadView.test.tsx`, journey J273,
   visual-tour thread frames).
 - Reply boxes: every thread ends in ONE box, labelled Reply, and it
-  asks the agent (Clear/Reply, typed text survives rerender, draft
-  persisted as `followupDraft`; hidden while the first answer fills,
+  asks the agent (Clear/Reply, typed text survives rerender, draft in
+  browser localStorage keyed by review + thread + box (#444: no server
+  draft fields, no keystroke PATCHes, no echo race); hidden while the
+  first answer fills,
   Send disabled with “Wait for the answer” while a follow-up pends —
   #271; hidden on failure where Retry governs — #270). New threads
   keep the comment composer box (Write a comment…/Save, Discard
@@ -1502,11 +1520,20 @@ needed (that deviation is closed, not added).
   same cap; reader, base, second-opinion, prompt preview and debug page
   all build from the one ladder call; the explain pass caps
   `x_hunks`. Under the budgets every builder is byte-identical to
-  before (`prompt-goldens.test.ts` unchanged). Follow-up: the cap holds
-  for the assembled base message, not per section — `buildBasePack`
-  gives hunk summaries only what is left of the cap after L1+L1b+L2
-  (floor 500 tokens so counts always fit) and asserts the total; the
-  prompts preview and `changed_hunks` budget leftovers the same way.
+  before (`prompt-goldens.test.ts` unchanged). (#445) The cap holds for
+  the whole assembled pack, not per section: `buildBasePack` measures
+  L1b + L2 first and gives L1 what's left (reserving room for L1's
+  cheapest tier plus the 500-token summaries floor), so L1 steps down
+  its existing rungs as the guide grows; when L1b and L2 alone exceed
+  the cap they trim by their own rules first — L2 summarises finding
+  bodies away, then cuts later cards to titles, then pins drop oldest
+  first — each with the same "left out to fit" notice style (pins name
+  `get_code`); hunk summaries keep getting only the leftover. The pack
+  never throws for size: the plain error naming the PR size survives
+  only for the genuinely impossible case (fixed content alone exceeds
+  the budget). Under the budgets every layer is byte-identical to
+  before. The prompts preview and `changed_hunks` budget leftovers the
+  same way as before.
   Cost: rungs render lazily in order (small reviews pay for the first
   rung only), token counting is allocation-free (`countCodePoints`),
   and `capChangedHunks` keeps a running total instead of re-joining per
@@ -2383,11 +2410,20 @@ every agent action so the same handover runs. Service jobs now carry
   place (no rotation); the rewriting border keeps its colour-only pulse;
   the depth stepper's pips never animate in either mode. CSS only, no new
   dependency, no CSP change.
-  Evidence: `shell/jobCounts.test.ts` (mapping across all six states),
+  Evidence: `shared/test/job-counts.test.ts` (mapping across all six states),
   `shell/ReviewBar.test.tsx` (present with numbers/name/target, quiet
   queued-only, hidden idle, hidden while opening), the count link in
   `journeys/j247-running-agreement.spec.ts` (live pipeline: bar shows
   the count linking to Debug, hidden once drained).
+  Issue #463: the start-page row renders the same chip (shared `Jcount`,
+  same class/link/aria-label) next to the hunks line while a guide runs —
+  both count from the same job queue, the row patching live over the
+  global `job-counts` channel with no reload; nothing renders at 0 · 0
+  and "Guide didn't finish" is kept. Evidence:
+  `web/src/start/StartPage.jobchip.test.tsx` (row chip states),
+  `service/test/job-counts-463.test.ts` (counts events on change only),
+  `journeys/j463-row-chip.spec.ts` (row chip matches the bar live and
+  clears at done, no reload).
   transform via emulation), `copy-guard` green. Screenshots
   `docs/screenshots/98-*` and `docs/screenshots/144-*` (both pill options
   tried; the travelling border picked over the stronger gradient: visible
@@ -5038,3 +5074,145 @@ muse-spark-1.3-contributor plus the prompt hash of the shipped prompts.
   seeded thread set); the L-series journeys, tour scenes and the
   static-demo spec assert the new guide text; the visual tour was
   reviewed frame by frame.
+
+## Addendum: #443 — Related PRs card (branch `feat/related-prs-card`)
+
+- **Which PRs:** this PR's stack chain plus PRs explicitly referenced in
+  its description or diff (`#123`, `owner/repo#123`,
+  `https://github.com/owner/repo/pull/123`). No overlap/related-by-files
+  PRs. Stack detection reuses the #321 logic through ONE shared source:
+  `fetchOpenPrs` (the one paged GraphQL query) + `resolveStacksForRepo`
+  (native wins, inferred fills the rest via the new shared
+  `mergeStackSources`) serve both the start page's stack markers and the
+  card; start-page markers keep working unchanged.
+- **Data:** fetched at open (ingest, before the pipeline starts so the
+  reader sees it) and on Pull (refresh), no background polling. Stored
+  as optional `relatedPrs` on the snapshot (number, repo, title, state,
+  base/head, URL, description trimmed to 600 chars, relation
+  earlier/later/referenced with stack position/size) — optional, so
+  `DATA_FORMAT` stays 12. The guide card is never rewritten on Pull
+  (#413); Re-do picks the new data up.
+- **Reader (no extra agent call):** a `related_prs` prompt variable
+  carries the context section (up to 10 PRs, ~600 chars of description
+  each, ~6k chars total) plus the card instruction; it renders `""`
+  without related PRs, so the no-related render is byte-identical to
+  today's (prompt goldens unchanged, no `UPDATE_GOLDENS` diff). The
+  Related PRs card lands second, right after "The problem", with its
+  own stable `related` card id (known title in `readerCardId`, so the
+  central card keeps `central` by title). Each PR is a plain external Markdown link (existing
+  render: `target="_blank"`, never in-app), so no new link-token kind.
+  The #430 required-shape check is unchanged: the card is optional, never
+  required.
+- Evidence: shared `test/related-prs.test.ts` (extraction incl.
+  cross-repo/dedupe/self-reference, trim, section, shells) and
+  `test/stacks.test.ts` (merge: native wins, inferred fills); service
+  `test/reader-related-prs-443.test.ts` (fake runner: section present
+  only with related PRs; card link external); journey
+  `e2e/journeys/j443-related-prs.spec.ts` (real service, replay +
+  stub `gh` stack: stored order 11-earlier/13-later/20/21-referenced,
+  prompt section, card third with links in order); frame
+  `packages/web/visual-tour/related-prs-1440-light.png` (1440 light
+  Default, inspected). Full gates not yet run.
+
+
+## Addendum: #453 batch A (branch `perf/453-batch-a`)
+
+- **#453 (storage/performance batch A, no DATA_FORMAT change):** the
+  #452 bench showed a ~1.7 s event-loop max from ~2 s bursts of
+  back-to-back synchronous snapshot work (2,293 full SELECT+parses,
+  764 MB, per guide build; GC only 1.5% of busy CPU — not the cause),
+  plus 118 full rewrites (38.8 MB), 677 job-row rewrites and 3,139 WS
+  messages (5.3 MB, 4.3 MB prompt snapshots) per guide. Batch A:
+  ReviewStore caches the parsed snapshot (put/mutate write the DB on
+  each commit; drop/clear on delete/reset; snapshots are read-only —
+  edit through `mutate`); `isReviewGone` is a cache/SELECT-1 check;
+  jobs keep an in-memory per-review index (open + last 10 finished +
+  newest finished per kind as full jobs, compact rollup for all
+  finished; DB rows never deleted; full history via
+  `GET /api/jobs?review=`); WS job events drop `promptSnapshot` /
+  `replySnapshot` (full job on demand); WS text coalesces at ~50 ms
+  per job with job-end flush; usage totals flush at most every 1 s, at
+  job end and stage end; hunk summaries batch on a 500 ms window (lone
+  summaries flush at once); conversation partials persist only when
+  the block count grows; `guideStatusFor` counts only the newest job
+  of each core-stage kind (superseded errors and non-core errors no
+  longer fail the guide); logTail capped at 200; WAL with NORMAL
+  synchronous; the OTel sqlite span wrapper is skipped while tracing
+  is off; `GET /api/debug/perf` (always on) feeds the Debug
+  Performance tab (event-loop delay + slow ops over 50 ms).
+  Measured on the bench (median of 3): guide 21 snapshot writes
+  (6.8 MB, down from 118/38.8 MB), 0 snapshot DB reads, list
+  p50/p95/max 13/39/103 ms (was 150/1602/2445), review max 56 ms
+  (was 2,407), event-loop max/p99 148/47 ms (was 1,725/363), WS
+  897 msgs/0.82 MB (was 3,139/5.31 MB), idle list 12 ms (was 11),
+  idle guide statuses all non-error (was 42 error). The 50 ms
+  event-loop max target is not yet met (remaining bursts are
+  per-event job persistence + WS fan-out — batch B territory); no
+  stored-shape or reset change. Evidence: `test/guide-status-453`,
+  `test/jobs-history-453`, `test/golden-453` (+ base snapshot),
+  `test/patch-replay-453`, `test/traces.test.ts` (#453 seam test),
+  L14 performance-tab assertions, 1440-light visual tour, `mise run
+  restart-resilience` (SIGKILL mid-stream green). Full gates not yet
+  run.
+
+## Addendum: #454 batch B (branch `perf/454-batch-b`)
+
+- **#454 (storage/performance batch B, one DATA_FORMAT bump to 13;
+  existing data needs a reset):** files leave the snapshot (persisted
+  stripped, joined from `review_version_files` at load/serve; WS
+  patches carry files only on a version change); summary columns on
+  `reviews` (kind, title, last_opened, ingest status/step/error, stale,
+  hunk counts, pending comments, guide readiness + stored pipeline
+  error, PR state/decision, web page key/host/questions) refresh in the
+  same write, and the list, change marks, web lookup and startup resume
+  read only the columns (no snapshot parse); job prompts and turn
+  records move to `job_blobs`, written at turn end/settle (+enqueue
+  and prompt-once-per-turn) while per-tick saves and WS events stay
+  small (plus a light copy that skips the discarded turn-record deep
+  copy); `idMapping` lives only in the `versions` table and joins at
+  load; `sharedctx_cursors` gains `review_id` with delete cleanup;
+  the `files`/`hunks`/`pages`/`contributions`/`log_entries` tables are
+  gone; ingest completion keeps a passed title and Refresh retitles
+  (same rule); `last_opened` stamps only on explicit open (review-page
+  GET once per page load, create/retry/resume — never background
+  reads, job writes, WS or mutates), so background work no longer
+  reorders the front-screen list.
+  Measured on the bench (median of 3, final tree): guide snapshot
+  writes 21 (0.61 MB, down from 6.8 MB — same count, 11x smaller),
+  snapshot DB reads 0, job writes 936 (2.46 MB, down from 7.1 MB;
+  count up from 677 on the blob split, every per-tick row small),
+  event-loop max/p99 140/34 ms while streaming (was 148/47; the 50 ms
+  max target is still missed — see below), ask max 18 ms, list
+  p50/max 4/81 ms while streaming (was 13/103), review max 41 ms
+  (was 56), idle list 5 ms (was 11–12), WS unchanged (890 msgs/
+  0.82 MB), RSS 144 → 219 MB. Cold list over 101 reviews (one with a
+  450-hunk guide): 9 ms first call, 4 ms warm; cold review GET with a
+  150-file join: 15 ms (the #450 projection of ~146 ms per 100
+  guided-size snapshots is gone). No instrumented op over 50 ms in any
+  guide phase and the CPU profile shows no single hotspot (response
+  serialization, column list and GC are diffuse) — the remaining max
+  is composite tick clustering, so per the brief no worker threads
+  are built; this is reported, not fixed.
+  Owner-visible: a data reset is required (`unvibe reset-data` or the
+  in-app Reset; the data dir is moved aside, never deleted; Outbox
+  drafts export first); the start-page order is now stable (explicit
+  opens only); passed titles survive ingest and PR retitles land on
+  Refresh; Debug jobs content is unchanged. e2e seeders reuse the
+  service's own migrate + summary code from the built `dist/seed.cjs`
+  instead of copying DDL. Evidence: `test/batch-b-*-454` (order,
+  title, title-refresh, sharedctx + delete, job blobs, patch files,
+  data format), updated `test/golden-453` (only intended diffs:
+  fixture-corrected versionCount and the versions-table join),
+  `test/patch-replay-453`, extended `scripts/restart-resilience.mjs`
+  (kill mid-stream + restart: turn records intact for finished turns),
+  `mise run restart-resilience` green, cold-list script, `mise run
+  check` green, `mise run test:affected`: unit suites green; the
+  affected Playwright set is green except l3 #377/#384 (copy-as-
+  Markdown permalinks expect `urllib3/urllib3` but the seeded/live
+  demo repos row yields `demo/urllib3-5020`) — proven pre-existing
+  by running the pair on a pristine main-rc tree with the identical
+  failure, so out of scope for this batch (needs a tracking issue).
+  The l6 hide-levels failure the batch did cause (a seed that reads
+  stored `files`) is fixed by reading `review_version_files`, and the
+  l5 500s (stale seeder DDL) by the `dist/seed.cjs` reuse. Tour
+  skipped — no UI changed. Full gates not yet run.

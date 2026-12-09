@@ -26,7 +26,9 @@ import type {
   TokenUsage,
 } from "@unvibe/shared";
 import type { AccessMode } from "@unvibe/shared";
+import { CONTEXT_HEADROOM_TOKENS, CONTEXT_WINDOW_TOKENS } from "@unvibe/shared";
 import { RetryableError } from "../jobs/errors.js";
+import { charTokenEstimator, estimateTokensForChars } from "../context/tokens.js";
 import type { Clock } from "../jobs/clock.js";
 import { RealClock } from "../jobs/clock.js";
 import type { SessionStore } from "./store.js";
@@ -56,6 +58,21 @@ export interface BaseKey {
 
 export function baseKeyString(key: BaseKey): string {
   return [key.reviewId, key.reviewVersion, key.guideRevision, key.provider, key.model, key.effort, key.access].join("|");
+}
+
+/**
+ * Issue #458: pure fork/resume budget check. The inherited session holds
+ * `realTokens` (the adapter's last-turn count, authoritative) or falls
+ * back to `estTokens`; the new prompt rides on top. Over when the sum
+ * exceeds the usable window.
+ */
+export function inheritedOverBudget(
+  inherited: { realTokens?: number; estTokens: number },
+  newPromptChars: number,
+  budgetTokens: number = CONTEXT_WINDOW_TOKENS - CONTEXT_HEADROOM_TOKENS,
+): boolean {
+  const held = Math.max(inherited.realTokens ?? 0, inherited.estTokens);
+  return held + estimateTokensForChars(newPromptChars) > budgetTokens;
 }
 
 /** Review id of a base key string (its first component). */
@@ -108,6 +125,12 @@ interface BaseRecord {
   /** Turns currently streaming on this session; never swept mid-turn. */
   inUse: number;
   /**
+   * Issue #458: estimated tokens appended as growth turns since the
+   * base was built (in-memory; the persisted row rebuilds it from
+   * scratch). Together with the pack it sizes a fork's inheritance.
+   */
+  growthEst: number;
+  /**
    * Loaded from the store and not reopened since: `build.mcpServers` was
    * issued by a previous process, so its MCP secret is gone (#68).
    */
@@ -123,6 +146,18 @@ interface ConversationRecord {
   lastUsedAt: number;
   /** Turns currently streaming on this session; never swept mid-turn. */
   inUse: number;
+  /**
+   * Issue #458: estimated session size in tokens (seeded from the base
+   * at fork, plus every turn's prompt, tool results and reply).
+   * In-memory; restored rows reseed from the base below.
+   */
+  estTokens: number;
+  /**
+   * Issue #458: the adapter's real token count for the last completed
+   * turn (input + cached + output) — the authoritative session size.
+   * Absent until the first turn completes on this process.
+   */
+  lastRealTokens?: number;
   /**
    * Issue #160: the posture this session started with. A follow-up
    * continues the stored session only when it matches the current
@@ -192,6 +227,9 @@ export class SessionManager {
         lastUsedAt: b.updatedAt,
         inUse: 0,
         restored: true,
+        // Issue #458: growth turns from the previous process are not
+        // retained; the estimate restarts from the pack.
+        growthEst: 0,
       });
     }
     for (const c of conversations) {
@@ -215,6 +253,9 @@ export class SessionManager {
         live: false,
         lastUsedAt: c.updatedAt,
         inUse: 0,
+        // Issue #458: restored rows reseed from the base below (the
+        // base may itself be restored); unknown until then.
+        estTokens: this.baseEstTokens(c.baseKey) ?? 0,
         // Issue #143: the stored posture must survive a restart, or the
         // follow-up probe treats every restored session as a mode
         // mismatch and drops it without ever trying `load`.
@@ -284,6 +325,9 @@ export class SessionManager {
       live: true,
       lastUsedAt: this.clock.now(),
       inUse: 0,
+      // A rebuilt base starts a new session: growth turns from the old
+      // session are not in it (change lists still serve the entries).
+      growthEst: 0,
     };
     this.bases.set(record.keyString, record);
     this.persistBase(record);
@@ -314,6 +358,30 @@ export class SessionManager {
       throw new Error("SessionManager: base session did not acknowledge ready");
     }
     return session;
+  }
+
+  /**
+   * Issue #458: rebuild the base session in place (PRD §9.4 swap). The
+   * record — and its log cursor — survives: the fresh session absorbs
+   * the log up to `logSeq`, so growth resumes after it instead of
+   * re-appending everything (which would re-trip the appended-tokens
+   * trigger every turn). The durable content of the absorbed entries
+   * lives on in the consolidated contributions and the current guide.
+   * `growthEst` restarts from zero for the fresh session. Forked
+   * conversations are untouched (their own sessions). Returns the
+   * carried cursor, or null when the base is unknown.
+   */
+  async rebuildBaseSession(baseKey: BaseKey | string): Promise<{ logSeq: number } | null> {
+    const keyString = typeof baseKey === "string" ? baseKey : baseKeyString(baseKey);
+    const base = this.bases.get(keyString);
+    if (!base) return null;
+    await this.closeQuietly(base.session);
+    base.session = await this.openBaseSession(base.build, base.pack, undefined, base.key);
+    base.live = true;
+    base.lastUsedAt = this.clock.now();
+    base.growthEst = 0;
+    this.persistBase(base);
+    return { logSeq: base.logSeq };
   }
 
   /**
@@ -420,6 +488,8 @@ export class SessionManager {
       lastUsedAt: this.clock.now(),
       inUse: 0,
       readOnly: base.build.readOnly,
+      // Issue #458: the fork inherits the base's whole history.
+      estTokens: this.baseEstTokens(keyString) ?? 0,
     };
     this.conversations.set(session.id, record);
     this.persistConversation(record);
@@ -456,6 +526,8 @@ export class SessionManager {
       // The fork inherits its base's posture. A missing base should not
       // happen here (the caller just ensured it); fall back to lockdown.
       readOnly: base?.build.readOnly ?? true,
+      // Issue #458: the fork inherits the base's whole history.
+      estTokens: this.baseEstTokens(keyString) ?? 0,
     };
     this.conversations.set(session.id, record);
     this.persistConversation(record);
@@ -557,8 +629,65 @@ export class SessionManager {
     if (!base?.live) throw new Error(`SessionManager: base ${keyString} is not live`);
     await this.sendText(base.session, batch.text, opts.signal);
     base.logSeq = Math.max(base.logSeq, batch.seq);
+    base.growthEst += estimateTokensForChars(batch.text.length);
     base.lastUsedAt = this.clock.now();
     this.persistBase(base);
+  }
+
+  /**
+   * Issue #458: estimated size of a base session in tokens — its pack
+   * plus every growth turn appended since. Null when the base is
+   * unknown. A fork inherits this whole history.
+   */
+  baseEstTokens(baseKey: BaseKey | string): number | null {
+    const keyString = typeof baseKey === "string" ? baseKey : baseKeyString(baseKey);
+    const base = this.bases.get(keyString);
+    if (!base) return null;
+    return charTokenEstimator.estimateTokens(base.pack) + base.growthEst;
+  }
+
+  /**
+   * Issue #458: record one completed turn on a conversation session.
+   * The estimate grows by the turn's prompt, tool results and reply;
+   * the adapter's real count (`input + cached + output`) is the
+   * authoritative size. Unknown sessions (small-model one-shots) are a
+   * no-op. Failed turns never report here — the next turn's real count
+   * resyncs instead.
+   */
+  noteTurn(
+    sessionId: string,
+    promptChars: number,
+    toolChars: number,
+    replyChars: number,
+    realTotalTokens: number,
+  ): void {
+    const record = this.conversations.get(sessionId);
+    if (!record) return;
+    record.estTokens +=
+      estimateTokensForChars(promptChars) +
+      estimateTokensForChars(toolChars) +
+      estimateTokensForChars(replyChars);
+    record.lastRealTokens = realTotalTokens;
+    record.lastUsedAt = this.clock.now();
+    this.persistConversation(record);
+  }
+
+  /**
+   * Issue #458: would resuming this session plus a new prompt of
+   * `newPromptChars` exceed the usable window? The inherited size is
+   * the real last-turn count when one completed here, else the
+   * accumulated estimate. Unknown sessions never force a fresh fork —
+   * the error mapping stays the backstop.
+   */
+  sessionOverBudget(sessionId: string, newPromptChars: number, budgetTokens?: number): boolean {
+    const record = this.conversations.get(sessionId);
+    if (!record) return false;
+    const budget = budgetTokens ?? CONTEXT_WINDOW_TOKENS - CONTEXT_HEADROOM_TOKENS;
+    return inheritedOverBudget(
+      { realTokens: record.lastRealTokens, estTokens: record.estTokens },
+      newPromptChars,
+      budget,
+    );
   }
 
   /** Record that a session has seen log entries up to `seq`. */

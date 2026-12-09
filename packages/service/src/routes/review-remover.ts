@@ -4,7 +4,7 @@
  * go through this one path. Never touches GitHub or the user's checkout;
  * removes the managed worktree.
  */
-import { outboxThreads, type ReviewSnapshot } from "@unvibe/shared";
+import { outboxThreads } from "@unvibe/shared";
 import { deleteReviewLocal } from "../reviews/index.js";
 import type { ServiceContext } from "./context.js";
 import type { RouteDeps } from "./deps.js";
@@ -39,6 +39,13 @@ export function createReviewRemover(ctx: ServiceContext, deps: RouteDeps): Revie
         : {}),
     }, id);
     if (!result.deleted) return false;
+    // #453: the rows are gone, so the cached snapshot must go too — a
+    // review added again for the same change starts from the fresh row.
+    try {
+      ctx.reviews.drop(id);
+    } catch {
+      // Best effort: the rows are already gone.
+    }
     // #115: finished jobs outlive the delete (their rows are gone but the
     // queue still lists them), so drop the review's entries too — a review
     // added again for the same change starts with no jobs.
@@ -72,12 +79,13 @@ export function createReviewRemover(ctx: ServiceContext, deps: RouteDeps): Revie
  */
 export function countUnsentDrafts(ctx: ServiceContext, reviewIds: readonly string[]): number {
   let n = 0;
-  const stmt = ctx.db.prepare("SELECT snapshot FROM review_snapshots WHERE review_id = ?");
   for (const id of reviewIds) {
     try {
-      const row = stmt.get(id) as { snapshot: string } | undefined;
-      if (!row) continue;
-      n += outboxThreads(JSON.parse(row.snapshot) as ReviewSnapshot).length;
+      // Issue #454: read through the store so files join back (the
+      // stored row carries none); the count itself needs no files.
+      const snapshot = ctx.reviews.getSnapshot(id);
+      if (!snapshot) continue;
+      n += outboxThreads(snapshot).length;
     } catch {
       // See above.
     }

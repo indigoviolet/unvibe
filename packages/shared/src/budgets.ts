@@ -19,11 +19,28 @@
 export const PLOTLINE_ASSIGN_CAP = 200;
 
 /**
- * Hard cap for one L1 prompt text in tokens (issue #107). No
- * context-window table lives in the codebase (models are known only by
- * id), so this is conservative: 80k tokens (~320KB) sits well under the
- * six-figure-token windows of the Claude/Codex-class models this app
- * drives, leaving room for the system prompt, tool specs, log batches
- * and the reply.
+ * Default hard cap for one prompt text in tokens (issues #107, #446).
+ * Sized for the 1M-window models Unvibe targets (Opus 5.5, Sonnet 5.5,
+ * muse spark, muse wonder): 400k leaves ~600k of the window for the system
+ * prompt, tool specs, fetched tool results and long Ask conversations.
+ * Models with a 272K window (such as GPT 6.x) can overflow on large reviews
+ * at this limit; users on them lower it in Settings. (It was 80k before #446.)
  */
-export const BASE_PROMPT_CAP_TOKENS = 80_000;
+export const BASE_PROMPT_CAP_TOKENS = 400_000;
+
+/**
+ * Issue #458: the provider window the fork/resume budget check assumes.
+ * The models Unvibe targets have 1M-token windows (Opus/Sonnet 5.5,
+ * muse spark/wonder — see above); there is no per-model table (#446),
+ * so this single constant stands in. Users on smaller windows lower
+ * the pack cap; the headroom below still guards their budget.
+ */
+export const CONTEXT_WINDOW_TOKENS = 1_000_000;
+
+/**
+ * Issue #458: headroom kept clear of the window when forking or
+ * resuming. Covers the new prompt, the turn's tool results and reply,
+ * and the adapter's own system/tools overhead. The usable budget is
+ * `CONTEXT_WINDOW_TOKENS - CONTEXT_HEADROOM_TOKENS`.
+ */
+export const CONTEXT_HEADROOM_TOKENS = 150_000;

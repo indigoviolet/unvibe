@@ -16,6 +16,8 @@ import { isDocumentReview } from "@unvibe/shared";
 import { api, friendlyError } from "../api/client.js";
 import { ErrorBoundary, InlineFallback } from "../components/ErrorBoundary.js";
 import { toast } from "../floating/Toast.js";
+import { setKeptSnapshot } from "../review/keptSnapshot.js";
+import { useLoadReviewSnapshot } from "../review/useLoadReviewSnapshot.js";
 import { useReview } from "../state/store.js";
 import { GUIDE_BLOCK_EVENT, performAction, scrollToBlock, type GuideBlockRequest } from "./actions.js";
 import { emptyGuideState } from "./guideUtils.js";
@@ -54,20 +56,8 @@ export function GuidePage({ reviewId }: { reviewId: string }) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .review(reviewId)
-      .then((snap) => {
-        if (!cancelled) setSnapshot(snap);
-      })
-      .catch(() => {
-        // Unreachable reviews keep the loading state; the shell shows it.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [reviewId, setSnapshot]);
+  // Issue #450: kept snapshot first, then the fresh one (shared with the debug page).
+  useLoadReviewSnapshot(reviewId);
 
   const pageId = pageIdFromSplat(splat);
   const pageKey = pageId ?? "root";
@@ -98,7 +88,10 @@ export function GuidePage({ reviewId }: { reviewId: string }) {
     api
       .resume(reviewId)
       .then(() => api.review(reviewId))
-      .then((snap) => setSnapshot(snap))
+      .then((snap) => {
+        setSnapshot(snap);
+        void setKeptSnapshot(reviewId, snap);
+      })
       .catch((err: unknown) => {
         toast(`Couldn't retry the guide: ${friendlyError(err)}`);
       })
@@ -408,6 +401,7 @@ export function EmptyOpen({ reviewId, prLabel, error }: { reviewId: string; prLa
     try {
       const snap = await api.retryReview(reviewId);
       setSnapshot(snap);
+      void setKeptSnapshot(reviewId, snap);
     } catch (err) {
       setRetryError(friendlyError(err));
     } finally {
@@ -450,6 +444,7 @@ export function FailedOpen({ reviewId, prLabel, error }: { reviewId: string; prL
     try {
       const snap = await api.retryReview(reviewId);
       setSnapshot(snap);
+      void setKeptSnapshot(reviewId, snap);
     } catch (err) {
       setRetryError(friendlyError(err));
     } finally {

@@ -40,6 +40,7 @@ function summary(over: Partial<ReviewSummary> = {}): ReviewSummary {
     reviewedHunks: 0,
     pendingComments: 0,
     guideStatus: "idle",
+    jobs: { running: 0, queued: 0 },
     ingestStatus: "ready",
     ...over,
   };

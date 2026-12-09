@@ -95,7 +95,6 @@ test.describe("L14 debug page", () => {
   }
 
   test("review bar links to the debug page, which defaults to the Jobs tab", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
     await page.getByRole("link", { name: "Debug", exact: true }).click();
@@ -111,16 +110,20 @@ test.describe("L14 debug page", () => {
       "aria-selected",
       "false",
     );
+    await expect(tabs.getByRole("tab", { name: "Performance" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
     // One panel visible at a time; the rest stay mounted but hidden.
     await expect(page.getByRole("tabpanel", { name: "Jobs" })).toBeVisible();
     await expect(page.getByRole("tabpanel", { name: "Prompts" })).toBeHidden();
     await expect(page.getByRole("tabpanel", { name: "Shared context" })).toBeHidden();
+    await expect(page.getByRole("tabpanel", { name: "Performance" })).toBeHidden();
     // The debug page carries no re-do at all (it moved to the top bar).
     await expect(page.getByRole("button", { name: "Re-do guide" })).toHaveCount(0);
   });
 
   test("switching tabs shows one panel and replaces the history entry; ?tab= survives reload", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
     await page.getByRole("link", { name: "Debug", exact: true }).click();
@@ -145,8 +148,21 @@ test.describe("L14 debug page", () => {
     await expect(page).toHaveURL(/extra=1/);
   });
 
+  test("performance tab shows the event-loop delay readout", async ({ page }) => {
+    const s = service();
+    await page.goto(`${s.origin}/review/${reviewId}/debug?tab=perf&token=${s.token}`);
+    await expect(page.getByRole("tab", { name: "Performance" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const panel = page.getByRole("tabpanel", { name: "Performance" });
+    await expect(panel).toBeVisible();
+    // The readout polls the always-on perf endpoint: delay + RSS.
+    await expect(panel).toContainText("Event-loop delay");
+    await expect(panel).toContainText("RSS");
+  });
+
   test("shared context blocks collapse and expand; open blocks survive a tab switch", async ({ page }) => {
-    test.setTimeout(120_000);
     await gotoSharedContext(page);
     const base = page.locator('section[aria-label="Base"]');
     const log = page.locator('section[aria-label="Log"]');
@@ -188,7 +204,7 @@ test.describe("L14 debug page", () => {
   });
 
   test("jobs show state, tokens, cache rate, tool counts and Output; prompts expand", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     await page.goto(`${s.origin}/review/${reviewId}/debug?token=${s.token}`);
     await expect(page.getByRole("tab", { name: "Jobs" })).toBeVisible({ timeout: 30_000 });
@@ -250,7 +266,6 @@ test.describe("L14 debug page", () => {
   });
 
   test("delete removes the contribution without collapsing open blocks", async ({ page }) => {
-    test.setTimeout(240_000);
     // Seed one contribution through the snapshot DB while stopped (the
     // seeded demo carries none), then restart and delete it in the UI.
     await svc!.stop();
@@ -297,7 +312,6 @@ test.describe("L14 debug page", () => {
   });
 
   test("debug page links back to the review; no full-access marker while off", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await page.goto(`${s.origin}/review/${reviewId}/debug?token=${s.token}`);
     await expect(page.getByRole("tablist", { name: "Debug sections" })).toBeVisible({ timeout: 30_000 });
@@ -321,8 +335,8 @@ test.describe("L14 mock-mode job rows", () => {
     const running = page.locator('[data-testid="job-job-explain-1"]');
     await expect(running).toContainText("ask");
     await expect(running).toContainText("running");
-    await expect(running).toContainText("42.5k in");
-    await expect(running).toContainText("47.8% hit");
+    // #456: the line leads with the total input (uncached + cache read + write).
+    await expect(running).toContainText("81.4k in (47.8% cached: 38.9k read · 0 written · 42.5k new) · 1.2k out");
 
     const backing = page.locator('[data-testid="job-job-critic-1"]');
     await expect(backing).toContainText(/backing-off · retry in/);
@@ -331,7 +345,7 @@ test.describe("L14 mock-mode job rows", () => {
     await queued.getByRole("button", { name: "Cancel" }).click();
     await expect(queued).toContainText("cancelled");
 
-    await expect(page.locator('[data-testid="jobs-totals"]')).toContainText("Totals:");
+    await expect(page.locator('[data-testid="jobs-totals"]')).toContainText(/Totals: [\d.]+k in \([\d.]+% cached: /);
   });
 });
 
@@ -341,7 +355,7 @@ test.describe("L14 mock-mode job rows", () => {
 
 test.describe("L14 re-do from the top bar", () => {
   test("re-do lands on a fresh review; Cancel and Escape keep the review", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l14r-repo-"));
     const redoData = mkdtempSync(path.join(os.tmpdir(), "unvibe-l14r-data-"));
     let redoSvc: RunningService | null = null;

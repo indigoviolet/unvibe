@@ -29,17 +29,18 @@ import type {
   ReviewSnapshot,
   TokenUsage,
 } from "@unvibe/shared";
-import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt, unfuseFirstHeading } from "@unvibe/shared";
+import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, formatRelatedPrsSection, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt, unfuseFirstHeading } from "@unvibe/shared";
 import { postureFor } from "@unvibe/shared";
 import { hasLeadingNarration, stripLeadingNarration } from "@unvibe/shared";
 import { GUIDE_PERSONA_ID } from "@unvibe/shared";
 import { validateTarget } from "../validate/index.js";
-import type { HunkReplyResult, HunkSummaryCandidate } from "@unvibe/shared";
+import type { HunkReplyResult, HunkScoreLevel, HunkSummaryCandidate } from "@unvibe/shared";
 import { attachPartialUsage, DegradedConnError, DegradedTurnError, partialUsageOf, RetryableError, type PartialUsageCarrier } from "../jobs/errors.js";
 import type { JobQueue } from "../jobs/index.js";
 import { McpRegistry } from "../mcp/index.js";
 import { readCodeSlice } from "../mcp/index.js";
 import { isNoneRunner, isReplayRunner } from "../agent/factory.js";
+import { isPromptTooLongError, promptTooLongMessage } from "../agent/acp/errors.js";
 import { NoAgentError } from "../agent/none.js";
 import { guideRevisionForSnapshot, toPromptSnapshot } from "../routes/prompts.js";import { buildBasePack, buildLadder } from "../context/index.js";
 import { loadTemplatesDirSync, renderTemplate, resolvePromptsDir, type TemplateLibrary } from "../prompts/index.js";
@@ -49,8 +50,8 @@ import {
   loadPersonaLibrarySync,
   withGuideStyleForReview,
 } from "../prompts/personas.js";
-import type { SessionManager } from "../sessions/manager.js";
-import { baseKeyString } from "../sessions/manager.js";
+import type { BaseKey, SessionManager } from "../sessions/manager.js";
+import { baseKeyString, inheritedOverBudget } from "../sessions/manager.js";
 import type { SettingsStore } from "../settings/index.js";
 import { guidePick, resolveEffectiveSettings } from "../settings/index.js";
 import type { ModelCatalog } from "../settings/index.js";
@@ -203,7 +204,28 @@ async function collectTracked(
 ): Promise<{ text: string; usage: TokenUsage }> {
   sessions.beginSessionUse(session.id);
   try {
-    return await collectStreaming(runner, session, prompt, signal, onDelta, onTool, turn);
+    // Issue #458: size every completed turn for the fork/resume budget
+    // check — the prompt, every tool result, the reply, and the
+    // adapter's real count (the authoritative session size).
+    let toolChars = 0;
+    const wrappedOnTool: ToolCallback | undefined = onTool
+      ? (name, detail, extra) => {
+          if (typeof extra?.result === "string") toolChars += extra.result.length;
+          onTool(name, detail, extra);
+        }
+      : undefined;
+    const out = await collectStreaming(runner, session, prompt, signal, onDelta, wrappedOnTool, turn);
+    sessions.noteTurn(
+      session.id,
+      prompt.length,
+      toolChars,
+      out.text.length,
+      out.usage.inputTokens +
+        out.usage.cachedReadTokens +
+        out.usage.cachedWriteTokens +
+        out.usage.outputTokens,
+    );
+    return out;
   } finally {
     sessions.endSessionUse(session.id);
   }
@@ -353,6 +375,15 @@ export type TurnDisposition =
   | { kind: "fail-conn"; message: string }
   | { kind: "fail-empty"; message: string }
   | { kind: "keep"; reason: string };
+
+/**
+ * Issue #453 batching windows: usage totals flush at most every second
+ * per review (and always at job/stage end); hunk summaries batch on a
+ * short window (and always at hunk-pass end). The streaming UI stays
+ * live through WS text events; snapshots catch up within the window.
+ */
+const USAGE_FLUSH_MS = 1000;
+const HUNK_FLUSH_MS = 500;
 
 /**
  * Fence-tag language for a pinned path. No shared helper exists (pin
@@ -537,9 +568,34 @@ export class Pipeline {
         lookup,
         appendToBase: (baseKey, batch) => this.opts.sessions.appendLogBatch(baseKey, batch),
       });
+      // Issue #458: PRD §9.4 rebuilds were never connected — growth
+      // appended forever and no threshold ever fired. Run the existing
+      // check with the existing thresholds after each growth step. It
+      // lands inside this review's serialized bookkeeping (forks drain
+      // it first), and forked sessions are untouched by the swap, so no
+      // action is ever mid-flight on the old base.
+      await this.maybeRebuildAfterGrowth(reviewId);
     } catch {
       // best-effort
     }
+  }
+
+  /**
+   * Issue #458: run the existing base-rebuild check after a growth step
+   * (PRD §9.4, existing thresholds). On rebuild the same key is dropped
+   * and built fresh — change lists keep serving the log entries, and no
+   * prune runs here (other roles' bases stay put).
+   */
+  private async maybeRebuildAfterGrowth(reviewId: string): Promise<void> {
+    const sharedctx = this.opts.sharedctx;
+    if (!sharedctx) return;
+    await sharedctx.maybeRebuildBase(reviewId, {
+      onRebuild: async (_reasons, base) => {
+        await this.rebuildBase(base.baseKey);
+        const tokens = this.opts.sessions.baseEstTokens(base.baseKey) ?? 0;
+        return { newBaseKey: base.baseKey, newBaseTokens: tokens };
+      },
+    });
   }
 
   // -- reusable seam --------------------------------------------------
@@ -664,6 +720,17 @@ export class Pipeline {
       return { provider: settings.small.provider, model: settings.small.model, effort: settings.small.effort };
     }
     return this.mainRoleFor(settings, snapshot);
+  }
+
+  /**
+   * Issue #458: a turn that outgrew the model's window fails with the
+   * plain recovery message, never the provider's verbatim token counts.
+   */
+  private overflowMapped(err: unknown, model: string): Error {
+    if (err instanceof Error && isPromptTooLongError(err)) {
+      return new Error(promptTooLongMessage(model), { cause: err });
+    }
+    return err as Error;
   }
 
   async runInFork(o: RunInForkOptions): Promise<RunInForkResult> {
@@ -1103,8 +1170,9 @@ export class Pipeline {
               await sleepMs(50 * (attempt + 1));
               continue;
             }
-            rejectResult(err as Error);
-            throw err;
+            // Issue #458: a turn that outgrew the window fails plain.
+            rejectResult(this.overflowMapped(err, model));
+            throw this.overflowMapped(err, model);
           }
         }
       },
@@ -1241,8 +1309,9 @@ export class Pipeline {
               await sleepMs(50 * (attempt + 1));
               continue;
             }
-            rejectResult(err as Error);
-            throw err;
+            // Issue #458: a turn that outgrew the window fails plain.
+            rejectResult(this.overflowMapped(err, model));
+            throw this.overflowMapped(err, model);
           }
         }
       },
@@ -1535,7 +1604,7 @@ export class Pipeline {
               undoStack: [],
             },
           ];
-        });
+        }, "concept-fill");
         await this.appendLog(reviewId, "new-card", { summary: `concept page ${slug}` }, { scope: "global" });
         // #122: the page changed the guide — rebuild the base ahead.
         this.warmBase(reviewId);
@@ -1632,6 +1701,20 @@ export class Pipeline {
    * routine, and a one-line change is never mechanical. Hiding still
    * follows `hiddenReason` alone — the score never hides or unhides.
    */
+  /**
+   * Issue #453: pending hunk summaries per review. A lone summary
+   * flushes at once (on-demand clicks stay instant); a burst batches on
+   * a short window and always at hunk-pass end — one mutate per flush,
+   * each summary still stored exactly once.
+   */
+  private pendingHunks = new Map<
+    string,
+    {
+      items: Array<{ contentHash: string; summary: string | undefined; hiddenReason: string | null; score: HunkScoreLevel }>;
+      timer?: NodeJS.Timeout;
+    }
+  >();
+
   private async applyHunkSummary(reviewId: string, contentHash: string, result: HunkReplyResult): Promise<void> {
     let hiddenReason = result.hiddenReason;
     const live = this.opts.reviews.getSnapshot(reviewId);
@@ -1640,22 +1723,65 @@ export class Pipeline {
       hiddenReason = null;
     }
     const score = resolveHunkScore(result.score, { isOneLine });
-    await this.opts.reviews.mutate(reviewId, (draft) => {
-      let state = draft.hunkStates.find((s) => s.contentHash === contentHash);
-      if (!state) {
-        state = { contentHash, folded: false, reviewed: false };
-        draft.hunkStates.push(state);
-      }
-      if (result.summary !== undefined) {
-        state.summary = result.summary;
-      }
-      state.score = score;
-      const fileHunk = draft.files.flatMap((f) => f.hunks).find((h) => h.contentHash === contentHash);
-      if (fileHunk) {
-        if (hiddenReason) fileHunk.hiddenReason = hiddenReason;
-        else delete fileHunk.hiddenReason;
-      }
-    });
+    const pending = this.pendingHunks.get(reviewId) ?? { items: [] };
+    pending.items.push({ contentHash, summary: result.summary, hiddenReason, score });
+    this.pendingHunks.set(reviewId, pending);
+    // A lone summarizer flushes at once; a burst waits for the window.
+    // The current job is still open here, so "one or fewer" means alone.
+    const openSummarizers = this.opts.jobs
+      .listReviewStates(reviewId)
+      .filter(
+        (j) =>
+          (j.kind === "hunk-pass" || j.kind === "summarize") &&
+          (j.state === "queued" || j.state === "running" || j.state === "backing-off"),
+      ).length;
+    if (openSummarizers <= 1) {
+      await this.flushHunks(reviewId);
+      return;
+    }
+    if (pending.timer === undefined) {
+      pending.timer = setTimeout(() => {
+        pending.timer = undefined;
+        void this.flushHunks(reviewId);
+      }, HUNK_FLUSH_MS);
+      pending.timer.unref?.();
+    }
+  }
+
+  /** Flush a review's pending hunk summaries in one mutate. Never throws. */
+  async flushHunks(reviewId: string): Promise<void> {
+    const pending = this.pendingHunks.get(reviewId);
+    if (!pending || pending.items.length === 0) return;
+    if (pending.timer !== undefined) {
+      clearTimeout(pending.timer);
+      pending.timer = undefined;
+    }
+    this.pendingHunks.delete(reviewId);
+    const items = pending.items;
+    try {
+      await this.opts.reviews.mutate(reviewId, (draft) => {
+        for (const { contentHash, summary, hiddenReason, score } of items) {
+          let state = draft.hunkStates.find((s) => s.contentHash === contentHash);
+          if (!state) {
+            state = { contentHash, folded: false, reviewed: false };
+            draft.hunkStates.push(state);
+          }
+          if (summary !== undefined) {
+            state.summary = summary;
+          }
+          state.score = score;
+          const fileHunk = draft.files.flatMap((f) => f.hunks).find((h) => h.contentHash === contentHash);
+          if (fileHunk) {
+            if (hiddenReason) fileHunk.hiddenReason = hiddenReason;
+            else delete fileHunk.hiddenReason;
+          }
+        }
+      }, "hunk-summary");
+    } catch (err) {
+      console.warn(
+        `Pipeline: flushing ${items.length} hunk summaries for ${reviewId} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   // -- internals ------------------------------------------------------
@@ -1703,7 +1829,7 @@ export class Pipeline {
     }
     // Issue #393: the ladder budgets for the review's Guide persona model.
     const promptSnap = toPromptSnapshot(snapshot, { model: this.mainRoleFor(settings, snapshot).model });
-    const pack = buildBasePack(promptSnap, instructions, { inlineBudgetTokens: settings.inlineBudgetTokens });
+    const pack = buildBasePack(promptSnap, instructions, { inlineBudgetTokens: settings.inlineBudgetTokens, baseCapTokens: settings.promptSizeLimitTokens });
     return `Read the base context below and reply with exactly \`ready\` and nothing else.\n\n${pack.user}`;
   }
 
@@ -2078,6 +2204,7 @@ export class Pipeline {
       ? null
       : buildBasePack(toPromptSnapshot(snapshot, { model: role.model }), instructions, {
           inlineBudgetTokens: settings.inlineBudgetTokens,
+          baseCapTokens: settings.promptSizeLimitTokens,
         });
     const packText = isDocument
       ? await this.basePackTextFor(snapshot, instructions, settings)
@@ -2154,6 +2281,9 @@ export class Pipeline {
    * their job settles. Never rejects (`ingestTurn` is best-effort).
    */
   async finishBookkeeping(reviewId: string, task: () => Promise<void>): Promise<void> {
+    // Issue #453: the turn's usage lands with its bookkeeping, before
+    // the job settles — totals are never stale past job end.
+    await this.flushUsage(reviewId);
     const prev = this.bookkeepingTails.get(reviewId) ?? Promise.resolve();
     const cur = prev.then(task).then(
       () => undefined,
@@ -2235,6 +2365,56 @@ export class Pipeline {
    * persona's provider/model and its L0 + lens system prompt), with the
    * same fresh-session fallback as the main path.
    */
+  /**
+   * Issue #458: swap the base session in place (same key, cursor
+   * carried — see `rebuildBaseSession`). Forked conversations keep
+   * their own sessions; change lists keep serving the log entries.
+   * Returns false when the base vanished underneath (caller proceeds
+   * without a rebuild).
+   */
+  private async rebuildBase(keyString: string): Promise<boolean> {
+    return (await this.opts.sessions.rebuildBaseSession(keyString)) !== null;
+  }
+
+  /**
+   * Issue #458: pre-fork budget check. When the base session (pack plus
+   * every growth turn) no longer fits the usable window, the fork would
+   * inherit an over-window session — rebuild a fresh base first instead.
+   * The existing rebuild path runs when one of its triggers fires
+   * (consolidation included); otherwise the base is still dropped and
+   * rebuilt fresh, since the growth turns are what pushed it over and
+   * change lists keep serving their entries to the new fork. Returns
+   * true when the caller must re-resolve the base. No shared context
+   * (tests) means no check: fork as today.
+   */
+  private async rebuildBaseIfOverBudget(
+    reviewId: string,
+    key: BaseKey,
+    packText: string,
+  ): Promise<boolean> {
+    const sharedctx = this.opts.sharedctx;
+    if (!sharedctx) return false;
+    const keyString = baseKeyString(key);
+    const inherited = this.opts.sessions.baseEstTokens(keyString);
+    if (inherited === null) return false;
+    if (!inheritedOverBudget({ estTokens: inherited }, packText.length)) return false;
+    const rebuilt = await sharedctx.maybeRebuildBase(reviewId, {
+      baseKey: keyString,
+      onRebuild: async (_reasons, base) => {
+        await this.rebuildBase(base.baseKey);
+        const tokens = this.opts.sessions.baseEstTokens(base.baseKey) ?? 0;
+        return { newBaseKey: base.baseKey, newBaseTokens: tokens };
+      },
+      pruneBases: (rid, keep) => this.opts.sessions.pruneBases(rid, keep),
+    });
+    if (!rebuilt.rebuilt) {
+      // Over budget but no trigger fired (a huge pack alone does it).
+      // Still swap fresh: the growth turns are what pushed it over.
+      await this.rebuildBase(keyString);
+    }
+    return true;
+  }
+
   private async forkForRole(
     reviewId: string,
     persona: Persona | undefined,
@@ -2252,23 +2432,7 @@ export class Pipeline {
     const instructions = this.instructionsFor(lib, effective, persona);
     const packText = await this.basePackTextFor(snapshot, instructions, effective);
     const role = this.turnRoleFor(effective, snapshot, persona);
-    const base = await this.opts.sessions.getBase({
-      key: {
-        reviewId,
-        reviewVersion: `v${snapshot.version.n}`,
-        guideRevision: guideRevisionForSnapshot(snapshot),
-        provider: role.provider,
-        model: role.model,
-        access: postureFor(effective),
-        effort: role.effort,
-      },
-      cwd: this.sessionCwd(reviewId),
-      systemPrompt: instructions,
-      readOnly: postureFor(effective) !== "full",
-      mcpServers: [{ name: "unvibe", url: `${this.mcpBaseUrl}/api/mcp/fallback` }],
-      pack: packText,
-    });
-    const baseKey = {
+    const key = {
       reviewId,
       reviewVersion: `v${snapshot.version.n}`,
       guideRevision: guideRevisionForSnapshot(snapshot),
@@ -2277,6 +2441,20 @@ export class Pipeline {
       access: postureFor(effective),
       effort: role.effort,
     };
+    const build = {
+      key,
+      cwd: this.sessionCwd(reviewId),
+      systemPrompt: instructions,
+      readOnly: postureFor(effective) !== "full",
+      mcpServers: [{ name: "unvibe", url: `${this.mcpBaseUrl}/api/mcp/fallback` }],
+      pack: packText,
+    };
+    let base = await this.opts.sessions.getBase(build);
+    // Issue #458: never fork an over-window base — rebuild fresh first.
+    if (await this.rebuildBaseIfOverBudget(reviewId, key, packText)) {
+      base = await this.opts.sessions.getBase(build);
+    }
+    const baseKey = key;
     const runner = this.opts.runner;
     if (typeof runner.fork === "function") {
       try {
@@ -2320,7 +2498,7 @@ export class Pipeline {
     const promptSnap = toPromptSnapshot(snapshot, { model: mainRole.model });
     // One ladder call for both halves (issue #107): source + diff come
     // from the same rung, so the reader prompt stays under the hard cap.
-    const ladder = buildLadder(promptSnap, { inlineBudgetTokens: settings.inlineBudgetTokens });
+    const ladder = buildLadder(promptSnap, { inlineBudgetTokens: settings.inlineBudgetTokens, baseCapTokens: settings.promptSizeLimitTokens });
     const source = ladder.source;
     const diff = ladder.diff;
     const lib = this.libFor(reviewId);
@@ -2355,7 +2533,7 @@ export class Pipeline {
           .mutate(reviewId, (draft) => {
             draft.sinceHunks = { added: [...filled.added], changed: [...filled.changed] };
             delete draft.sinceError;
-          })
+          }, "since-hunks")
           .catch(() => {});
         readerSnapshot = this.opts.reviews.getSnapshot(reviewId) ?? snapshot;
       } catch {
@@ -2366,7 +2544,7 @@ export class Pipeline {
           await this.opts.reviews
             .mutate(reviewId, (draft) => {
               draft.sinceError = unfetchableCommitMessage(gone.sha);
-            })
+            }, "since-error")
             .catch(() => {});
         }
       }
@@ -2374,11 +2552,15 @@ export class Pipeline {
     const reviewed_context = formatReaderReviewedContext(readerSnapshot, readerSnapshot.sinceHunks);
     // Whether this run writes a Changes-since-X section (for the repair message).
     const wantsReaderSinceSection = readerSnapshot.sinceBaseline?.kind === "commit";
+    // Issue #443: the related-PRs section (stack + references) rides
+    // the prompt only when there are related PRs (empty renders as
+    // nothing — the template stays byte-identical without them).
     let prompt = renderTemplate(lib.get("reader")!, {
       source,
       diff_inline: diff.text,
       repo_path: this.worktreeOf(reviewId),
       reviewed_context,
+      related_prs: formatRelatedPrsSection(readerSnapshot.relatedPrs),
     });
     if (isReplayRunner(this.opts.runner)) prompt = withReplayMark(prompt, { kind: "reader" });
     // Issue #379: the guide is a main writing turn, so it carries the
@@ -2726,7 +2908,7 @@ export class Pipeline {
               const root = draft.pages.find((p) => p.id === "root");
               if (!root) return;
               root.cards = root.cards.filter((c) => beforeIds.has(c.id));
-            }).catch(() => {});
+            }, "reader-error").catch(() => {});
           }
           throw err;
         } finally {
@@ -2778,7 +2960,7 @@ export class Pipeline {
         });
       }
       this.markFirstCard(draft);
-    });
+    }, "reader-partial");
   }
 
   /**
@@ -2956,7 +3138,7 @@ export class Pipeline {
         payload: { summary: "reader published problem + central", unverified: validation.unverified },
         scope: { scope: "global" },
       });
-    });
+    }, "reader-final");
     await this.persistPins(reviewId);
   }
 
@@ -3181,7 +3363,7 @@ export class Pipeline {
                 scope: { scope: "global" },
               });
             }
-          });
+          }, "critic-fill");
           await this.finishBookkeeping(reviewId, () => this.ingestTurn(reviewId, { sessionId: forked.session.id, data: finalData }));
           this.warmBase(reviewId);
           this.maybeMarkStageDone(reviewId, "critic", 1);
@@ -3291,7 +3473,7 @@ export class Pipeline {
   private autoSummaryBudgetUsed(reviewId: string, versionN: number): number {
     const base = `v${versionN}`;
     let used = 0;
-    for (const job of this.opts.jobs.listByReview(reviewId)) {
+    for (const job of this.opts.jobs.listReviewStates(reviewId)) {
       if (job.kind !== "hunk-pass" || job.state === "cancelled") continue;
       if ((job.dedupeKey?.split("|") ?? [])[3] === base) used++;
     }
@@ -3367,7 +3549,7 @@ export class Pipeline {
     );
     if (cited.size === 0) return [];
     const raiseQueuedCited = (hashes: ReadonlySet<string>): void => {
-      for (const job of this.opts.jobs.listByReview(reviewId)) {
+      for (const job of this.opts.jobs.listReviewStates(reviewId)) {
         if (job.kind !== "hunk-pass" || job.state !== "queued") continue;
         const anchor = job.dedupeKey?.split("|", 1)[0] ?? "";
         if (anchor.startsWith("hunk:") && hashes.has(anchor.slice("hunk:".length))) {
@@ -3508,7 +3690,7 @@ export class Pipeline {
       this.hunkPassCompleted.set(reviewId, completed);
       if (completed < expectedJobs) return;
       const errored = this.opts.jobs
-        .listByReview(reviewId)
+        .listReviewStates(reviewId)
         .some((j) => j.kind === "hunk-pass" && j.state === "error");
       if (!errored) this.setStage(reviewId, "hunk-pass", "done");
     } catch {
@@ -3535,7 +3717,7 @@ export class Pipeline {
     const plotlines = snapshot.plotlines ?? [];
     if (plotlines.length === 0) return [];
     const attempted = this.opts.jobs
-      .listByReview(reviewId)
+      .listReviewStates(reviewId)
       .some(
         (j) =>
           j.kind === "plotline-assign" &&
@@ -3550,7 +3732,7 @@ export class Pipeline {
     // IDs the reader saw (inlined + summarized). Anything assigned or
     // visible stays out of the follow-up.
     const promptSnap = toPromptSnapshot(snapshot, { model: this.mainRoleFor(settings, snapshot).model });
-    const ladder = buildLadder(promptSnap, { inlineBudgetTokens: settings.inlineBudgetTokens });
+    const ladder = buildLadder(promptSnap, { inlineBudgetTokens: settings.inlineBudgetTokens, baseCapTokens: settings.promptSizeLimitTokens });
     const seen = new Set([...ladder.inlinedHunkIds, ...ladder.summarizedHunkIds]);
     const unassigned = snapshot.files.flatMap((f) =>
       f.hunks
@@ -3652,7 +3834,7 @@ export class Pipeline {
               state.plotline = pid;
               applied += 1;
             }
-          });
+          }, "plotlines");
           if (dropped > 0) {
             console.warn(`[reader] ${reviewId}: plotline assign step applied ${applied}, dropped ${dropped}`);
           }
@@ -3889,7 +4071,7 @@ export class Pipeline {
         }
         (draft.pipeline.stages as Record<string, string>)["go-deeper"] = "done";
       }
-    });
+    }, "go-deeper-fill");
     // #122: the fill is applied above; bookkeeping joins the chain.
     await this.finishBookkeeping(reviewId, () => this.ingestTurn(reviewId, { sessionId: forked.session.id, cardId, data: finalData }));
     // #122: the fill changed the guide — rebuild the base ahead.
@@ -3942,9 +4124,17 @@ export class Pipeline {
     return null;
   }
 
-  private isCitedByGuide(reviewId: string, contentHash: string): boolean {
-    const snapshot = this.opts.reviews.getSnapshot(reviewId);
-    if (!snapshot) return false;
+  /**
+   * Issue #453: content hashes cited by the guide, rebuilt only when the
+   * snapshot rev moves. `isCitedByGuide` runs per hunk (hundreds of calls
+   * per pass over an unchanged guide); only card edits change the answer.
+   */
+  private citedHunksCache = new Map<string, { rev: number; hashes: Set<string> }>();
+
+  private citedHunks(reviewId: string, snapshot: ReviewSnapshot): Set<string> {
+    const hit = this.citedHunksCache.get(reviewId);
+    if (hit && hit.rev === snapshot.rev) return hit.hashes;
+    const hashes = new Set<string>();
     const targets = new Set<string>();
     for (const page of snapshot.pages) {
       for (const card of page.cards) {
@@ -3953,21 +4143,31 @@ export class Pipeline {
         }
       }
     }
+    const aliases = aliasesForReview(snapshot, this.opts.fixturesDir);
     for (const t of targets) {
       const parsed = parseId(t);
       if (!parsed) continue;
-      if (parsed.kind === "h" && parsed.contentHash === contentHash) return true;
+      if (parsed.kind === "h") {
+        hashes.add(parsed.contentHash);
+        continue;
+      }
       if (parsed.kind === "diff") {
-        const aliases = aliasesForReview(snapshot, this.opts.fixturesDir);
         const fk = aliases[parsed.fileKey] ?? parsed.fileKey;
         const file = snapshot.files.find((f) => f.fileKey === fk);
         if (!file) continue;
-        const hunk = file.hunks.find((h) => h.contentHash === contentHash);
-        if (!hunk) continue;
-        if (parsed.start <= hunk.newEnd && parsed.end >= hunk.newStart) return true;
+        for (const hunk of file.hunks) {
+          if (parsed.start <= hunk.newEnd && parsed.end >= hunk.newStart) hashes.add(hunk.contentHash);
+        }
       }
     }
-    return false;
+    this.citedHunksCache.set(reviewId, { rev: snapshot.rev, hashes });
+    return hashes;
+  }
+
+  private isCitedByGuide(reviewId: string, contentHash: string): boolean {
+    const snapshot = this.opts.reviews.getSnapshot(reviewId);
+    if (!snapshot) return false;
+    return this.citedHunks(reviewId, snapshot).has(contentHash);
   }
 
   private isOneLineChange(snapshot: ReviewSnapshot, contentHash: string): boolean {
@@ -4060,7 +4260,7 @@ export class Pipeline {
         (draft.pinnedCode ??= []).push(entry);
         byKey.set(key, entry);
       }
-    });
+    }, "pinned-code");
   }
 
   /**
@@ -4079,10 +4279,59 @@ export class Pipeline {
     if (carrier.partialUsageReported) return;
     carrier.partialUsageReported = true;
     ctx.reportUsage(usage);
-    await this.recordUsage(reviewId, usage);
+    this.recordUsage(reviewId, usage);
+    // Issue #453: an erroring turn's counted usage lands before the job
+    // settles as error (the partial-usage test reads it right after).
+    await this.flushUsage(reviewId);
   }
 
-  private async recordUsage(reviewId: string, usage: TokenUsage): Promise<void> {
+  /**
+   * Issue #453: pending usage totals per review. `recordUsage` only
+   * accumulates; one `usage-record` mutate flushes at most every
+   * `USAGE_FLUSH_MS`, at job end (`finishBookkeeping`,
+   * `reportPartialUsage`) and at stage transitions — never lost, rarely
+   * written. Callers may keep awaiting it (resolves at once).
+   */
+  private pendingUsage = new Map<
+    string,
+    { inputTokens: number; cachedReadTokens: number; cachedWriteTokens: number; outputTokens: number; timer?: NodeJS.Timeout }
+  >();
+  private lastUsageFlush = new Map<string, number>();
+
+  private recordUsage(reviewId: string, usage: TokenUsage): void {
+    const p = this.pendingUsage.get(reviewId) ?? {
+      inputTokens: 0,
+      cachedReadTokens: 0,
+      cachedWriteTokens: 0,
+      outputTokens: 0,
+    };
+    p.inputTokens += usage.inputTokens;
+    p.cachedReadTokens += usage.cachedReadTokens;
+    p.cachedWriteTokens += usage.cachedWriteTokens;
+    p.outputTokens += usage.outputTokens;
+    this.pendingUsage.set(reviewId, p);
+    const last = this.lastUsageFlush.get(reviewId) ?? 0;
+    if (Date.now() - last >= USAGE_FLUSH_MS) {
+      void this.flushUsage(reviewId);
+    } else if (p.timer === undefined) {
+      p.timer = setTimeout(() => {
+        p.timer = undefined;
+        void this.flushUsage(reviewId);
+      }, USAGE_FLUSH_MS);
+      p.timer.unref?.();
+    }
+  }
+
+  /** Flush a review's pending usage totals in one mutate. Never throws. */
+  async flushUsage(reviewId: string): Promise<void> {
+    const p = this.pendingUsage.get(reviewId);
+    if (!p) return;
+    if (p.timer !== undefined) {
+      clearTimeout(p.timer);
+      p.timer = undefined;
+    }
+    this.pendingUsage.delete(reviewId);
+    this.lastUsageFlush.set(reviewId, Date.now());
     try {
       await this.opts.reviews.mutate(reviewId, (draft) => {
         const t = draft.usageTotals ?? {
@@ -4092,16 +4341,16 @@ export class Pipeline {
           outputTokens: 0,
           createdAt: draft.review.createdAt,
         };
-        t.inputTokens += usage.inputTokens;
-        t.cachedReadTokens += usage.cachedReadTokens;
-        t.cachedWriteTokens += usage.cachedWriteTokens;
-        t.outputTokens += usage.outputTokens;
+        t.inputTokens += p.inputTokens;
+        t.cachedReadTokens += p.cachedReadTokens;
+        t.cachedWriteTokens += p.cachedWriteTokens;
+        t.outputTokens += p.outputTokens;
         // Read share (#125, M0 pitfall #2): input counts uncached input
         // only; writes never count as hits.
         const total = t.inputTokens + t.cachedReadTokens + t.cachedWriteTokens;
         t.cacheHitRate = total > 0 ? t.cachedReadTokens / total : undefined;
         draft.usageTotals = t;
-      });
+      }, "usage-record");
     } catch {
       // best-effort
     }
@@ -4130,7 +4379,7 @@ export class Pipeline {
       await this.opts.reviews.mutate(reviewId, (draft) => {
         const seq = draft.logTail.reduce((m, e) => Math.max(m, e.seq), 0) + 1;
         draft.logTail.push({ seq, kind, payload, scope });
-      });
+      }, `log:${kind}`);
     } catch {
       // ignore
     }
@@ -4146,7 +4395,7 @@ export class Pipeline {
             stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending" },
           };
         }
-      })
+      }, "pipeline-init")
       .catch(() => {});
   }
 
@@ -4163,6 +4412,13 @@ export class Pipeline {
   }
 
   private setStage(reviewId: string, stage: string, state: "pending" | "running" | "done" | "error", error?: string): void {
+    // Issue #453: a settling stage flushes pending usage and hunk
+    // summaries, so totals and summaries are current when the stage
+    // (and the guide build) ends. No-ops when nothing is pending.
+    if (state === "done" || state === "error") {
+      void this.flushUsage(reviewId);
+      void this.flushHunks(reviewId);
+    }
     void this.opts.reviews
       .mutate(reviewId, (draft) => {
         if (!draft.pipeline) {
@@ -4174,13 +4430,13 @@ export class Pipeline {
         if (state === "error" && error) {
           draft.pipeline.errors = { ...(draft.pipeline.errors ?? {}), [stage]: error };
         }
-      })
+      }, `stage-${stage}`)
       .catch(() => {});
   }
 
   private maybeMarkStageDone(reviewId: string, stage: "critic" | "hunk-pass", expectedJobs: number): void {
     try {
-      const jobs = this.opts.jobs.listByReview(reviewId);
+      const jobs = this.opts.jobs.listReviewStates(reviewId);
       const kinds: Record<string, JobKind[]> = { critic: ["critic"], "hunk-pass": ["hunk-pass"] };
       const relevant = jobs.filter((j) => (kinds[stage] as string[]).includes(j.kind));
       // Called on the success path inside a relevant job's run(), before the

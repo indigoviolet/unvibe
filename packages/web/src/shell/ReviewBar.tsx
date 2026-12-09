@@ -37,20 +37,18 @@
  */
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
-import { isDocumentReview } from "@unvibe/shared";
+import { ingestStatusOf, isDocumentReview, jobCounts } from "@unvibe/shared";
 import { CommentsMenu } from "../comments/CommentsMenu.js";
+import { Jcount } from "./Jcount.js";
 import { Icon } from "../components/Icon.js";
 import { api } from "../api/client.js";
-import { toast } from "../floating/Toast.js";
 import { useReview } from "../state/store.js";
 import { useRefresh } from "../versions/useRefresh.js";
-import { refreshErrorNotice } from "../versions/versionUtils.js";
 import { PrBadges } from "../ui/index.js";
 import { StackBadge } from "../start/StackBadge.js";
 import type { PrStackInfo } from "@unvibe/shared";
 import { useNavigate } from "react-router";
 import { useState } from "react";
-import { jobCounts } from "./jobCounts.js";
 import { ExplainMenu } from "./ExplainMenu.js";
 import { RedoGuideButton } from "./RedoGuideButton.js";
 import { GuideCopyButton } from "../guide/GuideCopyButton.js";
@@ -91,7 +89,6 @@ export function ReviewBar({
   // region) so screen readers are not spammed on every change.
   const counts = jobCounts(snapshot?.jobs ?? []);
   const showJobs = ingestReady && counts.running + counts.queued > 0;
-  const jobsLabel = `${counts.running} running, ${counts.queued} queued`;
   // #241: Refresh lives here now (moved from the diff toolbar). Same
   // handler/check/banner as before; hidden for document reviews, which
   // never had it. Tooltip says it pulls new commits from GitHub (#420).
@@ -118,6 +115,12 @@ export function ReviewBar({
   useEffect(() => {
     if (!sourceRepoId || sourceRepoId === "demo") return;
     if (snapshot && isDocumentReview(snapshot)) return;
+    // Issue #449: the check waits until the open finishes. Firing while
+    // loading 409s ("the review is still opening") and used to toast
+    // the generic failure on every open — without ever actually checking.
+    // The key is only claimed on a ready snapshot, so a fresh open
+    // checks exactly once, when the ingest has landed.
+    if (!snapshot || ingestStatusOf(snapshot) !== "ready") return;
     const key = `${reviewId}@${sourceRepoId}`;
     if (autoRefreshKey.current === key) return;
     autoRefreshKey.current = key;
@@ -130,8 +133,10 @@ export function ReviewBar({
           if (!cancelled) useReview.getState().setSnapshot(snap);
         }).catch(() => {});
       })
-      .catch((err: unknown) => {
-        if (!cancelled) toast(refreshErrorNotice(err));
+      // Issue #449: the automatic check is silent on failure — no toast.
+      // A manual Pull press reports through useRefresh instead.
+      .catch(() => {
+        if (!cancelled) console.debug("[reviewbar] auto-refresh failed; manual Pull reports");
       });
     return () => {
       cancelled = true;
@@ -260,16 +265,7 @@ export function ReviewBar({
             #341), not here — one copy only. */}
         <CommentsMenu reviewId={reviewId} />
         <SubmitPanel reviewId={reviewId} primary />
-        {showJobs ? (
-          <Link
-            className={`jcount${counts.running > 0 ? " live" : ""}`}
-            to={`/review/${encodeURIComponent(reviewId)}/debug`}
-            aria-label={jobsLabel}
-            title={jobsLabel}
-          >
-            {counts.running} · {counts.queued}
-          </Link>
-        ) : null}
+        {showJobs ? <Jcount reviewId={reviewId} counts={counts} /> : null}
       </span>
     </div>
   );

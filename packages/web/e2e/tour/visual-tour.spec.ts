@@ -1374,6 +1374,12 @@ test.describe("visual tour passes", () => {
     await checkLayout(page, "debug-output");
     await shot(page, "debug-output", suffix, "Raw usage");
 
+    // Debug Performance (#453): event-loop delay and RSS readout.
+    await page.goto(`${svc!.origin}/review/${reviewId}/debug?tab=perf&token=${svc.token}`);
+    await expect(page.getByRole("tabpanel", { name: "Performance" })).toContainText("Event-loop delay", { timeout: 30_000 });
+    await checkLayout(page, "debug-perf");
+    await shot(page, "debug-perf", suffix, "RSS");
+
     // Settings → every tab (#225): fields must fit the card at
     // every width. One scene per tab so the failure names the tab.
     // Scratch repos seeded for the extension tab are removed afterwards
@@ -1479,9 +1485,10 @@ test.describe("visual tour passes", () => {
           }),
         );
         // Issue #376 added the hunk-summary-limit row (now one checkbox
-        // row + seven number rows); the per-row layout asserts below
-        // cover the new row unchanged.
-        expect(rows.length, "limits: one checkbox row + seven number rows").toBe(8);
+        // row + seven number rows); issue #446 adds the prompt-size-limit
+        // row (one checkbox row + eight number rows). The per-row layout
+        // asserts below cover new rows unchanged.
+        expect(rows.length, "limits: one checkbox row + eight number rows").toBe(9);
         for (const [i, row] of rows.entries()) {
           expect(row.label, `limits row ${i}: label`).not.toBeNull();
           expect(row.help, `limits row ${i}: help`).not.toBeNull();
@@ -1495,7 +1502,7 @@ test.describe("visual tour passes", () => {
           if (i > 0) expect(row.borderTop, `limits row ${i}: hairline separator`).toBe("1px");
         }
         const widths = rows.flatMap((r) => (r.input ? [r.input.w] : []));
-        expect(widths.length, "limits: seven number inputs").toBe(7);
+        expect(widths.length, "limits: eight number inputs").toBe(8);
         expect(Math.max(...widths) - Math.min(...widths), "limits: consistent number-input widths").toBeLessThanOrEqual(1);
         const inputXs = rows.flatMap((r) => (r.input ? [r.input.x] : []));
         expect(Math.max(...inputXs) - Math.min(...inputXs), "limits: number inputs share the same left edge").toBeLessThanOrEqual(1);
@@ -3669,10 +3676,11 @@ test.describe("data reset notice tour (#311)", () => {
   test.beforeAll(async () => {
     noticeDataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour-notice-"));
     const { DatabaseSync } = await import("node:sqlite");
+    const { serviceSeedUtils } = await import("../journeys/journey-helpers.js");
     const db = new DatabaseSync(path.join(noticeDataDir, "unvibe.db"));
-    db.exec(
-      "CREATE TABLE review_snapshots (review_id TEXT PRIMARY KEY, rev INTEGER NOT NULL, snapshot JSON NOT NULL, updated_at INTEGER NOT NULL)",
-    );
+    // Issue #454: tables come from the service's own migrate. The dir
+    // stays unstamped on purpose: the scene is the reset notice.
+    serviceSeedUtils().migrate(db);
     // One unposted draft, so the frame shows the Export card with its
     // count, and a recorded previous build, so it shows Go back too.
     const snapshot = {

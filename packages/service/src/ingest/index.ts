@@ -231,13 +231,15 @@ export function writeReviewRows(
   const { review, version } = ingested;
   const title = ingested.title ?? "";
   db.prepare(
-    "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     review.id,
     repoId,
     review.branch,
     review.prNumber ?? null,
     review.currentVersion,
+    review.createdAt,
+    // Issue #454: creation is an explicit open.
     review.createdAt,
     JSON.stringify({ title }),
   );

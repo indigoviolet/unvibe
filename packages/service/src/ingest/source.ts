@@ -284,7 +284,19 @@ export async function fetchPrInfo(
   if (res.code !== 0) {
     throw new Error(`gh pr view ${pr} failed: ${res.stderr.trim() || res.stdout.trim()}`);
   }
-  const json = JSON.parse(res.stdout) as {
+  // Issue #449: an exit-0 `gh` can still hand back non-JSON (a wrapper's
+  // notice, a truncated pipe). A raw SyntaxError here used to surface as
+  // `refresh failed: Unexpected token …`, which the web cannot explain.
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(res.stdout);
+  } catch {
+    const preview = res.stdout.trim().slice(0, 120);
+    throw new Error(
+      `gh pr view ${pr} returned unexpected output (not JSON${preview ? `: ${preview}` : ""})`,
+    );
+  }
+  const json = (parsed !== null && typeof parsed === "object" ? parsed : {}) as {
     title: string;
     body: string;
     author: { login: string };
@@ -570,16 +582,39 @@ export async function resolveHead(
   runner: CommandRunner,
   repoPath: string,
   opts: { pr?: number; branch?: string },
-): Promise<{ headSha: string; baseRef: string; prState?: string; isDraft?: boolean; reviewDecision?: string; reviewRequests?: unknown; latestReviews?: unknown }> {
+): Promise<{ headSha: string; baseRef: string; prState?: string; isDraft?: boolean; reviewDecision?: string; reviewRequests?: unknown; latestReviews?: unknown; prTitle?: string }> {
   if (opts.pr !== undefined) {
     const info = await fetchPrInfo(runner, repoPath, opts.pr);
     await fetchPrHead(runner, repoPath, opts.pr, info.headRefName);
+    // #459: refresh computes the merge-base against the PR's current base
+    // tip — fetch it too (best effort), or a stale `origin/<base>` silently
+    // inflates the stored commits and diff. Ingest already fetches head +
+    // base together (`fetchPrHeadAndBase`); this is the refresh-side half.
+    if (info.baseRefName) {
+      await bestEffortFetch(runner, repoPath, info.baseRefName);
+    }
     let headSha = info.headRefOid;
     if (!headSha) {
       const local = await runGit(runner, ["rev-parse", info.headRefName], repoPath);
       headSha = local.ok ? local.stdout.trim() : "";
     }
-    return { headSha, baseRef: info.baseRefName, prState: info.state || undefined, isDraft: info.isDraft, reviewDecision: info.reviewDecision || undefined, reviewRequests: info.reviewRequests ?? [], latestReviews: info.latestReviews ?? [] };
+    // Issue #449: the branch may be gone (deleted fork or deleted
+    // branch): gh still knows the PR, but the commit is nowhere local
+    // even after fetching. Fail here naming the branch, instead of
+    // falling through to a downstream git error the web can't explain.
+    // (gh itself worked, so this is not an offline/auth failure.)
+    if (headSha) {
+      const present = await runGit(runner, ["cat-file", "-e", headSha], repoPath);
+      if (!present.ok) {
+        const name = info.headRefName || `PR #${opts.pr}`;
+        throw new Error(`the PR's branch "${name}" isn't available \u2014 it may have been deleted`);
+      }
+    } else {
+      const name = info.headRefName || `PR #${opts.pr}`;
+      throw new Error(`the PR's branch "${name}" wasn't found \u2014 it may have been deleted`);
+    }
+    // Issue #454: the PR title refreshes the stored title on Refresh.
+    return { headSha, baseRef: info.baseRefName, prState: info.state || undefined, isDraft: info.isDraft, reviewDecision: info.reviewDecision || undefined, reviewRequests: info.reviewRequests ?? [], latestReviews: info.latestReviews ?? [], ...(info.title ? { prTitle: info.title } : {}) };
   }
   const branch = opts.branch ?? "";
   await bestEffortFetch(runner, repoPath, branch);

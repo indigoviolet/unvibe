@@ -46,6 +46,7 @@ import type {
   ReposResponse,
   Review,
   ReviewAction,
+  ReviewPageIdentity,
   ReviewSnapshot,
   ReviewsListResponse,
   ReviewSummary,
@@ -67,7 +68,7 @@ import type {
 } from "@unvibe/shared";
 import type { ApiClient } from "../api/client.js";
 import { UpdateJobsBlockedError } from "../api/updateBlocked.js";
-import { DEFAULT_REVIEW_VIEW_PREFS, GUIDE_PERSONA, SECOND_OPINION_PERSONA, blockPlainText, buildOutboxExportMarkdown, freshBlockId, outboxThreads, parseDocumentMarkdown, parseGitHubRepoInput, renderUntrustedMarkdown } from "@unvibe/shared";
+import { DEFAULT_REVIEW_VIEW_PREFS, GUIDE_PERSONA, SECOND_OPINION_PERSONA, blockPlainText, buildOutboxExportMarkdown, freshBlockId, githubPrUrl, outboxThreads, parseDocumentMarkdown, parseGitHubRepoInput, renderUntrustedMarkdown } from "@unvibe/shared";
 import { useReview } from "../state/store.js";
 import { HUNK_SUMMARIES, MOCK_FILES } from "./diff.js";
 import { mockFileSlice, mockOutline } from "./fileContents.js";
@@ -770,7 +771,6 @@ function saveDemoComments(): void {
       copy.working = null;
       copy.error = null;
       delete copy.jobId;
-      delete copy.reply;
       for (const r of copy.replies ?? []) {
         r.working = null;
         r.error = null;
@@ -922,7 +922,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   personas: [MOCK_GUIDE_PERSONA, MOCK_BUILT_IN_PERSONA],
   defaultGuidePersonaId: "guide",
   sessionsPerProvider: 16,
-  inlineBudgetTokens: 40000,
+  inlineBudgetTokens: 40000, promptSizeLimitTokens: 400000,
   rebuildSupersededRatio: 0.2,
   rebuildAppendedTokens: 10000,
   logBatchTokens: 2000,
@@ -1253,6 +1253,7 @@ function seedReviewList(): ReviewSummary[] {
       reviewedHunks: reviewed,
       pendingComments: 1,
       guideStatus: "ready",
+      jobs: { running: 0, queued: 0 },
       ingestStatus: "ready",
     },
     {
@@ -1273,6 +1274,7 @@ function seedReviewList(): ReviewSummary[] {
       pendingComments: 0,
       guideStatus: "running",
       guideDetail: "Running: critic",
+      jobs: { running: 1, queued: 0 },
       ingestStatus: "ready",
     },
     ...readExtraSessions(),
@@ -1427,7 +1429,36 @@ function currentSnapshot(reviewId = "demo"): ReviewSnapshot {
       : {}),
   };
   if (stale && viewing === 2) base.versionStatus = staleVersionStatus();
-  return base;
+  return withMockIdentity(base);
+}
+
+/**
+ * Issue #450: the mock serves the review identity on its snapshots,
+ * exactly like the real `GET /api/reviews/:id` (same values the mock
+ * list carries, so the review page never fetches the list). Snapshots
+ * without a list entry keep no identity, like an unknown review.
+ */
+function mockIdentity(entry: ReviewSummary): ReviewPageIdentity {
+  const identity: ReviewPageIdentity = {
+    repoOwner: entry.repoOwner,
+    repoName: entry.repoName,
+    title: entry.title,
+    branch: entry.branch,
+    prUrl:
+      entry.prNumber !== undefined && entry.repoOwner !== "demo"
+        ? githubPrUrl(entry.repoOwner, entry.repoName, entry.prNumber)
+        : null,
+  };
+  if (entry.prNumber !== undefined) identity.prNumber = entry.prNumber;
+  if (entry.prState !== undefined) identity.prState = entry.prState;
+  if (entry.reviewDecision !== undefined) identity.reviewDecision = entry.reviewDecision;
+  return identity;
+}
+
+function withMockIdentity(snapshot: ReviewSnapshot): ReviewSnapshot {
+  const entry = mockReviewList.find((r) => r.id === snapshot.review.id);
+  if (!entry) return snapshot;
+  return { ...snapshot, identity: mockIdentity(entry) };
 }
 
 /** Emit the file fold list through the WS-patch path (tab switches keep it). */
@@ -2121,6 +2152,7 @@ function mockLoadingSnapshot(entry: ReviewSummary): ReviewSnapshot {
     // Issue #421: no guide yet (placeholder version 0).
     guideHead: { version: 0, sha: "" },
     ingest: { status: "loading", step: entry.ingestStep ?? "fetching" },
+    identity: mockIdentity(entry),
   };
 }
 
@@ -2152,6 +2184,7 @@ function mockFailedSnapshot(entry: ReviewSummary, error: string): ReviewSnapshot
     // Issue #421: no guide (failed open).
     guideHead: { version: 0, sha: "" },
     ingest: { status: "failed", error },
+    identity: mockIdentity(entry),
   };
 }
 
@@ -2554,11 +2587,12 @@ export const mockApi = {
         reviewedHunks: 0,
         pendingComments: 0,
         guideStatus: "idle",
+        jobs: { running: 0, queued: 0 },
         ingestStatus: "failed",
         ingestError: fail,
       });
       const now = Date.now();
-      return {
+      return withMockIdentity({
         review: {
           id,
           repoId: body.repoId,
@@ -2583,7 +2617,7 @@ export const mockApi = {
         // Issue #421: no guide yet (failed/loading placeholder).
         guideHead: { version: 0, sha: "" },
         ingest: { status: "failed", error: fail },
-      };
+      });
     }
     if (hold) {
       const id = `mock-loading-${Date.now().toString(36)}`;
@@ -2612,11 +2646,12 @@ export const mockApi = {
         reviewedHunks: 0,
         pendingComments: 0,
         guideStatus: "idle",
+        jobs: { running: 0, queued: 0 },
         ingestStatus: "loading",
         ingestStep: step,
       });
       const now = Date.now();
-      return {
+      return withMockIdentity({
         review: {
           id,
           repoId: body.repoId,
@@ -2641,7 +2676,7 @@ export const mockApi = {
         // Issue #421: no guide yet (failed/loading placeholder).
         guideHead: { version: 0, sha: "" },
         ingest: { status: "loading", step },
-      };
+      });
     }
     await wait(150);
     return currentSnapshot("demo");
@@ -2717,6 +2752,7 @@ export const mockApi = {
       currentVersion: 0,
       stale: false,
       guideStatus: "idle" as const,
+      jobs: { running: 0, queued: 0 },
       ingestStatus: "loading" as const,
       ingestStep: "fetching" as const,
     };
@@ -3004,7 +3040,6 @@ export const mockApi = {
             live2.working = null;
             live2.error = null;
             live2.jobId = undefined;
-            delete live2.reply;
             mirrorMockPromotedTurn(tid, replyId);
             dropSettledMockPromotedTurns(tid);
             emitAnnotations();
@@ -3018,7 +3053,6 @@ export const mockApi = {
           live.working = null;
           live.error = null;
           live.jobId = undefined;
-          delete live.reply;
           mirrorMockPromotedTurn(tid, replyId);
           dropSettledMockPromotedTurns(tid);
           emitAnnotations();
@@ -3092,7 +3126,6 @@ export const mockApi = {
           target.error = null;
           target.open = true;
           target.jobId = `mock-ask-${target.id}-${replyId}`;
-          delete target.reply;
           emitAnnotations();
           const askJobId = `mock-ask-${target.id}-${replyId}`;
           trackMockJob(askJobId, "ask", { annotationId: target.id });
@@ -3197,7 +3230,6 @@ export const mockApi = {
         found.error = null;
         found.open = true;
         found.jobId = `mock-reply-${found.id}-${replyId}`;
-        delete found.reply;
         emitAnnotations();
         const replyJobId = `mock-reply-${found.id}-${replyId}`;
         trackMockJob(replyJobId, "ask", { annotationId: found.id });
@@ -3279,7 +3311,6 @@ export const mockApi = {
         target.error = null;
         target.open = true;
         target.jobId = `mock-explain-${target.id}-${replyId}`;
-        delete target.reply;
         emitAnnotations();
         const explainJobId = `mock-explain-${target.id}-${replyId}`;
         trackMockJob(explainJobId, "ask", { annotationId: target.id });
@@ -3844,7 +3875,6 @@ export const mockApi = {
     const thread = annotations.find((a) => a.id === commentId);
     if (!thread) throw new Error("unknown comment");
     thread.replies.push(mockCommentReply("you", body.text, false, thread.replies.length + 1));
-    delete thread.reply;
     thread.open = true;
     emitAnnotations();
     return { ok: true };
@@ -3853,22 +3883,19 @@ export const mockApi = {
   updateComment: async (_id: string, commentId: string, body: import("@unvibe/shared").UpdateCommentRequest) => {
     const thread = annotations.find((a) => a.id === commentId);
     if (!thread) throw new Error("unknown comment");
-    // Issue #273/#339: one thread kind. Post/draft (Outbox), open, the
-    // reply/followupDraft boxes, and pin all apply to threads, whatever
-    // kind of reply started them — mirroring the service PATCH. Submit
-    // and the Outbox only ever carry `kind === "comment"` replies (never
-    // agent text), so the toggle works on any thread with comment
-    // replies and is simply inert without them.
+    // Issue #273/#339: one thread kind. Post/draft (Outbox), open, and
+    // pin all apply to threads, whatever kind of reply started them —
+    // mirroring the service PATCH. Submit and the Outbox only ever
+    // carry `kind === "comment"` replies (never agent text), so the
+    // toggle works on any thread with comment replies and is simply
+    // inert without them. Issue #444: no reply/followupDraft (browser
+    // localStorage now).
     if (thread.type !== "thread" && thread.type !== "link") throw new Error("unknown comment");
     if (body.open !== undefined) thread.open = body.open;
     if (body.pinned !== undefined) thread.pinned = body.pinned;
     if (body.post !== undefined) thread.post = body.post;
     if (body.draft === null) delete thread.draft;
     else if (body.draft !== undefined) thread.draft = body.draft;
-    if (body.reply === null) delete thread.reply;
-    else if (body.reply !== undefined) thread.reply = body.reply;
-    if (body.followupDraft === null) delete thread.followupDraft;
-    else if (body.followupDraft !== undefined) thread.followupDraft = body.followupDraft;
     emitAnnotations();
     return { ok: true };
   },
@@ -4131,6 +4158,14 @@ export const mockApi = {
 
   contributions: async (reviewId: string) => ({
     contributions: reviewId === "demo" ? [...mockContributions] : [],
+  }),
+
+  // Issue #453: mock perf readout (the mock service has no event loop
+  // to measure — zeros with an empty slow list).
+  perf: async () => ({
+    eventLoop: { maxMs: 0, p99Ms: 0 },
+    slowOps: [],
+    rssBytes: 0,
   }),
 
   sharedContext: async (reviewId: string) => mockSharedContext(reviewId),

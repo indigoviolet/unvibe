@@ -7,7 +7,7 @@
  * templates through `runInFork`.
  */
 import type { Thread, Block, ReviewSnapshot } from "@unvibe/shared";
-import { formatGlossaryForPrompt, isLiveReply, replyRef } from "@unvibe/shared";
+import { formatGlossaryForPrompt, isLiveReply, parseId, replyRef } from "@unvibe/shared";
 import { currentDescriptionHtml, descriptionParagraphText } from "../ingest/description.js";
 
 /** Plain text of one block (citations dropped; diagrams keep source). */
@@ -492,6 +492,85 @@ export function changedHunksForTurn(snapshot: ReviewSnapshot, anchor: Thread["an
   const since = snapshot.sinceHunks;
   if (!since) return [];
   return [...since.added, ...since.changed];
+}
+
+/**
+ * Issue #458: hunk IDs the anchor itself is about — a hunk anchor's own
+ * ID, or the hunk holding a diff-line anchor's line. Anything else (code,
+ * block, description, comment hosts) names no hunk.
+ */
+export function anchorHunkIds(snapshot: ReviewSnapshot, anchor: Thread["anchor"]): string[] {
+  const host = anchor.host;
+  if (host.kind === "hunk") return [`h:${host.fileKey}:${host.contentHash}`];
+  if (host.kind !== "diff-line") return [];
+  const file = (snapshot.files ?? []).find((f) => f.fileKey === host.fileKey);
+  if (!file) return [];
+  for (const hunk of file.hunks ?? []) {
+    const hit = (hunk.lines ?? []).some((row) => row.newLine === host.line || row.oldLine === host.line);
+    if (hit) return [`h:${host.fileKey}:${hunk.contentHash}`];
+  }
+  return [];
+}
+
+/**
+ * Issue #458: hunk IDs cited anywhere in the thread's turns (every reply's
+ * blocks, aside inners included). Tombstoned replies cite nothing live —
+ * their text is withheld, so their citations stay out too.
+ */
+export function threadCitedHunkIds(thread: Thread): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const pushTarget = (target: string): void => {
+    const parsed = parseId(target);
+    if (parsed?.kind !== "h") return;
+    const id = `h:${parsed.fileKey}:${parsed.contentHash}`;
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  };
+  for (const reply of thread.replies ?? []) {
+    if (!isLiveReply(reply)) continue;
+    const blocks = (reply as { blocks?: Block[] }).blocks ?? [];
+    for (const block of blocks) {
+      for (const c of (block as { citations?: { target: string }[] }).citations ?? []) {
+        if (typeof c?.target === "string") pushTarget(c.target);
+      }
+      if (block.type === "aside") {
+        for (const inner of block.inner) {
+          for (const c of (inner as { citations?: { target: string }[] }).citations ?? []) {
+            if (typeof c?.target === "string") pushTarget(c.target);
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Issue #458: the "changed hunks" block for Ask turns. Only hunks this
+ * thread is about ride along (the anchor's hunk + hunks cited in the
+ * thread's turns); the rest collapse to one count line naming the fetch
+ * tools. Nothing changed at all keeps "(no changes)".
+ */
+export function changedHunksSection(
+  snapshot: ReviewSnapshot,
+  anchor: Thread["anchor"],
+  thread?: Thread,
+): string {
+  const all = changedHunksForTurn(snapshot, anchor);
+  if (all.length === 0) return "(no changes)";
+  const relevant = new Set([...anchorHunkIds(snapshot, anchor), ...(thread ? threadCitedHunkIds(thread) : [])]);
+  const listed = all.filter((id) => relevant.has(id));
+  const rest = all.length - listed.length;
+  const lines = [...listed];
+  if (rest > 0) {
+    lines.push(
+      `${rest} other hunk${rest === 1 ? "" : "s"} changed since this turn's version — fetch current code with get_hunk/get_code before relying on what you saw earlier.`,
+    );
+  }
+  return lines.length > 0 ? lines.join("\n") : "(no changes)";
 }
 
 /**

@@ -8,6 +8,8 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BASE_BRANCH,
+  FAST_SCOPE_FULL,
+  FAST_SCOPE_WEB_ONLY,
   TRIGGER_TABLE,
   isMockModeSpec,
   isSpecFile,
@@ -15,6 +17,7 @@ import {
   isVisualTourSpec,
   normalizeRel,
   rowMatches,
+  selectFastScope,
   selectTriggerSpecs,
   toRunnerPath,
   usesDataReset,
@@ -191,6 +194,67 @@ describe("selectTriggerSpecs", () => {
     );
     const j1 = out.find((s) => s.file === J1_SPEC)!;
     expect(j1.reasons.length).toBe(2);
+  });
+});
+
+describe("selectFastScope", () => {
+  it("a web-only diff runs the web-only scope", () => {
+    const out = selectFastScope([
+      "packages/web/src/comments/ThreadView.tsx",
+      "packages/web/src/comments/ThreadView.test.tsx",
+      "packages/web/e2e/journeys/l4-threads.spec.ts",
+      "packages/web/package.json",
+    ]);
+    expect(out.scope).toBe(FAST_SCOPE_WEB_ONLY);
+    expect(out.reason).toMatch(/packages\/web/);
+  });
+
+  it("a shared change runs the full check", () => {
+    const out = selectFastScope(["packages/shared/src/ids.ts"]);
+    expect(out.scope).toBe(FAST_SCOPE_FULL);
+    expect(out.reason).toMatch(/packages\/shared\/src\/ids\.ts/);
+  });
+
+  it("a service change runs the full check", () => {
+    const out = selectFastScope(["packages/service/src/reviews.ts"]);
+    expect(out.scope).toBe(FAST_SCOPE_FULL);
+  });
+
+  it("a prompts change runs the full check", () => {
+    const out = selectFastScope(["prompts/ask.md"]);
+    expect(out.scope).toBe(FAST_SCOPE_FULL);
+  });
+
+  it("a root-config change runs the full check", () => {
+    for (const p of [
+      "package.json",
+      "package-lock.json",
+      "mise.toml",
+      "tsconfig.json",
+      "scripts/test-affected.mjs",
+    ]) {
+      expect(selectFastScope([p]).scope).toBe(FAST_SCOPE_FULL);
+    }
+  });
+
+  it("a mixed web + service diff runs the full check", () => {
+    const out = selectFastScope([
+      "packages/web/src/comments/ThreadView.tsx",
+      "packages/service/src/reviews.ts",
+    ]);
+    expect(out.scope).toBe(FAST_SCOPE_FULL);
+    expect(out.reason).toMatch(/packages\/service\/src\/reviews\.ts/);
+    expect(out.reason).not.toMatch(/ThreadView/);
+  });
+
+  it("an empty diff runs the full check", () => {
+    const out = selectFastScope([]);
+    expect(out.scope).toBe(FAST_SCOPE_FULL);
+    expect(out.reason).toMatch(/empty diff/);
+  });
+
+  it("a docs-only diff runs the full check (conservative)", () => {
+    expect(selectFastScope(["docs/mockups/462/plan.md"]).scope).toBe(FAST_SCOPE_FULL);
   });
 });
 

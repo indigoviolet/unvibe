@@ -55,7 +55,7 @@ export interface BaseSectionInput {
   pack: string;
   /** Token estimate of the pack. */
   packTokens: number;
-  /** True when the L1 diff exceeded the inline budget (headers fallback). */
+  /** True when any base layer stepped down from full to stay in budget. */
   overBudget: boolean;
   /** Set when the instructions template could not be loaded. */
   instructionsNote?: string;
@@ -96,7 +96,7 @@ export function buildBaseMarkdown(input: BaseSectionInput): string {
     }
   }
   out.push(
-    `### Current pack for \`${input.currentKey}\` (${input.packTokens} tokens${input.overBudget ? "; over budget, so hunks are sent as headers and summaries" : ""})`,
+    `### Current pack for \`${input.currentKey}\` (${input.packTokens} tokens${input.overBudget ? "; over budget, so some content was left out to fit the cap" : ""})`,
     "",
   );
   if (input.instructionsNote) out.push(`_${input.instructionsNote}_`, "");

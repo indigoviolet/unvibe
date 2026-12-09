@@ -206,7 +206,7 @@ description = "Slow suite: slow vitest files, then Playwright behaviour tests"
 run = "mise run test:slow:unit && mise run test:e2e"
 
 [tasks."test:affected"]
-description = "Pre-fold check (issue #358): full check, then Playwright affected-by-base plus trigger specs (--dry-run prints the choice; --base <ref> overrides the merge-base with main-rc)"
+description = "Pre-fold check (issues #358, #462): web-only diffs run lint+typecheck (all packages) + web vitest, else full check; then Playwright affected-by-base plus trigger specs (--dry-run prints the choice; --base <ref> overrides the merge-base with main-rc)"
 run = "node scripts/test-affected.mjs"
 
 [tasks."gate:failed"]
@@ -217,6 +217,11 @@ run = "node scripts/gate-failed.mjs"
 description = "SIGKILL mid-stage, restart, resume against the built service"
 depends = ["build"]
 run = "node scripts/restart-resilience.mjs"
+
+[tasks."bench:storage"]
+description = "Storage + performance bench on the built service (issue #452): fixture, guide build + ask streaming, report to test-results/"
+depends = ["build"]
+run = "node scripts/bench-storage.mjs"
 
 [tasks.gate]
 description = "Pre-merge gate: every gate in sequence (one full run at a time per DEVELOPMENT.md; no lock script by owner decision)"

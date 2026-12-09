@@ -11,13 +11,15 @@
  * databases: stored data can be reset, so a stale data directory is
  * deleted, never migrated.
  *
- * A review is one JSON snapshot (`review_snapshots`); the `annotations`,
- * `cards`, `blocks` and `hunk_states` tables the 001–005 series created
- * were never read or written, so they are gone (#142). Nested shapes
- * (annotations, cards, blocks, anchors, messages, items, payloads) live
- * inside the snapshot JSON; owners parse them with the shared types.
+ * A review is one JSON snapshot (`review_snapshots`, without `files`) +
+ * one summary row (`reviews` columns, derived on every write, read by the
+ * list without parsing) + per-version diffs (`review_version_files`);
+ * heavy job payloads live in `job_blobs`, written once per turn. Nested
+ * shapes (annotations, cards, blocks, anchors, messages, items, payloads)
+ * live inside the snapshot JSON; owners parse them with the shared types.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { JOB_BLOBS_DDL } from "../jobs/store.js";
 
 export interface Migration {
   version: number;
@@ -45,7 +47,28 @@ export const MIGRATIONS: Migration[] = [
         pr_number INTEGER,
         current_version INTEGER NOT NULL DEFAULT 1,
         created_at INTEGER NOT NULL,
-        data JSON NOT NULL DEFAULT '{}'
+        data JSON NOT NULL DEFAULT '{}',
+        -- Issue #454: summary columns, derived from the snapshot on
+        -- every write. The list and other readers use these, never the
+        -- snapshot JSON.
+        kind TEXT NOT NULL DEFAULT 'change',
+        title TEXT NOT NULL DEFAULT '',
+        last_opened INTEGER NOT NULL DEFAULT 0,
+        ingest_status TEXT NOT NULL DEFAULT 'ready',
+        ingest_step TEXT,
+        ingest_error TEXT,
+        stale INTEGER NOT NULL DEFAULT 0,
+        total_hunks INTEGER NOT NULL DEFAULT 0,
+        reviewed_hunks INTEGER NOT NULL DEFAULT 0,
+        pending_comments INTEGER NOT NULL DEFAULT 0,
+        guide_ready INTEGER NOT NULL DEFAULT 0,
+        pipeline_error TEXT,
+        has_cards INTEGER NOT NULL DEFAULT 0,
+        pr_state TEXT,
+        pr_review_decision TEXT,
+        web_page_key TEXT,
+        web_host TEXT,
+        web_questions INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS versions (
         review_id TEXT NOT NULL REFERENCES reviews(id),
@@ -57,47 +80,9 @@ export const MIGRATIONS: Migration[] = [
         id_mapping JSON NOT NULL DEFAULT '{}',
         PRIMARY KEY (review_id, n)
       );
-      CREATE TABLE IF NOT EXISTS files (
-        review_id TEXT NOT NULL REFERENCES reviews(id),
-        version_n INTEGER NOT NULL,
-        file_key TEXT NOT NULL,
-        path TEXT NOT NULL,
-        category TEXT NOT NULL,
-        PRIMARY KEY (review_id, version_n, file_key)
-      );
-      CREATE TABLE IF NOT EXISTS hunks (
-        review_id TEXT NOT NULL REFERENCES reviews(id),
-        version_n INTEGER NOT NULL,
-        file_key TEXT NOT NULL,
-        content_hash TEXT NOT NULL,
-        header TEXT NOT NULL,
-        new_start INTEGER NOT NULL,
-        new_end INTEGER NOT NULL,
-        old_start INTEGER NOT NULL,
-        old_end INTEGER NOT NULL,
-        added INTEGER NOT NULL,
-        removed INTEGER NOT NULL,
-        hidden_reason TEXT,
-        PRIMARY KEY (review_id, version_n, file_key, content_hash)
-      );
-      CREATE TABLE IF NOT EXISTS pages (
-        review_id TEXT NOT NULL REFERENCES reviews(id),
-        id TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        title TEXT NOT NULL,
-        saved INTEGER NOT NULL DEFAULT 0,
-        parent TEXT,
-        data JSON NOT NULL DEFAULT '{}',
-        PRIMARY KEY (review_id, id)
-      );
-      CREATE TABLE IF NOT EXISTS contributions (
-        review_id TEXT NOT NULL REFERENCES reviews(id),
-        id TEXT NOT NULL,
-        source_session TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'pending',
-        data JSON NOT NULL DEFAULT '{}',
-        PRIMARY KEY (review_id, id)
-      );
+      -- Issue #454: the files/hunks/pages/contributions/log_entries
+      -- scaffold tables were never read or written (only DELETE loops
+      -- referenced them), so they are gone.
       CREATE TABLE IF NOT EXISTS jobs (
         id TEXT PRIMARY KEY,
         review_id TEXT REFERENCES reviews(id),
@@ -108,14 +93,11 @@ export const MIGRATIONS: Migration[] = [
         session_id TEXT,
         data JSON NOT NULL DEFAULT '{}'
       );
-      CREATE TABLE IF NOT EXISTS log_entries (
-        review_id TEXT REFERENCES reviews(id),
-        seq INTEGER NOT NULL,
-        kind TEXT NOT NULL,
-        scope TEXT NOT NULL DEFAULT 'global',
-        payload JSON NOT NULL DEFAULT '{}',
-        PRIMARY KEY (review_id, seq)
-      );
+      -- Issue #454: heavy job payloads (prompt snapshots, turn records,
+      -- reply snapshots) live here, written once per turn. The per-tick
+      -- jobs.data row carries only the small fields. Never deleted:
+      -- the Debug jobs history survives restarts (batch A contract).
+      ${JOB_BLOBS_DDL};
       -- Durable ReviewStore snapshots (M1 service): one row per review holding
       -- the full ReviewSnapshot JSON plus its monotonic rev. The row is the
       -- source of truth across restarts; WS patches carry baseRev/headRev.

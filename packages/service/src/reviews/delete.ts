@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandRunner } from "../exec/index.js";
+import { SharedContextStore } from "../sharedctx/store.js";
 import { transaction, type DatabaseSync } from "../store/index.js";
 
 export interface DeleteReviewDeps {
@@ -20,12 +21,7 @@ export interface DeleteReviewDeps {
 
 const REVIEW_TABLES = [
   "versions",
-  "files",
-  "hunks",
-  "pages",
-  "contributions",
   "jobs",
-  "log_entries",
   "review_snapshots",
   "review_version_files",
   "sharedctx_bases",
@@ -61,9 +57,16 @@ export function listReviewIds(db: DatabaseSync): string[] {
  */
 export function deleteAllReviewRows(db: DatabaseSync): void {
   transaction(db, () => {
+    // Issue #454: side tables keyed by other columns go first / too.
+    if (tableExists(db, "job_blobs")) db.prepare("DELETE FROM job_blobs").run();
     for (const table of [...REVIEW_TABLES, "reviews"]) {
-      db.prepare(`DELETE FROM ${table}`).run();
+      if (tableExists(db, table)) db.prepare(`DELETE FROM ${table}`).run();
     }
+    // Reset: every base and cursor goes. The store's constructor
+    // ensures its lazily created tables, so no existence guard is needed.
+    new SharedContextStore(db);
+    db.prepare("DELETE FROM sharedctx_bases").run();
+    db.prepare("DELETE FROM sharedctx_cursors").run();
   });
 }
 
@@ -126,9 +129,18 @@ export async function deleteReviewLocal(
     }
   }
   transaction(db, () => {
-    for (const table of REVIEW_TABLES) {
-      db.prepare(`DELETE FROM ${table} WHERE review_id = ?`).run(reviewId);
+    // Issue #454: job blobs reference jobs rows, so they go first.
+    if (tableExists(db, "job_blobs")) {
+      db.prepare(
+        "DELETE FROM job_blobs WHERE job_id IN (SELECT id FROM jobs WHERE review_id = ?)",
+      ).run(reviewId);
     }
+    for (const table of REVIEW_TABLES) {
+      if (tableExists(db, table)) db.prepare(`DELETE FROM ${table} WHERE review_id = ?`).run(reviewId);
+    }
+    // Issue #454: sharedctx bases + cursors go with the review. The
+    // store ensures its (lazily created) tables, then deletes by review.
+    new SharedContextStore(db).removeReview(reviewId);
     // Sessions table is lazily created: it may legitimately not exist yet.
     // Best effort; sessions also expire via idle close, so a miss is harmless.
     if (tableExists(db, "sessions")) {

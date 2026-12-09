@@ -246,6 +246,7 @@ describe("StartPage requested split and filter (#95)", () => {
       reviewedHunks: 0,
       pendingComments: 0,
       guideStatus: "ready",
+      jobs: { running: 0, queued: 0 },
       ingestStatus: "ready",
     };
     vi.mocked(api.reviews).mockResolvedValue({
@@ -400,6 +401,7 @@ describe("StartPage branches filter (#131)", () => {
       reviewedHunks: 0,
       pendingComments: 0,
       guideStatus: "ready",
+      jobs: { running: 0, queued: 0 },
       ingestStatus: "ready",
     };
     vi.mocked(api.reviews).mockResolvedValue({

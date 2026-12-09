@@ -10,10 +10,12 @@ import {
   formatLocalTime,
   formatRetryIn,
   formatTokens,
+  formatUsageLine,
   isLongRunning,
   pooledCacheRate,
   pooledTokens,
   reduceJobs,
+  refreshErrorNotice,
   splitLayers,
 } from "./versionUtils.js";
 
@@ -150,6 +152,48 @@ describe("timing helpers (#194)", () => {
     expect(formatLocalTime(0)).toMatch(/\d/);
   });
 
+  it("refresh errors name the real reason (#449)", () => {
+    const fail = (status: number, body: unknown): Error =>
+      new Error(`POST /api/reviews/r1/refresh: ${status} ${JSON.stringify(body)}`);
+    // The review is still opening: say to wait, not that commits failed.
+    expect(refreshErrorNotice(fail(409, { error: "the review is still opening", code: "review-opening" }))).toMatch(
+      /still opening/i,
+    );
+    // Unreachable GitHub: gh's own line says how to fix it.
+    expect(
+      refreshErrorNotice(
+        fail(502, { error: "couldn't reach GitHub", code: "github-unreachable", detail: "Could not resolve host" }),
+      ),
+    ).toBe("Couldn't reach GitHub (gh: Could not resolve host) — showing the last fetched version.");
+    // Older services send no detail: the paren-less copy stays.
+    expect(refreshErrorNotice(fail(502, { error: "couldn't reach GitHub", code: "github-unreachable" }))).toBe(
+      "Couldn't reach GitHub — showing the last fetched version.",
+    );
+    // Exit-0 garbage names itself.
+    expect(
+      refreshErrorNotice(
+        fail(502, { error: "couldn't reach GitHub", code: "github-unreachable", detail: "returned unexpected output" }),
+      ),
+    ).toBe("Couldn't reach GitHub (gh: returned unexpected output) — showing the last fetched version.");
+    // Deleted branch: plain words.
+    expect(
+      refreshErrorNotice(
+        fail(502, { error: 'the PR\'s branch "feature" isn\'t available — it may have been deleted', code: "branch-deleted" }),
+      ),
+    ).toMatch(/branch.*deleted/i);
+  });
+
+  it("refresh fallback carries the service's message (#449)", () => {
+    const fail = (status: number, body: unknown): Error =>
+      new Error(`POST /api/reviews/r1/refresh: ${status} ${JSON.stringify(body)}`);
+    // A 409 the codes don't cover still says what failed.
+    expect(refreshErrorNotice(fail(409, { error: "the review couldn't be opened", code: "review-not-ready" }))).toMatch(
+      /couldn't be opened/,
+    );
+    // An uncoded 500 still says what the service reported.
+    expect(refreshErrorNotice(fail(500, { error: "refresh failed: git diff failed for abc123" }))).toMatch(/git diff failed/);
+  });
+
   it("marks a running job over 3x its kind's median", () => {
     const finished = [1000, 2000, 3000].map((d, i) =>
       job({ id: `f${i}`, state: "done", startedAt: 0, finishedAt: d }),
@@ -159,5 +203,27 @@ describe("timing helpers (#194)", () => {
     expect(isLongRunning(slow, [...finished, slow], 5999)).toBe(false);
     // Fewer than 3 samples never marks.
     expect(isLongRunning(slow, [finished[0]!, slow], 999_999)).toBe(false);
+  });
+});
+
+describe("formatUsageLine (#456)", () => {
+  it("leads with the total input: uncached + cache read + cache write", () => {
+    expect(formatUsageLine({ input: 16, read: 704_000, written: 24_000, output: 3_000 })).toBe(
+      "728k in (96.7% cached: 704k read · 24k written · 16 new) · 3k out",
+    );
+  });
+
+  it("uses the read share of the same total as the hit rate (writes never count as hits)", () => {
+    expect(formatUsageLine({ input: 0, read: 0, written: 10_000, output: 5 })).toBe(
+      "10k in (0.0% cached: 0 read · 10k written · 0 new) · 5 out",
+    );
+  });
+
+  it("drops the parenthetical when there is no cache traffic", () => {
+    expect(formatUsageLine({ input: 1_200, output: 300 })).toBe("1.2k in · 300 out");
+  });
+
+  it("treats missing counts as zero", () => {
+    expect(formatUsageLine({})).toBe("0 in · 0 out");
   });
 });

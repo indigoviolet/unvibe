@@ -35,7 +35,7 @@ import { cpuThrottleFromEnv } from "../cpu-throttle.js";
 import { DATA_FORMAT } from "@unvibe/shared";
 import { SERVICE_ENTRY, startService, type RunningService } from "../service-harness.js";
 import { selectText } from "../select-text.js";
-import { apiJson, createDemoReview, fakeServicePath, makeScratchRepo, realGitPath, writeFakeGitOffline, writeFakeShell } from "./journey-helpers.js";
+import { apiJson, createDemoReview, fakeServicePath, makeScratchRepo, realGitPath, serviceSeedUtils, writeFakeGitOffline, writeFakeShell } from "./journey-helpers.js";
 
 test.beforeEach(async ({ page }) => {
   await cpuThrottleFromEnv(page);
@@ -61,7 +61,7 @@ test.describe("L10 restart mid-answer (j6)", () => {
   });
 
   test("killed mid-answer, restart reopens review with a recoverable thread", async ({ page }) => {
-    test.setTimeout(420_000);
+    test.setTimeout(180_000); // Two service restarts + slow settle polls (measured ~36 s).
     // No beforeAll startup: the deliberate slow pacing (50 ms / 20 chars)
     // fills the re-recorded guide in ~27 s measured, past the 30 s hook
     // bound. Starting here puts the wait under this test's bound while
@@ -173,7 +173,7 @@ test.describe("L10 restart mid-answer (j6)", () => {
             if ((await settled.locator(".ctl").count()) > 0) return "ready";
             return "waiting";
           },
-          { timeout: 180_000 },
+          { timeout: 120_000 },
         )
         .not.toBe("waiting");
       // Settled by the poll above: read the outcome once.
@@ -241,9 +241,9 @@ async function seedDataDir(withDraft: boolean): Promise<string> {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l10reset-data-"));
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
-  db.exec(
-    "CREATE TABLE review_snapshots (review_id TEXT PRIMARY KEY, rev INTEGER NOT NULL, snapshot JSON NOT NULL, updated_at INTEGER NOT NULL)",
-  );
+  // Issue #454: tables come from the service's own migrate. The dir
+  // stays unstamped on purpose: the flow under test is the reset notice.
+  serviceSeedUtils().migrate(db);
   db.prepare("INSERT INTO review_snapshots (review_id, rev, snapshot, updated_at) VALUES (?, ?, ?, ?)").run(
     "rv_old",
     1,
@@ -380,7 +380,7 @@ async function stopReplacementService(dataDir: string): Promise<void> {
 
 test.describe("L10 data-format notice (j311)", () => {
   test("with drafts, without drafts, and go back", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
 
     await test.step("with drafts: framed notice, disabled bar, Export with count, Reset moves data aside", async () => {
       const dataDir = await seedDataDir(true);
@@ -547,7 +547,7 @@ test.describe("L10 data-format notice (j311)", () => {
                 return "unreadable";
               }
             },
-            { timeout: 120_000 },
+            { timeout: 60_000 },
           )
           .toBe("release->preview/old:ok");
         expect.soft(readFileSync(path.join(dataDir, "update", "current-ref"), "utf8").trim()).toBe("preview/old");
@@ -585,7 +585,6 @@ test.describe("L10 data-format notice (j311)", () => {
   // before its first DB exists. Without unvibe.db the dir is fresh: no
   // reset notice, the app starts and stamps the new DB.
   test("a fresh dir with only update/, channel-backups/ and a token starts without the notice", async ({ page }) => {
-    test.setTimeout(120_000);
     const dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l10fresh-data-"));
     seedPreviousOutcome(dataDir);
     mkdirSync(path.join(dataDir, "channel-backups", "release"), { recursive: true });
@@ -681,7 +680,7 @@ echo "fake gh: unexpected call: $*" >&2; exit 1
   }
 
   test("remove mid-build keeps the service up; another review opens", async ({ page }) => {
-    test.setTimeout(600_000);
+    test.setTimeout(180_000); // Detached-job settle after delete + rebuild (measured ~6 s).
     if (!svc) throw new Error("no service");
 
     await test.step("a branch review builds, then Remove drops it from the list", async () => {
@@ -714,7 +713,7 @@ echo "fake gh: unexpected call: $*" >&2; exit 1
       // The detached jobs settle after the delete — quietly. Pre-fix this
       // is where the FOREIGN KEY throw escaped and killed the process;
       // post-fix the queue logs one debug line per dropped settle.
-      const log = await waitForLog("after its review was deleted; dropping", 300_000);
+      const log = await waitForLog("after its review was deleted; dropping", 120_000);
       expect.soft(log).not.toContain("FOREIGN KEY constraint failed");
       expect.soft(log).not.toContain("failed outside its state machine");
     });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inferStacks, stackColorIndex, STACK_PALETTE, type StackPrInput } from "../src/index.js";
+import { inferStacks, mergeStackSources, stackColorIndex, STACK_PALETTE, type StackPrInput } from "../src/index.js";
 
 const pr = (number: number, head: string, base: string, extra: Partial<StackPrInput> = {}): StackPrInput => ({
   number, title: `PR ${number}`, headRefName: head, baseRefName: base, ...extra,
@@ -67,5 +67,20 @@ describe("stack colour (#321)", () => {
       expect(p.light.bg).not.toBe(p.light.fg);
       expect(p.dark.bg).not.toBe(p.dark.fg);
     }
+  });
+});
+
+describe("mergeStackSources (#443: ONE shared source)", () => {
+  it("native wins per PR, inferred fills the rest", () => {
+    const nativePr = { number: 1, title: "n", headRefName: "a", baseRefName: "main" };
+    const inferredOnly = { number: 2, title: "i", headRefName: "b", baseRefName: "main" };
+    const native = new Map([[1, { position: 1, size: 1, rootNumber: 1, colorIndex: 0, source: "native" as const, members: [nativePr], baseRefName: "main" }]]);
+    const inferred = new Map([
+      [1, { position: 1, size: 1, rootNumber: 1, colorIndex: 0, source: "inferred" as const, members: [nativePr], baseRefName: "main" }],
+      [2, { position: 1, size: 1, rootNumber: 2, colorIndex: 1, source: "inferred" as const, members: [inferredOnly], baseRefName: "main" }],
+    ]);
+    const merged = mergeStackSources(native, inferred);
+    expect(merged.get(1)!.source).toBe("native");
+    expect(merged.get(2)!.source).toBe("inferred");
   });
 });

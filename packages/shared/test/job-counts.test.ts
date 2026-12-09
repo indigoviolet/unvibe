@@ -1,13 +1,13 @@
 /**
- * Job-count mapping (issue #98): running vs queued across every job state
- * the service has.
+ * Job-count mapping (issues #98, #463): running vs queued across every
+ * job state the service has.
  */
-import type { Job, JobState } from "@unvibe/shared";
+import type { JobState } from "../src/entities.js";
 import { describe, expect, it } from "vitest";
-import { jobCounts } from "./jobCounts.js";
+import { jobCounts } from "../src/job-counts.js";
 
-function job(id: string, state: JobState): Job {
-  return { id, kind: "ask", model: "mock-main", effort: "", priority: 1, state };
+function job(id: string, state: JobState): { id: string; state: JobState } {
+  return { id, state };
 }
 
 describe("jobCounts", () => {
@@ -36,9 +36,10 @@ describe("jobCounts", () => {
   });
 
   it("ignores terminal states", () => {
-    expect(
-      jobCounts([job("a", "done"), job("b", "error"), job("c", "cancelled")]),
-    ).toEqual({ running: 0, queued: 0 });
+    expect(jobCounts([job("a", "done"), job("b", "error"), job("c", "cancelled")])).toEqual({
+      running: 0,
+      queued: 0,
+    });
   });
 
   it("mixes live and terminal jobs", () => {

@@ -14,14 +14,12 @@ import type { Block, Job, JobToolCall, JobTurnRecord, ReviewSnapshot } from "@un
 import { api, friendlyError } from "../api/client.js";
 import { connectEvents } from "../api/ws.js";
 import {
-  formatCacheRate,
   formatDurationMs,
   formatLocalTime,
   formatRetryIn,
-  formatTokens,
+  formatUsageLine,
   isLongRunning,
   jobElapsedMs,
-  pooledCacheRate,
   pooledTokens,
   reduceJobs,
   stepDurationMs,
@@ -81,7 +79,6 @@ export function JobsSection({ reviewId }: { reviewId: string | null }): React.JS
   }, [anyActive]);
 
   const totals = pooledTokens(jobs ?? []);
-  const rate = pooledCacheRate(jobs ?? []);
 
   return (
     <section aria-label="Jobs">
@@ -125,8 +122,7 @@ export function JobsSection({ reviewId }: { reviewId: string | null }): React.JS
           ))}
           <div className="frow" style={{ gap: 8, padding: "8px 0" }} data-testid="jobs-totals">
             <span className="hint">
-              Totals: {formatTokens(totals.input)} in · {formatTokens(totals.output)} out ·{" "}
-              {formatCacheRate(rate)} hit · {formatTokens(totals.read)} read · {formatTokens(totals.written)} written
+              Totals: {formatUsageLine(totals)}
             </span>
             <span className="sp" />
             <button className="x" type="button" onClick={() => void load()}>
@@ -209,9 +205,12 @@ function JobRow({
         <span className="sp" />
         {job.usage ? (
           <span className="hint">
-            {formatTokens(job.usage.inputTokens)} in · {formatTokens(job.usage.outputTokens)} out ·{" "}
-            {formatCacheRate(job.cacheHitRate)} hit · {formatTokens(job.usage.cachedReadTokens ?? 0)} read ·{" "}
-            {formatTokens(job.usage.cachedWriteTokens ?? 0)} written
+            {formatUsageLine({
+              input: job.usage.inputTokens,
+              read: job.usage.cachedReadTokens,
+              written: job.usage.cachedWriteTokens,
+              output: job.usage.outputTokens,
+            })}
           </span>
         ) : (
           <span className="hint">no token counts yet</span>
@@ -365,7 +364,12 @@ function TurnRecord({ turn, index, now }: { turn: JobTurnRecord; index: number; 
         </span>
         {turn.usage ? (
           <span className="hint">
-            {formatTokens(turn.usage.inputTokens)} in · {formatTokens(turn.usage.outputTokens)} out
+            {formatUsageLine({
+              input: turn.usage.inputTokens,
+              read: turn.usage.cachedReadTokens,
+              written: turn.usage.cachedWriteTokens,
+              output: turn.usage.outputTokens,
+            })}
           </span>
         ) : null}
       </summary>
@@ -387,8 +391,12 @@ function TurnRecord({ turn, index, now }: { turn: JobTurnRecord; index: number; 
         <p className="hint">Usage</p>
         {turn.usage ? (
           <p className="hint">
-            {formatTokens(turn.usage.inputTokens)} in · {formatTokens(turn.usage.cachedReadTokens)} cached read ·{" "}
-            {formatTokens(turn.usage.cachedWriteTokens)} cached write · {formatTokens(turn.usage.outputTokens)} out
+            {formatUsageLine({
+              input: turn.usage.inputTokens,
+              read: turn.usage.cachedReadTokens,
+              written: turn.usage.cachedWriteTokens,
+              output: turn.usage.outputTokens,
+            })}
           </p>
         ) : (
           <p className="hint">No token counts for this turn.</p>

@@ -34,6 +34,7 @@ import type {
   Version,
 } from "./entities.js";
 import type { DiffFilter, HideLevel, Plotline, ReviewCommit } from "./scores.js";
+import type { RelatedPr } from "./related-prs.js";
 import type { PanelThread, WebContent } from "./webdoc.js";
 import type { Persona } from "./personas.js";
 
@@ -682,6 +683,46 @@ interface ReviewSnapshotBase {
    * the Debug page; absent until a refresh moves the head.
    */
   refreshTimings?: { at: number; steps: import("./entities.js").TimedStep[] };
+  /**
+   * Issue #443: this PR's stack chain plus PRs explicitly referenced
+   * from its description or diff, fetched at open (ingest) and refreshed
+   * on Pull. The reader renders them as prompt context plus a Related
+   * PRs card. Optional: absent when none were found (or on branches and
+   * pre-#443 snapshots) — no format bump.
+   */
+  relatedPrs?: RelatedPr[];
+  /**
+   * Issue #450: the review's identity for the review page (repo owner
+   * and name, PR title, PR number, PR URL, PR state and decision).
+   * Serve-time only: the route derives it from the reviews/repos rows
+   * plus the snapshot's own PR data when building the response, so the
+   * review page never fetches the reviews list. Never stored: absent on
+   * stored snapshots (and in tests/fixtures that predate it) — readers
+   * fall back to the snapshot's own branch/root title as before.
+   */
+  identity?: ReviewPageIdentity;
+}
+
+/**
+ * Issue #450: a review's identity for the review page. The same rule as
+ * the front-screen summary title (PR title, else non-default root page
+ * title, else the branch name). Served on the snapshot so the review
+ * page (and its kept copy) never fetches the reviews list.
+ */
+export interface ReviewPageIdentity {
+  /** `owner` / `name` from the repos row (`local` when the repo is gone). */
+  repoOwner: string;
+  repoName: string;
+  /** PR title or branch name. */
+  title: string;
+  branch: string;
+  /** PR number, absent for branch-only reviews. */
+  prNumber?: number;
+  /** Canonical PR URL, null for branch reviews and the demo. */
+  prUrl: string | null;
+  /** #224: PR state/decision from the stored description, as the list shows. */
+  prState?: PrState;
+  reviewDecision?: PrReviewDecision;
 }
 
 /** Issue #222: a change (PR/branch) review — no document content. */
@@ -814,6 +855,13 @@ export interface ReviewSummary {
   guideStatus: "ready" | "running" | "error" | "idle" | "disabled";
   guideDetail?: string;
   /**
+   * Issue #463: live job counts for the review (running · queued),
+   * computed from the same job-queue source as the review bar's chip.
+   * The running state of `guideStatus` derives from these counts, so
+   * the row and the bar agree by construction.
+   */
+  jobs: { running: number; queued: number };
+  /**
    * #92: ingest state for the front-screen row. Loading/failed rows show
    * their marker, reopen to the loading/failed page, and can be removed
    * (failed: retry).
@@ -851,12 +899,29 @@ export type ApiErrorCode =
    * whose worktree carries no git history). The diff expander hides its
    * controls on this code instead of showing load errors.
    */
-  | "no-content";
+  | "no-content"
+  /**
+   * Issue #449: refresh refusals. `review-opening` (409: the ingest is
+   * still running — the automatic check waits, a manual press says to
+   * wait); `review-not-ready` (409: the open failed or found no diff);
+   * `github-unreachable` (502: `gh` failed — offline or bad auth);
+   * `branch-deleted` (502: the PR's head commit is gone locally).
+   */
+  | "review-opening"
+  | "review-not-ready"
+  | "github-unreachable"
+  | "branch-deleted";
 
 /** The app's usual error body: a human message plus its machine code. */
 export interface ApiErrorBody {
   error: string;
   code?: ApiErrorCode;
+  /**
+   * Issue #449: first meaningful gh stderr line behind
+   * `github-unreachable` (or the non-JSON note) — the manual Refresh
+   * toast shows it so the owner knows how to fix it.
+   */
+  detail?: string;
 }
 
 // --- readiness -----------------------------------------------------------
@@ -1321,10 +1386,8 @@ export interface UpdateCommentRequest {
   draft?: string | null;
   /** M6: open/closed in place. */
   open?: boolean;
-  /** M6: unsent reply-box content (survives re-renders); null clears it. */
-  reply?: string | null;
-  /** Issue #273: unsent Ask follow-up draft (#271); null clears it. */
-  followupDraft?: string | null;
+  // Issue #444: no `reply`/`followupDraft` — Reply-box drafts live in
+  // the browser's localStorage, never in the snapshot.
   /** Issue #167: pin a conversation card into the page (conversations only). */
   pinned?: boolean;
 }
@@ -1558,8 +1621,21 @@ export interface Settings {
   defaultGuidePersonaId: string;
   /** Max concurrent sessions per provider (default 16, PRD §12). */
   sessionsPerProvider: number;
-  /** Inline size budget in tokens (L1 budget guess ~40k, PRD §9.1). */
+  /**
+   * Inline size budget in tokens (PRD §9.1): diffs up to this go in
+   * whole; above it the agent fetches code with its tools. Default
+   * 200,000 (DEFAULT_INLINE_BUDGET_TOKENS). Must not exceed
+   * `promptSizeLimitTokens`.
+   */
   inlineBudgetTokens: number;
+  /**
+   * Issue #446: hard cap for one prompt text in tokens. Default
+   * 400,000 (BASE_PROMPT_CAP_TOKENS): sized for the 1M-window models
+   * Unvibe targets, leaving ~600k for the system prompt, tools, fetched
+   * results and long Ask conversations. Lower it for 272K-window
+   * models such as GPT. There are no per-model caps.
+   */
+  promptSizeLimitTokens: number;
   /** Base-rebuild thresholds (PRD §9.4). */
   rebuildSupersededRatio: number;
   rebuildAppendedTokens: number;
@@ -1826,6 +1902,18 @@ export interface JobReplyResponse {
 export interface JobOutputResponse {
   jobId: string;
   turnRecords: import("./entities.js").JobTurnRecord[];
+}
+
+/**
+ * GET /api/debug/perf — event-loop delay plus the worst operations past
+ * the slow threshold (issue #453: the Debug Performance tab). Always
+ * available (token-gated like everything else); the counters behind it
+ * cost one boolean check when no bench runs.
+ */
+export interface DebugPerfResponse {
+  eventLoop: { maxMs: number; p99Ms: number };
+  slowOps: { label: string; ms: number; at: number; count: number }[];
+  rssBytes: number;
 }
 
 // --- contributions -------------------------------------------------------
@@ -2171,6 +2259,7 @@ export type StatePatchOp =
 
 export type ReviewEvent =
   | { type: "job"; job: Job }
+  | { type: "job-counts"; reviewId: string; running: number; queued: number }
   | { type: "text"; jobId: string; cardId?: string; annotationId?: string; delta: string }
   | { type: "patch"; baseRev: number; headRev: number; ops: StatePatchOp[] }
   | { type: "snapshot"; snapshot: ReviewSnapshot }

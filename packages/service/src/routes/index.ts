@@ -23,6 +23,8 @@ import { registerViewer } from "./viewer.js";
 import { registerDiagnostics } from "./diagnostics.js";
 import { registerUpdate } from "./update.js";
 import { registerDataFormat } from "./data-format.js";
+import { noteSlowOp } from "../bench.js";
+import { registerBench } from "./bench.js";
 import { registerView } from "./view.js";
 import { registerTraces } from "./traces.js";
 
@@ -77,6 +79,15 @@ export async function registerRoutes(
   });
   await registerJobs(app, deps);
   await registerEvents(app, ctx.bus);
+  await registerBench(app);
+  // Issue #453: log handlers past the slow threshold with their route.
+  app.addHook("onResponse", async (req, reply) => {
+    try {
+      noteSlowOp(`route:${req.method} ${req.routeOptions?.url ?? req.url}`, reply.elapsedTime);
+    } catch {
+      // Never break responses for the slow-op probe.
+    }
+  });
   if (deps.mcp) await registerMcp(app, deps.mcp);
 }
 

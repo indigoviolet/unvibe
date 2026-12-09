@@ -30,6 +30,61 @@
 /** Branch that folds land on: the base defaults to `merge-base HEAD <this>`. */
 export const DEFAULT_BASE_BRANCH = "main-rc";
 
+/**
+ * Fast-suite scope for `mise run test:affected` (issue #462).
+ *
+ * The service vitest suite is the slow part of `check` and cannot be
+ * affected by a web-only change (nothing outside `packages/web`
+ * imports from it; shared is only consumed, never affected, by web
+ * code). So when every changed path sits under `packages/web/` the
+ * fast suite skips the service AND shared vitest suites but still runs
+ * lint and typecheck for all packages (cheap; catches shared-type
+ * breaks) plus the web vitest suite.
+ *
+ * Anything else — `packages/shared`, `packages/service`, `prompts/`,
+ * root config (`package.json`, `mise.toml`, `tsconfig*`, lockfile),
+ * `scripts/`, `fixtures/`, `docs/`, `extension/`, an empty diff — runs
+ * the full `check` as before. Docs-only diffs stay full deliberately:
+ * conservative, and clearly safe is not worth proving per path.
+ */
+export const FAST_SCOPE_WEB_ONLY = "web-only";
+export const FAST_SCOPE_FULL = "full";
+
+/**
+ * Pick the fast-suite scope for a list of changed repo-relative paths.
+ *
+ * @param {string[]} changedPaths repo-relative paths (any separator)
+ * @returns {{scope: "web-only" | "full", reason: string}}
+ */
+export function selectFastScope(changedPaths) {
+  const paths = (changedPaths ?? []).map(normalizeRel).filter(Boolean).sort();
+  if (paths.length === 0) {
+    return {
+      scope: FAST_SCOPE_FULL,
+      reason: "no changed paths (empty diff): running the full check",
+    };
+  }
+  const outside = paths.filter(
+    (p) => !(p === "packages/web" || p.startsWith("packages/web/"))
+  );
+  if (outside.length === 0) {
+    return {
+      scope: FAST_SCOPE_WEB_ONLY,
+      reason:
+        `all ${paths.length} changed path(s) under packages/web/: ` +
+        "skipping the service and shared vitest suites",
+    };
+  }
+  const shown = outside.slice(0, 5).join(", ");
+  const more = outside.length > 5 ? ` (+${outside.length - 5} more)` : "";
+  return {
+    scope: FAST_SCOPE_FULL,
+    reason:
+      `${outside.length} changed path(s) outside packages/web/ ` +
+      `(${shown}${more}): running the full check`,
+  };
+}
+
 /** `fixtures/` + the static-demo entry that bakes the fixture in. */
 const DEMO_PATHS = ["fixtures/", "packages/web/src/demo.ts"];
 

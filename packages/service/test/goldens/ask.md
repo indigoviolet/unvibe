@@ -24,6 +24,8 @@ card:c-problem#pb1
 
 (no changes)
 
+Only hunks this thread is about are listed by ID above; the count line covers the rest. Fetch current code with get_hunk/get_code before relying on what you saw earlier.
+
 ## The question
 
 Does Requests see the raw value?
