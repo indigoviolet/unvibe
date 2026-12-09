@@ -1193,13 +1193,13 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       // A lone opening comment shows no reply count.
       await expect.soft(lone.locator("[data-count]")).toHaveCount(0);
       // The comment's first line starts on the avatar's line; later lines
-      // wrap back to the thread padding.
+      // stay in the content column (grid, never under the avatar).
       const loneGeo = await firstLineGeometry(loneReply);
       expect(loneGeo).not.toBeNull();
       expect.soft(Math.abs(loneGeo!.dTop)).toBeLessThanOrEqual(6);
       expect.soft(loneGeo!.firstLeft).toBeGreaterThanOrEqual(loneGeo!.avRight - 2);
       expect.soft(loneGeo!.lines).toBeGreaterThan(1);
-      expect.soft(loneGeo!.pLeft).toBeLessThan(loneGeo!.avRight - 2);
+      expect.soft(Math.abs(loneGeo!.pLeft - loneGeo!.firstLeft), "later lines stay in the content column").toBeLessThanOrEqual(2);
     });
 
     let commentId = "";
@@ -1234,7 +1234,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       expect.soft(Math.abs(ansGeo!.dTop)).toBeLessThanOrEqual(6);
       expect.soft(ansGeo!.firstLeft).toBeGreaterThanOrEqual(ansGeo!.avRight - 2);
       if (ansGeo!.lines > 1) {
-        expect.soft(ansGeo!.pLeft).toBeLessThan(ansGeo!.avRight - 2);
+        expect.soft(Math.abs(ansGeo!.pLeft - ansGeo!.firstLeft), "later lines stay in the content column").toBeLessThanOrEqual(2);
       }
     });
 

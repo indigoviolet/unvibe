@@ -842,11 +842,14 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
       {/* Issue #364: one turn per reply — a question and its answer are
           one stored reply, so each `.turn` is one deletable unit with
           space + a divider between turns (never inside one). */}
-      {replies.map((r) => {
+      {replies.map((r, i) => {
         // Posted threads never lose replies to GitHub; a filling reply
         // can't go either (a landing job must find its turn).
         const filling = r.jobId !== undefined || (r.working ?? null) !== null;
         const deleteDisabled = posted || filling;
+        // Issue #457: the thread's first turn owns the in-flow bar slot
+        // (its bar would otherwise float over the quote line's actions).
+        const turnClass = i === 0 ? "turn first-turn" : "turn";
         const onDeleteReply = (): void => {
           api.deleteReply(reviewId, thread.id, r.id).catch((err: unknown) => {
             toast(`Couldn't delete the reply: ${friendlyError(err)}`);
@@ -857,7 +860,7 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
         // tombstone keeps the reply's id so in-thread links still land.
         if (!isLiveReply(r)) {
           return (
-            <div className="turn" data-turn={r.id} key={r.id}>
+            <div className={turnClass} data-turn={r.id} key={r.id}>
               <div
                 className="spike-reply tombstone"
                 id={r.id}
@@ -886,7 +889,7 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
         }
         if (r.kind === "comment" || r.kind === "persona") {
           return (
-            <div className="turn" data-turn={r.id} key={r.id}>
+            <div className={turnClass} data-turn={r.id} key={r.id}>
               <CommentReplyView reply={r} threadId={thread.id} flash={flashId === r.id} onLink={scrollToReply} onDelete={onDeleteReply} deleteDisabled={deleteDisabled} />
             </div>
           );
@@ -895,7 +898,7 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
         // answer as the reply directly under it (no stored change).
         if (isAskWithQuestion(r)) {
           return (
-            <div className="turn" data-turn={r.id} key={r.id}>
+            <div className={turnClass} data-turn={r.id} key={r.id}>
               <AskQuestionView reply={r} flash={flashId === `${r.id}-question`} onDelete={onDeleteReply} deleteDisabled={deleteDisabled} />
               <AgentReplyView
                 reviewId={reviewId}
@@ -914,7 +917,7 @@ export function ThreadView({ reviewId, thread, lookupPage, onOpenPage, onFollowU
           );
         }
         return (
-          <div className="turn" data-turn={r.id} key={r.id}>
+          <div className={turnClass} data-turn={r.id} key={r.id}>
             <AgentReplyView
               reviewId={reviewId}
               thread={thread}
