@@ -205,7 +205,7 @@ test.describe("L12 extension PR button", () => {
   let userDataDir = "";
 
   test.beforeAll(async () => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l12-repo-"));
     await makeScratchRepo(repoDir);
     await git(repoDir, "remote", "add", "origin", `https://github.com/${OWNER}/${NAME}.git`);

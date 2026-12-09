@@ -389,7 +389,7 @@ test.describe("L11 side panel over two repos", () => {
   };
 
   test.beforeAll(async () => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const serviceDir = tmp("unvibe-l11panel-service-");
     const clientDir = tmp("unvibe-l11panel-client-");
     const makeRepo = async (dir: string, owner: string, name: string, file: string, body: string): Promise<void> => {
