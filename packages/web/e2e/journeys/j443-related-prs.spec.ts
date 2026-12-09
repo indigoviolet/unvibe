@@ -76,7 +76,7 @@ function service(): RunningService {
 
 test.describe("J443 related PRs card", () => {
   test("stored related PRs and the reader prompt section", async () => {
-    test.setTimeout(300_000);
+    test.setTimeout(120_000); // Reader-job settle (measured ~1 s).
     const s = service();
     await waitRelatedReaderDone(s, reviewId);
     await test.step("snapshot stores the stack chain plus both references in order", async () => {
@@ -107,7 +107,7 @@ test.describe("J443 related PRs card", () => {
   });
 
   test("guide shows the Related PRs card with GitHub links in order", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(120_000); // Reader-job settle (measured ~1 s).
     const s = service();
     await waitRelatedReaderDone(s, reviewId);
     await test.step("card sits right after The problem with links in stack-then-reference order", async () => {

@@ -110,7 +110,6 @@ test.describe("L9 settings CRUD", () => {
   }
 
   test("limits persist with inline invalid; full access on/off with front-page marker", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     await page.goto(`${s.origin}/settings?token=${s.token}`);
     await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible({ timeout: 30_000 });
@@ -178,7 +177,6 @@ test.describe("L9 settings CRUD", () => {
   });
 
   test("tabs switch, ?tab= deep links land, #section links redirect, edits survive tab switches", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await page.goto(`${s.origin}/settings?token=${s.token}`);
     const tabs = page.getByRole("tablist", { name: "Settings sections" });
@@ -207,7 +205,6 @@ test.describe("L9 settings CRUD", () => {
   });
 
   test("prompts list all templates; the debug page expands them", async ({ page }) => {
-    test.setTimeout(180_000);
     const s = service();
     await page.goto(`${s.origin}/settings?token=${s.token}`);
     await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible();
@@ -259,7 +256,6 @@ test.describe("L9 settings CRUD", () => {
   });
 
   test("doctor page: breadcrumb through Settings, service/PATH/tool detail with copy, display names", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await page.goto(`${s.origin}/doctor?token=${s.token}`);
     const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
@@ -299,7 +295,6 @@ test.describe("L9 settings CRUD", () => {
   });
 
   test("appearance theme persists server-side and applies before first paint", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     await page.goto(`${s.origin}/settings?token=${s.token}`);
     await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible({ timeout: 30_000 });
@@ -356,7 +351,6 @@ test.describe("L9 settings CRUD", () => {
   });
 
   test("saving the Guide model leaves small on its live default (issue #404)", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     await page.goto(`${s.origin}/settings?token=${s.token}`);
     await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible({ timeout: 30_000 });
@@ -393,7 +387,7 @@ test.describe("L9 settings CRUD", () => {
   });
 
   test("repos add/remove + invalid + remove takes its reviews (#428); data reset last", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     const s = service();
     await page.goto(`${s.origin}/settings?token=${s.token}`);
     await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible({ timeout: 30_000 });
@@ -534,7 +528,7 @@ test.describe("L9 settings screens, start rows and PR badges", () => {
   });
 
   test("settings screens: one card each, compact rows, no stale commentary", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(120_000);
     if (!svc) throw new Error("no service");
     await page.goto(`${svc.origin}/settings?token=${svc.token}`);
     await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible({ timeout: 30_000 });
@@ -625,7 +619,7 @@ test.describe("L9 settings screens, start rows and PR badges", () => {
   });
 
   test("start page rows align; PR icons on the PR review, Remove popover keeps the row still", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     await page.goto(`${svc.origin}/?token=${svc.token}`);
     await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible({ timeout: 30_000 });
@@ -858,7 +852,6 @@ test.describe("L9 release notes", () => {
   });
 
   test("Version shows only per-channel notes (no current-build block)", async ({ page }) => {
-    test.setTimeout(180_000);
     if (!svc) throw new Error("no service");
 
     await page.goto(`${svc.origin}/settings?token=${svc.token}`);
@@ -902,7 +895,6 @@ test.describe("L9 mock-only update rollback (update-picker)", () => {
   });
 
   test("failed switch rolls back with a reason and stays on release", async ({ page }) => {
-    test.setTimeout(60_000);
     await page.getByTestId("version-picker-toggle").click();
     await expect(page.getByTestId("version-picker-toggle")).toBeChecked();
     await expect(page.locator('[data-testid="update-channel"]')).not.toHaveCount(0);

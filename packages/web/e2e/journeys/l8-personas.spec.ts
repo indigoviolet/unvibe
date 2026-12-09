@@ -169,7 +169,6 @@ test.describe("L8 personas settings", () => {
   });
 
   test("add, edit and delete a custom persona", async ({ page }) => {
-    test.setTimeout(180_000);
     const s = service();
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -234,7 +233,6 @@ test.describe("L8 personas settings", () => {
   });
 
   test("model persists, effort stays Default with no agent (j11 Models half)", async ({ page }) => {
-    test.setTimeout(240_000);
     const s = service();
     await page.goto(`${s.origin}/settings?token=${s.token}`);
     await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible({ timeout: 30_000 });
@@ -292,7 +290,6 @@ test.describe("L8 personas settings", () => {
   });
 
   test("model pickers show display names on the real service (j5 Models half)", async ({ page }) => {
-    test.setTimeout(60000);
     const s = service();
     await page.goto(`${s.origin}/settings?token=${s.token}`);
     await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible({ timeout: 20000 });
@@ -368,7 +365,7 @@ test.describe("L8 persona runs on cards", () => {
   }
 
   test("persona run on a card, tabs, persona-tab Ask", async ({ page, context }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     await openReview(page);
 
@@ -495,7 +492,7 @@ test.describe("L8 persona runs on cards", () => {
   });
 
   test("Guide model + style lens flow into the next main run", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     // Issue #379: the fixed Guide owns the main model and a writing-style
     // lens. Editing both, then pressing Help me understand on the Guide
@@ -562,7 +559,7 @@ test.describe("L8 persona runs on cards", () => {
       await expect
         .soft.poll(
           async () => card.locator(".prose, .lst").first().innerText(),
-          { timeout: 90_000 },
+          { timeout: 60_000 },
         )
         .not.toBe(guideTextBefore);
       // The new slower job ran on the Guide's model…
@@ -720,7 +717,6 @@ test.describe("L8 pi provider", () => {
   });
 
   test("providers list pi; settings pickers offer it with models and effort; doctor reports it", async ({ page }) => {
-    test.setTimeout(180_000);
     if (!svc) throw new Error("no service");
     const s: RunningService = svc;
 
@@ -816,7 +812,7 @@ test.describe("L8 pi provider", () => {
   });
 
   test("a review runs on pi and the guide fills", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(120_000); // Guide run pinned to the fake pi (measured ~3 s).
     if (!svc) throw new Error("no service");
     // Self-contained: pin the Guide + small to the fake pi through the API
     // so this test never depends on the picker test above (and never
@@ -829,14 +825,13 @@ test.describe("L8 pi provider", () => {
       small: { provider: "pi", model: modelId, effort: "" },
     });
     expect(saved.status).toBe(200);
-    const reviewId = await createDemoReview(svc, 180_000);
+    const reviewId = await createDemoReview(svc, 60_000);
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
     await expect.soft(page.locator("#C-central")).toBeVisible({ timeout: 60_000 });
     await expect.soft(page.locator("#C-problem")).toBeVisible({ timeout: 60_000 });
   });
 
   test("without pi on PATH the pickers go back to claude/codex", async ({ page }) => {
-    test.setTimeout(120_000);
     // Deterministic absence whatever the machine has installed: an
     // override pointing nowhere hides the provider. Blocking stubs stand
     // in for claude/codex/pi so nothing real is reachable here either.

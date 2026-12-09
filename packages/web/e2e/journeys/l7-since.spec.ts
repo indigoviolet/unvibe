@@ -98,7 +98,7 @@ async function initTwoHunkRepo(): Promise<string> {
   return repoDir;
 }
 
-async function waitForGuideCards(svc: RunningService, reviewId: string, timeoutMs = 90_000): Promise<void> {
+async function waitForGuideCards(svc: RunningService, reviewId: string, timeoutMs = 60_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const snap = await apiJson(svc, "GET", `/api/reviews/${reviewId}`);
@@ -109,7 +109,7 @@ async function waitForGuideCards(svc: RunningService, reviewId: string, timeoutM
   }
 }
 
-async function waitForExplainPass(svc: RunningService, reviewId: string, timeoutMs = 90_000): Promise<void> {
+async function waitForExplainPass(svc: RunningService, reviewId: string, timeoutMs = 60_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let explainJob: { id: string; kind: string; state: string } | undefined;
   for (;;) {
@@ -149,7 +149,7 @@ test.describe("L7 explain-since (was j351 step 1)", () => {
   });
 
   test("Explain writes the Changes panel; citation opens the range diff; a menu re-run replaces it", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
     await expect(page.locator(appFile)).toBeVisible({ timeout: 60_000 });
@@ -301,7 +301,7 @@ test.describe("L7 explain-since (was j351 step 1)", () => {
   });
 
   test("the toolbar menu lists every commit newest first with the head disabled; picking runs Explain at once", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     const before = (await apiJson(svc, "GET", `/api/reviews/${reviewId}`)).json as {
       commits: { sha: string; subject: string }[];
@@ -470,7 +470,7 @@ echo "fake gh: unexpected call: $*" >&2; exit 1
   }
 
   test("one guide run stores the commit baseline and the delta hunk set", async () => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     const deadline = Date.now() + 120_000;
     for (;;) {
       const s = await snap();
@@ -491,7 +491,7 @@ echo "fake gh: unexpected call: $*" >&2; exit 1
   });
 
   test("Explain from the last GitHub review writes the panel", async ({ page }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     await page.goto(`${svc!.origin}/review/${reviewId}?token=${svc!.token}`);
     await expect(page.locator("#page .doc")).toBeVisible({ timeout: 60_000 });
     // No section yet and no new commits. The reviewer's last GitHub
@@ -562,7 +562,7 @@ test.describe("L7 new-commits dot; no stale anywhere", () => {
   });
 
   test("the dot offers Explain from the guide; after Explain the old guide is untouched and nothing is stale", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
@@ -650,7 +650,7 @@ test.describe("L7 refresh with new commits", () => {
   });
 
   test("refresh recounts the dot, reviewed clears only on the changed hunk", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
     await expect(page.locator(appFile)).toBeVisible({ timeout: 60_000 });
@@ -710,7 +710,7 @@ test.describe("L7 refresh with new commits", () => {
   });
 
   test("#112 a code citation outside the diff is re-anchored after refresh", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     // helper.py lands on main and feature rebases onto it: at both heads
     // it is outside the PR diff (the PR only touches src-app.py).
     await git(repoDir, "checkout", "main");
@@ -853,7 +853,7 @@ test.describe("L7 section citation into a folded doc hunk", () => {
   });
 
   test("a section citation into a folded doc hunk unfolds and reveals it with no toast", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     // The doc hunk's head id, then a stop-seed-restart (the #112
     // pattern): the Since section cites the doc hunk and the hunk
@@ -966,7 +966,7 @@ test.describe("L7 refresh carry-over", () => {
   });
 
   test("one-version, one-commit review: no Explain row; head X is a 409", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     // A fresh review on the same repo: a single version, no section,
     // no new commits.
@@ -991,7 +991,7 @@ test.describe("L7 refresh carry-over", () => {
   });
 
   test("cards, a comment and reviewed state survive a refresh; the changed hunk reopens", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
     await expect(page.locator(appFile)).toBeVisible({ timeout: 60_000 });
@@ -1123,7 +1123,6 @@ test.describe("L7 version settings and update system", () => {
   }
 
   test("version picker lists fake channels; switching from a source checkout 409s", async ({ page }) => {
-    test.setTimeout(180_000);
     const s = service();
     await page.goto(`${s.origin}/settings?token=${s.token}`);
     await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible({ timeout: 30_000 });
@@ -1199,7 +1198,6 @@ test.describe("L7 version settings and update system", () => {
   });
 
   test("release build with a newer release: icon shows, links to Version", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await stageChannels(
       s,
@@ -1221,7 +1219,6 @@ test.describe("L7 version settings and update system", () => {
   });
 
   test("up to date: no icon", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await stageChannels(
       s,
@@ -1237,7 +1234,6 @@ test.describe("L7 version settings and update system", () => {
   });
 
   test("preview build with a release published later: icon shows", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await stageChannels(
       s,
@@ -1289,7 +1285,6 @@ test.describe("L7 version settings and update system", () => {
   });
 
   test("toggle hides previews while releases stay (#231)", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await stageChannels(
       s,
@@ -1336,7 +1331,6 @@ test.describe("L7 version settings and update system", () => {
   });
 
   test("toggle on lists previews with the Installed badge; reload keeps it on (#403)", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await stageChannels(
       s,
@@ -1377,7 +1371,6 @@ test.describe("L7 version settings and update system", () => {
   });
 
   test("a settings change under the page snaps the toggle to the saved value (#403)", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     await stageChannels(
       s,
@@ -1430,7 +1423,6 @@ test.describe("L7 version settings and update system", () => {
   });
 
   test("failed check: no icon, no error UI, Version panel names the failure", async ({ page }) => {
-    test.setTimeout(120_000);
     // A service whose fake updater fails the list: the panel names the
     // failure instead of hanging or erroring the page.
     const failDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l7vfail-"));
@@ -1463,7 +1455,6 @@ test.describe("L7 version settings and update system", () => {
   });
 
   test("format-changing target warns in one line; no Export drafts without drafts", async ({ page }) => {
-    test.setTimeout(120_000);
     const s = service();
     mkdirSync(path.join(dataDir, "update"), { recursive: true });
     writeFileSync(

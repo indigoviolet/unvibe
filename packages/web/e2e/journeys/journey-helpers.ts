@@ -283,7 +283,7 @@ export function createSeededDemoReview(dataDir: string, reviewId = "seeded-demo"
 }
 
 /** Create the bundled demo review and wait until its guide has content. */
-export async function createDemoReview(svc: RunningService, timeoutMs = 90_000): Promise<string> {
+export async function createDemoReview(svc: RunningService, timeoutMs = 60_000): Promise<string> {
   const created = await apiJson(svc, "POST", "/api/reviews", { repoId: "demo" });
   if (created.status !== 201 && created.status !== 200 && created.status !== 202) throw new Error(`demo create failed: ${created.status}`);
   const reviewId = (created.json as { review: { id: string } }).review.id;

@@ -186,7 +186,7 @@ test.describe("J444 typing never loses characters", () => {
   test("an older echo arriving after typing stops keeps every character", async ({
     page,
   }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(60_000);
     const s = service();
     await openReview(page, s, "j444-typing");
     const { box } = await commentThreadOnGuide(page, s, "j444-typing", "spaces and tabs");
@@ -224,7 +224,6 @@ test.describe("J444 typing never loses characters", () => {
   });
 
   test("a draft survives reload; Discard clears it", async ({ page }) => {
-    test.setTimeout(180_000);
     const s = service();
     await openReview(page, s, "j444-race");
     const { box } = await commentThreadOnGuide(page, s, "j444-race", "spaces and tabs");

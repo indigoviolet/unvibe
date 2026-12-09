@@ -72,7 +72,6 @@ test.describe("L15 top-bar visual pass", () => {
   }
 
   test("review-bar icon buttons are borderless; the PR chip keeps its box", async ({ page }) => {
-    test.setTimeout(120_000);
     await openReview(page);
     const bar = page.locator("#reviewbar");
     // Every button the issue lists that the demo review shows (Re-do
@@ -175,7 +174,6 @@ test.describe("L15 top-bar visual pass", () => {
   }
 
   test("icons draw from the Tabler 24-grid at 16px", async ({ page }) => {
-    test.setTimeout(120_000);
     await openReview(page);
     // Review-bar icons: every one is a 24-grid Tabler drawing sized 16px
     // (the old set was a 16-grid at 14px).
@@ -251,7 +249,6 @@ test.describe("L15 PR review bar", () => {
 
   test("re-do is borderless; the PR chip keeps its box", async ({ page }) => {
     if (!svc) throw new Error("no service");
-    test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
     const bar = page.locator("#reviewbar");

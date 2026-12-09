@@ -471,7 +471,7 @@ test.describe("static-demo sync", () => {
   }
 
   test("guide cards match between the static demo and the replay service", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(180_000); // Full guide regen on the replay service (measured ~7 s).
     if (!syncSvc) throw new Error("not started");
     const expandAll = async (): Promise<void> => {
       for (let i = 0; i < 12; i++) {
@@ -495,7 +495,7 @@ test.describe("static-demo sync", () => {
           // Issue #405 drops the buildup card: 3 guide cards + 4 filled go-deeper cards.
           return !!root && root.cards.length >= 7 && root.cards.every((c) => !c.pending && c.blocks.length > 0);
         },
-        { timeout: 300_000 },
+        { timeout: 120_000 },
       )
       .toBe(true);
     const fromService = await guideCardTexts(page);
@@ -513,7 +513,7 @@ test.describe("static-demo sync", () => {
   });
 
   test("a recorded Explain matches between the static demo and the replay service", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!syncSvc) throw new Error("not started");
     // The re-recorded explain patterns name rendered card text, so both
     // sides resolve the same obs-fold recording.
@@ -527,7 +527,7 @@ test.describe("static-demo sync", () => {
       await selectText(page, "#C-problem", "line break followed by spaces or a tab");
       await page.locator('#selbar [data-act="explain"]').click();
       const first = page.locator("#C-problem section.ithread[data-thread] .exp-b").first();
-      await expect(first).toContainText(/obs-fold|RFC 9112/i, { timeout: 90_000 });
+      await expect(first).toContainText(/obs-fold|RFC 9112/i, { timeout: 60_000 });
       await expect(page.locator("#C-problem .working")).toHaveCount(0, { timeout: 60_000 });
       answers.push(norm(await first.innerText()));
     }
@@ -535,7 +535,7 @@ test.describe("static-demo sync", () => {
   });
 
   test("an on-demand hunk summary matches between the static demo and the replay service", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(60_000);
     if (!syncSvc) throw new Error("not started");
     const summaries: string[] = [];
     for (const base of [`${syncSvc.origin}/review/${syncReviewId}?token=${syncSvc.token}`, `${origin()}/#/review/demo`]) {
@@ -599,7 +599,7 @@ test.describe("static-demo sync", () => {
       }
       await expect(hunk.getByRole("button", { name: "Summarize" })).toBeVisible({ timeout: 30_000 });
       await hunk.getByRole("button", { name: "Summarize" }).click({ timeout: 30_000 });
-      await expect(idle).toBeVisible({ timeout: 90_000 });
+      await expect(idle).toBeVisible({ timeout: 60_000 });
       summaries.push(norm(await idle.innerText()));
     }
     expect(summaries[1], "static demo hunk summary").toBe(summaries[0]);

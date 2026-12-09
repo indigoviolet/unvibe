@@ -321,7 +321,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   }
 
   test("explain, ask, follow-up and nested explain stay flat; slower rewrites", async ({ page, context }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     // Our explain thread's id, captured at creation (the replay pipeline
     // can append suggestion threads between steps, so "last" is not ours).
@@ -380,7 +380,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await page.locator('#selbar [data-act="explain"]').click();
       // Same thread gains a second agent reply (flat, never nested boxes).
       await expect
-        .soft.poll(async () => exp.locator('[data-reply][data-kind="explain"], [data-reply][data-kind="ask"]').count(), { timeout: 90_000 })
+        .soft.poll(async () => exp.locator('[data-reply][data-kind="explain"], [data-reply][data-kind="ask"]').count(), { timeout: 60_000 })
         .toBeGreaterThanOrEqual(2);
       await expect.soft(exp.locator('[data-reply] .exp-b').nth(1)).not.toBeEmpty({ timeout: 60_000 });
       // The source reply hyperlinks to the new reply.
@@ -451,7 +451,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("adding a thread never moves the card text (#380)", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     // A fresh demo review: the first Explain on a card used to reserve the
     // margin-pill gutter on the spot, jumping the heading and body right.
@@ -498,7 +498,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("an Ask thread and a comment share one diff line", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     // Plain first paint (?nohl=1) keeps code text in whole nodes so the
     // single-range selection helper works on diff code.
@@ -519,7 +519,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await composer.getByRole("button", { name: "Ask" }).click();
       const thread = page.locator(`${file} section.ithread[data-thread]`, { hasText: "Why here?" });
       await expect.soft(thread).toBeVisible({ timeout: 30_000 });
-      await expect.soft(thread.locator(".exp-b").first()).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(thread.locator(".exp-b").first()).not.toBeEmpty({ timeout: 60_000 });
     });
 
     await test.step("a Comment on the same selection renders beside it", async () => {
@@ -554,7 +554,6 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("app-initiated scroll keeps the toolbar; a later scroll hides it (#147)", async ({ page }) => {
-    test.setTimeout(120_000);
     await openReview(page, "l4-explain");
     await selectText(page, "#C-central", "spaces and tabs");
     const bar = page.locator("#selbar");
@@ -580,7 +579,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("ask answers cite through the streamed patch path, never streamed text", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     await openReview(page, "l4-explain");
     await page.evaluate(() => {
       (window as unknown as { __m4seen?: { working: boolean; stream: boolean } }).__m4seen = {
@@ -624,7 +623,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("page card: Help me understand rewrites twice, then undo steps back", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     // Fresh seeded review: other tests in this file leave cards behind
     // whose own slower buttons would capture the unscoped clicks.
     await openReview(page, "l4-slower-page");
@@ -673,7 +672,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("conversation card: slower rewrites the reply, undo restores", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     await openReview(page, "l4-slower-conv");
 
@@ -730,7 +729,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("in-thread explanation survives reload with its highlight", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     let nestingId = "";
     await openReview(page, "l4-nesting");
@@ -762,7 +761,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       // …and Explain appends a reply in the same thread (flat, never nested).
       await page.locator('#selbar [data-act="explain"]').click();
       await expect
-        .soft.poll(async () => parent.locator('[data-reply][data-kind="explain"]').count(), { timeout: 90_000 })
+        .soft.poll(async () => parent.locator('[data-reply][data-kind="explain"]').count(), { timeout: 60_000 })
         .toBeGreaterThanOrEqual(2);
       await expect.soft(parent.locator('[data-reply] .exp-b').nth(1)).not.toBeEmpty({ timeout: 60_000 });
     });
@@ -781,7 +780,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("reader journey: slower rewrites, examples, undo, open as page, ask, go-deeper, contents", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(180_000); // Slow-replay rewrites + pending-count drain (measured ~20 s).
     const s = service();
     // Replay (#257): asserts the pipeline's auto-written go-deeper cards
     // (collapsed until opened) and a pending Generate, which only the
@@ -907,7 +906,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("diff pane: explain opens pinned; close, mark, reopen, delete (#204)", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     // Our thread's id, captured at creation: never re-derived from the
     // annotation list (the replay pipeline can append suggestion threads
@@ -931,7 +930,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       const cardId: string = (mk.json as { annotationId: string }).annotationId;
       expect(cardId).toBeTruthy();
       diffCardId = cardId;
-      const deadline = Date.now() + 90_000;
+      const deadline = Date.now() + 60_000;
       for (;;) {
         const res = await apiJson(s, "GET", "/api/reviews/l4-diff");
         const anns = ((res.json as { annotations: { id: string; replies: { blocks: unknown[] }[] }[] }).annotations ?? []);
@@ -1029,7 +1028,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await parent.locator('textarea[aria-label="Reply"]').fill("Why is this here?");
       await parent.getByRole("button", { name: "Reply", exact: true }).click();
       await expect
-        .soft.poll(async () => parent.locator('[data-reply][data-kind="ask"]').count(), { timeout: 90_000 })
+        .soft.poll(async () => parent.locator('[data-reply][data-kind="ask"]').count(), { timeout: 60_000 })
         .toBeGreaterThanOrEqual(1);
       await expect.soft(parent).not.toHaveClass(/floating/);
       await parent.getByRole("button", { name: "Close" }).click();
@@ -1038,7 +1037,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("flat threads: ask, explain-inside, Reply, link, collapse-all", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -1095,7 +1094,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await page.locator('#selbar [data-act="explain"]').click();
       await expect
         .soft.poll(async () => (await threads(s, reviewId)).find((t) => t.id === threadId)?.replies.length ?? 0, {
-          timeout: 90_000,
+          timeout: 60_000,
         })
         .toBeGreaterThanOrEqual(2);
       await expect.soft(thread.locator('[data-reply][data-kind="explain"]').first()).toBeVisible({ timeout: 30_000 });
@@ -1178,7 +1177,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("inline avatars and replies-after-first counts (#331, #315, #457)", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -1235,12 +1234,12 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await comment.getByRole("button", { name: "Reply", exact: true }).click();
       await expect
         .soft.poll(async () => (await threads(s, reviewId)).find((t) => t.id === commentId)?.replies.length ?? 0, {
-          timeout: 90_000,
+          timeout: 60_000,
         })
         .toBe(2);
       await expect.soft(comment.locator("[data-count]")).toHaveText("1 reply");
       const answer = comment.locator("[data-ask-answer]").first();
-      await expect.soft(answer.locator(".exp-b")).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(answer.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
       await expect.soft(answer.locator(":scope > .av.ai")).toBeVisible();
       await expect.soft(answer.locator(".kind")).toHaveCount(0);
       await expect.soft(answer.locator(".ans-q")).toHaveCount(0);
@@ -1264,7 +1263,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("reply chrome: controls never overlap, chips never empty, avatars top-aligned (#336, #457)", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -1288,7 +1287,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await thread.getByRole("button", { name: "Reply", exact: true }).click();
       await expect
         .soft.poll(async () => (await threads(s, reviewId)).find((t) => t.id === threadId)?.replies.length ?? 0, {
-          timeout: 90_000,
+          timeout: 60_000,
         })
         .toBe(2);
       // Explain "Fold" inside the thread appends a prose-first explain reply
@@ -1298,11 +1297,11 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await page.locator('#selbar [data-act="explain"]').click();
       await expect
         .soft.poll(async () => (await threads(s, reviewId)).find((t) => t.id === threadId)?.replies.length ?? 0, {
-          timeout: 90_000,
+          timeout: 60_000,
         })
         .toBe(3);
       const expl = thread.locator('[data-reply][data-kind="explain"]').first();
-      await expect.soft(expl.locator(".exp-b")).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(expl.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
       // No citation chip in the thread renders with empty text.
       const chips = thread.locator(".lk[data-refs]");
       const chipCount = await chips.count();
@@ -1316,7 +1315,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       const human = thread.locator('[data-reply][data-kind="comment"]').first();
       const answer = thread.locator("[data-ask-answer]").first();
       const expl = thread.locator('[data-reply][data-kind="explain"]').first();
-      await expect.soft(answer.locator(".exp-b")).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(answer.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
       await thread.evaluate((el) => el.scrollIntoView({ block: "start", inline: "nearest" }));
 
       const expectFullSecondLine = (
@@ -1431,7 +1430,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("follow-ups stay in one thread across a restart and an access-mode change", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     let s = service();
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -1516,7 +1515,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("a sent follow-up stays sent across a reload", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -1567,11 +1566,11 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("suggested question and comment: accept, edit and dismiss", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     const reviewId = await createDemoReview(s);
     // Wait until the critics' suggested comments have landed.
-    const deadline = Date.now() + 90_000;
+    const deadline = Date.now() + 60_000;
     for (;;) {
       const snap = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
       const anns = (snap.json as { annotations?: { replies?: { suggested?: boolean }[] }[] }).annotations ?? [];
@@ -1643,7 +1642,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await thread.getByRole("button", { name: "Reply", exact: true }).click();
       const askReply = thread.locator('[data-reply][data-kind="ask"]');
       await expect.soft(askReply).toBeVisible({ timeout: 30_000 });
-      await expect.soft(askReply.locator(".exp-b")).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(askReply.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
       // Accept: mark it for the PR.
       const markBtn = thread.getByRole("button", { name: "Add to Outbox" });
       if ((await markBtn.count()) > 0) {
@@ -1674,10 +1673,10 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("explain inside guide and diff threads appends in place", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(60_000);
     const s = service();
     const reviewId = await createDemoReview(s);
-    const deadline = Date.now() + 90_000;
+    const deadline = Date.now() + 60_000;
     for (;;) {
       const snap = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
       const anns = (snap.json as { annotations?: { id: string; openQuestion?: unknown; replies?: { suggested?: boolean }[] }[] }).annotations ?? [];
@@ -1710,7 +1709,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await expect.soft(thread).toBeVisible({ timeout: 60_000 });
       // The chip's own answer streams first; selecting mid-stream
       // loses the selection on re-render, so wait for it to land.
-      await expect.soft(thread.locator("[data-reply] .exp-b").first()).not.toBeEmpty({ timeout: 90_000 });
+      await expect.soft(thread.locator("[data-reply] .exp-b").first()).not.toBeEmpty({ timeout: 60_000 });
       await expect.soft(thread.locator(".working")).toHaveCount(0, { timeout: 60_000 });
       // The chip's question entry carries no comment anchor, so the
       // toolbar does not answer there (like any Ask question entry);
@@ -1733,7 +1732,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         return (((cur.json as { annotations?: { id: string; replies?: { kind: string }[] }[] }).annotations ?? []).find((a) => a.id === qid)?.replies ?? []) as { kind: string }[];
       };
       // No nested box: the same thread gains an Explain reply.
-      await expect.soft.poll(async () => (await repliesOf()).length, { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
+      await expect.soft.poll(async () => (await repliesOf()).length, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
       expect.soft((await repliesOf()).some((r) => r.kind === "explain")).toBe(true);
       // Still one thread on the page for this anchor (flat, never nested).
       await expect.soft(page.locator(`section.ithread[data-thread="${qid}"]`)).toHaveCount(1);
@@ -1771,7 +1770,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         const found = ((cur.json as { annotations?: { id: string; replies?: unknown[] }[] }).annotations ?? []).find((a) => a.id === ai.id);
         return found?.replies?.length ?? 0;
       };
-      await expect.soft.poll(repliesOf, { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
+      await expect.soft.poll(repliesOf, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
       const updated = await apiJson(s, "GET", `/api/reviews/${reviewId}`);
       const threadNow = ((updated.json as { annotations?: { id: string; replies?: { kind: string }[] }[] }).annotations ?? []).find((a) => a.id === ai.id)!;
       expect.soft((threadNow.replies ?? []).some((r) => r.kind === "explain")).toBe(true);
@@ -1780,7 +1779,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("thread polish: margin icon, reverse link, one composer, tombstone delete", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(120_000);
     const s = service();
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -1811,7 +1810,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await page.locator('#selbar [data-act="explain"]').click();
       await expect
         .soft.poll(async () => (await threads(s, reviewId)).find((t) => t.id === threadId)?.replies.length ?? 0, {
-          timeout: 90_000,
+          timeout: 60_000,
         })
         .toBe(2);
     });
@@ -1833,7 +1832,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await mine.getByRole("button", { name: "Reply", exact: true }).click();
       await expect
         .soft.poll(async () => (await threads(s, reviewId)).find((t) => t.id === threadId)?.replies.length ?? 0, {
-          timeout: 90_000,
+          timeout: 60_000,
         })
         .toBe(3);
       // Three turns render banded under one thread.
@@ -2146,7 +2145,6 @@ test.describe("L4 threads on the demo (fast replay)", () => {
   });
 
   test("reply footer: arrow links with inline code, no label, quote line links the anchor (#381, #457)", async ({ page }) => {
-    test.setTimeout(300_000);
     // The re-recorded answers that carry two follow-ups all open with
     // fused narration, which the repair turn replaces with the
     // single-follow-up fallback on replay — so no live answer can show
@@ -2511,7 +2509,7 @@ test.describe("L4 ask writing and recovery (slow replay)", () => {
   }
 
   test("while writing: no toolbar, no reply box, pinned; then the answer lands", async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(180_000); // Slow-replay writing-state capture (measured ~34 s).
     const s = service();
     // Ported from the tour's writing-state scene (#203): the slow replay
     // answers after the writing frame, so the writing state is catchable.
@@ -2542,7 +2540,7 @@ test.describe("L4 ask writing and recovery (slow replay)", () => {
   });
 
   test("failed follow-up shows Retry; retry lands a clean answer", async ({ page }) => {
-    test.setTimeout(420_000);
+    test.setTimeout(180_000); // Slow-replay refill after kill + restart (measured ~50 s).
     let s = service();
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -2624,7 +2622,7 @@ test.describe("L4 ask writing and recovery (slow replay)", () => {
   });
 
   test("the follow-up box keeps its input while pending; a typed draft survives failure and retry", async ({ page }) => {
-    test.setTimeout(420_000);
+    test.setTimeout(180_000); // Slow-replay refill after kill + restart (measured ~53 s).
     const s = service();
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -2677,7 +2675,7 @@ test.describe("L4 ask writing and recovery (slow replay)", () => {
   });
 
   test("a draft typed while pending survives a failure and its retry", async ({ page }) => {
-    test.setTimeout(420_000);
+    test.setTimeout(180_000); // Slow-replay refill after kill + restart (measured ~51 s).
     let s = service();
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -2760,7 +2758,7 @@ test.describe("L4 ask writing and recovery (slow replay)", () => {
   });
 
   test("closed mid-answer, failed, reopened: banner and Retry, then a clean answer", async ({ page }) => {
-    test.setTimeout(420_000);
+    test.setTimeout(180_000); // Slow-replay refill after kill + restart (measured ~50 s).
     let s = service();
     const reviewId = await createDemoReview(s);
     await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
@@ -2852,7 +2850,6 @@ test.describe("L4 no-agent state", () => {
   });
 
   test("agent controls fail visibly, plain controls keep working", async ({ page }) => {
-    test.setTimeout(300_000);
     const s = svc;
     if (!s) throw new Error("no service");
     const created = await apiJson(s, "POST", "/api/reviews", { repoId: "demo" });
