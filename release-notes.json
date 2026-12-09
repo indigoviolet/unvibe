@@ -1,0 +1,186 @@
+{
+  "channel": "release-debug",
+  "version": "0.0.25-debug",
+  "previousVersion": "0.0.24",
+  "commit": "aa83dd395e91ee811c12f99a6003676a2d166efa",
+  "previousCommit": "v0.0.24",
+  "dataFormat": 13,
+  "previousDataFormat": 12,
+  "dataResetNeeded": true,
+  "generatedAt": "2026-12-09T23:48:46.809Z",
+  "items": [
+    {
+      "number": 465,
+      "title": "Ask threads: answer bar must float (no reserved band between question and answer)",
+      "summary": "In Ask threads the answer now sits right under its question again: the empty band that held the answer's actions is gone. The actions (simpler, explain terms, diagram, redo, copy, delete) float at the answer's top-right as a small toolbar with its own background and border, only while you hover, focus or tap the answer.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/465",
+      "whatChanged": "In Ask threads the answer now sits right under its question again: the empty band that held the answer's actions is gone. The actions (simpler, explain terms, diagram, redo, copy, delete) float at the answer's top-right as a small toolbar with its own background and border, only while you hover, focus or tap the answer.",
+      "whatToTry": "Ask about a passage, then hover the answer: the toolbar appears over the gap above it without moving any text. Move away: no blank space remains.",
+      "caveats": "While shown, the toolbar may cover the right end of the question's last line."
+    },
+    {
+      "number": 464,
+      "title": "Back from a review needs two presses: opening a review pushes its history entry twice",
+      "summary": "Opening a review by clicking its title on the start page now adds one history entry instead of two, so one Back returns to the start page (before, the first Back seemed to do nothing). After a full-page Back the start page paints your kept review rows straight away instead of showing \"Loading reviews…\" first: rows kept before Unvibe learned your GitHub login were being dropped once the login arrived.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/464",
+      "whatChanged": "Opening a review by clicking its title on the start page now adds one history entry instead of two, so one Back returns to the start page (before, the first Back seemed to do nothing). After a full-page Back the start page paints your kept review rows straight away instead of showing \"Loading reviews…\" first: rows kept before Unvibe learned your GitHub login were being dropped once the login arrived.",
+      "whatToTry": "On the start page, click a review's title, then press Back once: you're on the start page with the rows already there."
+    },
+    {
+      "number": 463,
+      "title": "Start page row: live job chip (running · queued), same source as the review bar",
+      "summary": "Review rows on the start page now show the same live running · queued job chip as the review bar (for example 1 · 0 while a guide is being written), counted from the same job data, so the row and the bar always agree. The row updates in place as jobs start and finish, with no reload, and the chip disappears when nothing is running or queued. It replaces the processing dots; \"Guide didn't finish\" stays.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/463",
+      "whatChanged": "Review rows on the start page now show the same live running · queued job chip as the review bar (for example 1 · 0 while a guide is being written), counted from the same job data, so the row and the bar always agree. The row updates in place as jobs start and finish, with no reload, and the chip disappears when nothing is running or queued. It replaces the processing dots; \"Guide didn't finish\" stays.",
+      "whatToTry": "Open the demo, start a guide or Re-do it, then go back to the start page (or keep it open in another tab): the row's chip matches the review bar's and clears when the work is done.",
+      "caveats": "The start page's saved list of reviews is dropped once after updating, so the first visit lists rows fresh."
+    },
+    {
+      "number": 457,
+      "title": "Ask/conversation thread card: declutter (quote line, hover actions, follow-ups after the answer)",
+      "summary": "Ask and conversation threads are decluttered. The card name and ASK label are gone: the top row is one quote line (an up-arrow, then On \"…\" in italics) that jumps back to the passage when clicked (it replaces the eye button) and has a Show in guide tooltip. The thread's open, delete and close stay on the right. Question and answer avatars share one column, and wrapped lines stay in the text column. Each answer's actions (simpler, explain terms, diagram, redo, copy, delete) are hidden until you hover or focus that answer, then float above it without covering any text. Suggested follow-ups come after the answer as plain → links. Reviewer comment threads share the quote line, avatar column and hover bar.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/457",
+      "whatChanged": "Ask and conversation threads are decluttered. The card name and ASK label are gone: the top row is one quote line (an up-arrow, then On \"…\" in italics) that jumps back to the passage when clicked (it replaces the eye button) and has a Show in guide tooltip. The thread's open, delete and close stay on the right. Question and answer avatars share one column, and wrapped lines stay in the text column. Each answer's actions (simpler, explain terms, diagram, redo, copy, delete) are hidden until you hover or focus that answer, then float above it without covering any text. Suggested follow-ups come after the answer as plain → links. Reviewer comment threads share the quote line, avatar column and hover bar.",
+      "whatToTry": "Open the demo and ask about a passage. Click the quote line at the top of the thread (or Tab to it and press Enter): the passage is revealed and flashes. Hover an answer: its actions appear above it. Click a → follow-up link: it asks that question in the thread.",
+      "caveats": "Follow-up links in threads on guide cards, the diff and the PR description now ask the question; before, they did nothing in those places. On touch screens, tap an answer to show its actions. On explain threads (no question), the first answer's actions sit on the quote line's divider, just left of the thread's own buttons."
+    },
+    {
+      "number": 459,
+      "title": "Stacked PR after a base change: history menu claims hundreds of new commits; commits and diff use the wrong base",
+      "summary": "A stacked PR whose base PR was merged (the PR retargeted to main and rebased) now refreshes against main's current tip: the review shows only the PR's own commits and diff, not main's drift since the old merge-base. Refresh now fetches the PR's current base branch, and uses it before the stored one. When the guide's commit has left the branch, the history menu says \"The branch was rebased or its base changed since the guide was written\" instead of counting every listed commit as new.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/459",
+      "whatChanged": "A stacked PR whose base PR was merged (the PR retargeted to main and rebased) now refreshes against main's current tip: the review shows only the PR's own commits and diff, not main's drift since the old merge-base. Refresh now fetches the PR's current base branch, and uses it before the stored one. When the guide's commit has left the branch, the history menu says \"The branch was rebased or its base changed since the guide was written\" instead of counting every listed commit as new.",
+      "whatToTry": "Review a PR stacked on another one. Merge the base PR, retarget and rebase the stacked one, then Pull: the commit list and diff show only the stacked PR's own work, and the history button shows the rebased line with no dot.",
+      "caveats": "Changes since the guide aren't counted after a rebase; the menu still lists the commits so you can explain from any of them."
+    },
+    {
+      "number": 460,
+      "title": "Journeys: 300 s per-test timeouts hide failures (l4 specs burned 5 min each before failing)",
+      "summary": "Journeys: 300 s per-test timeouts hide failures (l4 specs burned 5 min each before failing)",
+      "url": "https://github.com/indigoviolet/unvibe/issues/460"
+    },
+    {
+      "number": 462,
+      "title": "test:affected: skip the service vitest suite when only packages/web changed",
+      "summary": "test:affected: skip the service vitest suite when only packages/web changed",
+      "url": "https://github.com/indigoviolet/unvibe/issues/462"
+    },
+    {
+      "number": 458,
+      "title": "Ask follow-up fails with \"Prompt is too long\": resumed/forked session over the 1M window",
+      "summary": "Follow-up questions in long Ask threads on big reviews no longer fail with the provider's \"Prompt is too long\" error. Before each Ask or follow-up, Unvibe now checks how big the inherited agent session really is (against a 1M-token window with 150k headroom) and starts from a fresh base or a fresh thread session (the thread's questions and answers replayed briefly) instead of resending everything. The shared base session is rebuilt with the existing thresholds as it grows, which never happened before. Agent tool results are capped at about 25k tokens with a note on how to narrow the request, and file reads page in 2000-line windows. Each thread's prompt lists only its own hunks plus a count of the rest. If a turn still overflows, the error says to start a new thread or lower Settings > Limits > Prompt size limit.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/458",
+      "whatChanged": "Follow-up questions in long Ask threads on big reviews no longer fail with the provider's \"Prompt is too long\" error. Before each Ask or follow-up, Unvibe now checks how big the inherited agent session really is (against a 1M-token window with 150k headroom) and starts from a fresh base or a fresh thread session (the thread's questions and answers replayed briefly) instead of resending everything. The shared base session is rebuilt with the existing thresholds as it grows, which never happened before. Agent tool results are capped at about 25k tokens with a note on how to narrow the request, and file reads page in 2000-line windows. Each thread's prompt lists only its own hunks plus a count of the rest. If a turn still overflows, the error says to start a new thread or lower Settings > Limits > Prompt size limit.",
+      "whatToTry": "On a large review, ask about a passage and keep asking follow-ups in the same thread: they keep answering. Open Debug to see the agent's tool results end with a truncation note when a file or page was too big.",
+      "caveats": "Defaults are unchanged (prompt size limit 400k). A rebuilt base costs one uncached base turn, the same as returning after the prompt cache expires."
+    },
+    {
+      "number": 461,
+      "title": "Working agreement: UI changes start from an HTML mockup that is the spec",
+      "summary": "Working agreement: UI changes start from an HTML mockup that is the spec",
+      "url": "https://github.com/indigoviolet/unvibe/issues/461"
+    },
+    {
+      "number": 454,
+      "title": "Storage overhaul 3 (batch B): summary columns, files out of the snapshot, DATA_FORMAT bump",
+      "summary": "Second half of the storage overhaul. Reviews no longer store their files inside the saved review (they are read from the per-version file table), so each save is about 11 times smaller (0.61 MB instead of 6.8 MB per guide build). The start page list reads small summary columns instead of opening every saved review: 4 ms typical while a guide builds (was 13 ms), 9 ms for the first list after a restart with 100 reviews. Job prompts and turn records are written once per turn instead of on every update (job bytes per guide build 7.1 MB to 2.5 MB). The start page orders reviews by when you last opened them; background work no longer moves a review to the top. A title passed when a review is created is kept when ingest finishes, and Refresh updates a PR review's title from GitHub. Five unused database tables are gone.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/454",
+      "whatChanged": "Second half of the storage overhaul. Reviews no longer store their files inside the saved review (they are read from the per-version file table), so each save is about 11 times smaller (0.61 MB instead of 6.8 MB per guide build). The start page list reads small summary columns instead of opening every saved review: 4 ms typical while a guide builds (was 13 ms), 9 ms for the first list after a restart with 100 reviews. Job prompts and turn records are written once per turn instead of on every update (job bytes per guide build 7.1 MB to 2.5 MB). The start page orders reviews by when you last opened them; background work no longer moves a review to the top. A title passed when a review is created is kept when ingest finishes, and Refresh updates a PR review's title from GitHub. Five unused database tables are gone.",
+      "whatToTry": "Open the start page, open an older review, go back: it moves to the top. Let a guide build in another review: the list order stays put. Open a review's Debug page → Jobs: prompts and turns are all there.",
+      "caveats": "RESET REQUIRED: this changes the stored data format (13). Existing data shows a full-page reset notice: export any Outbox drafts with its Export button, then click Reset (or run `unvibe reset-data`). The old data directory is moved aside, never deleted. The worst event-loop stall while a guide streams is about 0.14 s, above the 50 ms target; no storage work is behind it."
+    },
+    {
+      "number": 453,
+      "title": "Storage overhaul 2 (batch A): streaming writes, job store, WAL, caches",
+      "summary": "The service no longer stalls while a guide or answer streams. On a 100-review bench with a 150-file review, the worst stall dropped from 1.7 s to about 0.15 s, the reviews list answers in 13 ms typical (was 150 ms, up to 2.4 s) while a guide builds, and a guide build finishes in 5.7 s instead of 14.9 s. Reviews are kept parsed in memory (no more re-reading the whole review on every job event), saves are batched (21 instead of 118 per guide build), streamed text and job updates are much smaller on the wire, and the database uses write-ahead logging. Start-page reviews no longer show a false \"error\" guide status because of an old failed job. The Debug page has a new Performance tab (event-loop delay, memory, slow operations).",
+      "url": "https://github.com/indigoviolet/unvibe/issues/453",
+      "whatChanged": "The service no longer stalls while a guide or answer streams. On a 100-review bench with a 150-file review, the worst stall dropped from 1.7 s to about 0.15 s, the reviews list answers in 13 ms typical (was 150 ms, up to 2.4 s) while a guide builds, and a guide build finishes in 5.7 s instead of 14.9 s. Reviews are kept parsed in memory (no more re-reading the whole review on every job event), saves are batched (21 instead of 118 per guide build), streamed text and job updates are much smaller on the wire, and the database uses write-ahead logging. Start-page reviews no longer show a false \"error\" guide status because of an old failed job. The Debug page has a new Performance tab (event-loop delay, memory, slow operations).",
+      "whatToTry": "Open the start page and a few reviews while a guide is being written: lists and pages stay responsive. Open a review's Debug page → Performance.",
+      "caveats": "The database now writes alongside -wal and -shm files in the data directory; that is expected. The Debug jobs history still shows every job."
+    },
+    {
+      "number": 456,
+      "title": "Debug jobs view: lead token usage with the total input, not the uncached part",
+      "summary": "The Debug jobs view leads token usage with the total input: \"728k in (96.7% cached: 704k read · 24k written · 16 new) · 3k out\" instead of \"16 in · … · 704k read · 24k written\", where \"16 in\" read like the whole input. The same line is used on each job, each reply and the Totals. Also fixed: a review's Debug page opened directly named the review by its id instead of its repo and PR.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/456",
+      "whatChanged": "The Debug jobs view leads token usage with the total input: \"728k in (96.7% cached: 704k read · 24k written · 16 new) · 3k out\" instead of \"16 in · … · 704k read · 24k written\", where \"16 in\" read like the whole input. The same line is used on each job, each reply and the Totals. Also fixed: a review's Debug page opened directly named the review by its id instead of its repo and PR.",
+      "whatToTry": "Open a review's Debug page: each job line starts with its full input size."
+    },
+    {
+      "number": 450,
+      "title": "Reopening a built review shows the loading pane and branch title; keep the last snapshot",
+      "summary": "Reopening a review is instant: the browser keeps the last 20 opened reviews (IndexedDB) and paints the guide and the PR title at once, then refreshes them in the background. The title no longer flashes the branch name, and the loading pane no longer shows on reopen. A review page no longer fetches the whole reviews list (up to 5 list requests per open before, none now): the review's own data carries its repo, PR title, number, link, state and decision. The reviews list itself fetches jobs in one query instead of one per review.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/450",
+      "whatChanged": "Reopening a review is instant: the browser keeps the last 20 opened reviews (IndexedDB) and paints the guide and the PR title at once, then refreshes them in the background. The title no longer flashes the branch name, and the loading pane no longer shows on reopen. A review page no longer fetches the whole reviews list (up to 5 list requests per open before, none now): the review's own data carries its repo, PR title, number, link, state and decision. The reviews list itself fetches jobs in one query instead of one per review.",
+      "whatToTry": "Open a review, go back to the start page, open it again: the guide and PR title show at once. Reload a review page: same.",
+      "caveats": "The first open of each review after installing loads as before (nothing kept yet). A deleted review's kept copy is dropped."
+    },
+    {
+      "number": 455,
+      "title": "Full-access warning reads \"Reply it off in Settings → Access\"",
+      "summary": "The full-access warning on the Debug page reads \"Turn it off in Settings → Access\" again (it said \"Reply it off\"), and no longer shows a tooltip repeating itself over the jobs table.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/455",
+      "whatChanged": "The full-access warning on the Debug page reads \"Turn it off in Settings → Access\" again (it said \"Reply it off\"), and no longer shows a tooltip repeating itself over the jobs table.",
+      "whatToTry": "With full access on, open a review's Debug page."
+    },
+    {
+      "number": 452,
+      "title": "Storage overhaul 1: storage bench and main-rc baseline",
+      "summary": "Storage overhaul 1: storage bench and main-rc baseline",
+      "url": "https://github.com/indigoviolet/unvibe/issues/452"
+    },
+    {
+      "number": 449,
+      "title": "Opening a review toasts \"Couldn't check for new commits\"; refresh fails on open",
+      "summary": "Opening a review no longer shows \"Couldn't check for new commits\". The automatic check for new commits now waits until the review has finished opening (it used to fire while it was still loading, get refused, show that toast and never check), and it is silent if it fails. A manual Refresh that fails says why in plain words: \"Couldn't reach GitHub (gh: …)\" with gh's own error line (for example not logged in, command not found, no network), \"The PR's branch was deleted\", \"The review is still opening\", or the service's own message. Refresh also no longer fails with a raw parse error when gh prints something that isn't JSON, and it names a deleted PR branch instead of a git diff error.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/449",
+      "whatChanged": "Opening a review no longer shows \"Couldn't check for new commits\". The automatic check for new commits now waits until the review has finished opening (it used to fire while it was still loading, get refused, show that toast and never check), and it is silent if it fails. A manual Refresh that fails says why in plain words: \"Couldn't reach GitHub (gh: …)\" with gh's own error line (for example not logged in, command not found, no network), \"The PR's branch was deleted\", \"The review is still opening\", or the service's own message. Refresh also no longer fails with a raw parse error when gh prints something that isn't JSON, and it names a deleted PR branch instead of a git diff error.",
+      "whatToTry": "Open a few reviews: no toast. Press Refresh in the review bar: new commits are picked up, or a failure says what went wrong.",
+      "caveats": "If you still never see new commits picked up on open, press Refresh once and share the message it shows: it now names the cause."
+    },
+    {
+      "number": 447,
+      "title": "Start page: keep everything it loads and show it on first paint",
+      "summary": "The start page now shows everything it loaded last time as soon as it opens, then refreshes in the background: repos, every PR list (including pages loaded with Load more), the reviews list and its statuses, stack markers, readiness checks, the fetch note and the demo entry. A failed refresh keeps what is shown. Nothing previously loaded flashes blank or \"Loading…\" on a later visit, including on Refresh.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/447",
+      "whatChanged": "The start page now shows everything it loaded last time as soon as it opens, then refreshes in the background: repos, every PR list (including pages loaded with Load more), the reviews list and its statuses, stack markers, readiness checks, the fetch note and the demo entry. A failed refresh keeps what is shown. Nothing previously loaded flashes blank or \"Loading…\" on a later visit, including on Refresh.",
+      "whatToTry": "Open the start page, then reload it: the stack markers, lists and readiness show at once while the quiet refresh runs. Press Refresh: nothing clears.",
+      "caveats": "The first visit after installing loads from scratch once (the kept copy moved to a new format)."
+    },
+    {
+      "number": 446,
+      "title": "Raise the prompt budgets: base prompt cap 150k, whole-diff-inline threshold 80k",
+      "summary": "Two new settings in Settings → Limits: \"Prompt size limit\" (default 400,000 tokens) and \"Include full diff up to\" (default 200,000 tokens, up from 40,000). The defaults are sized for the 1M-window models Unvibe targets (Opus 5.5, Sonnet 5.5, muse spark, muse wonder), so large reviews get much more of their code and guide up front instead of trimmed summaries and tool fetches. Every action's shared context, the explain pass and the Debug page's shared-context view use the current values. The diff limit can't exceed the prompt size limit.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/446",
+      "whatChanged": "Two new settings in Settings → Limits: \"Prompt size limit\" (default 400,000 tokens) and \"Include full diff up to\" (default 200,000 tokens, up from 40,000). The defaults are sized for the 1M-window models Unvibe targets (Opus 5.5, Sonnet 5.5, muse spark, muse wonder), so large reviews get much more of their code and guide up front instead of trimmed summaries and tool fetches. Every action's shared context, the explain pass and the Debug page's shared-context view use the current values. The diff limit can't exceed the prompt size limit.",
+      "whatToTry": "Open Settings → Limits and see both rows. Lower \"Include full diff up to\" to a small number, save, and open Debug → shared context on a review: the source layer drops the full diff.",
+      "caveats": "272K-window models such as GPT can overflow on large reviews at these defaults: lower the prompt size limit (e.g. to 150,000) if you use them. If you previously saved the Limits section, your saved full-diff limit (e.g. 40,000) is kept; change it by hand to get the new default. Larger prompts cost more per action on large reviews."
+    },
+    {
+      "number": 444,
+      "title": "Typing in comment and chat boxes lags and loses characters",
+      "summary": "Typing in a Reply box no longer loses characters or lags. Unsent Reply and follow-up text is kept in this browser (localStorage), not saved to the service on every pause, so a slow save can no longer reset the box to older text and typing no longer re-renders the whole review. Drafts survive a reload, and Send or Discard clears them. The Outbox draft is still saved to the service (Submit posts it), with a guard so an older save never overwrites newer typing.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/444",
+      "whatChanged": "Typing in a Reply box no longer loses characters or lags. Unsent Reply and follow-up text is kept in this browser (localStorage), not saved to the service on every pause, so a slow save can no longer reset the box to older text and typing no longer re-renders the whole review. Drafts survive a reload, and Send or Discard clears them. The Outbox draft is still saved to the service (Submit posts it), with a guard so an older save never overwrites newer typing.",
+      "whatToTry": "Type quickly into a comment Reply box and pause mid-word: every character stays. Reload with text in the box: it is still there. Send or Discard: the box and the kept draft clear.",
+      "caveats": "Unsent reply drafts saved by older builds are dropped. Drafts are per browser."
+    },
+    {
+      "number": 445,
+      "title": "Shared context fails on large reviews: base pack over the prompt cap",
+      "summary": "Large reviews no longer fail Explain, Ask, Go deeper, examples, diagrams, Help me understand, personas, the explain pass or the Debug page's shared-context view with \"Review too large for a guide prompt\". The shared context is now budgeted as a whole: pinned code and the guide are measured first and the source gets what is left (stepping down from full to file list to counts as needed); if the guide and pins alone are too big, the guide's finding bodies are summarised, then later cards cut to titles, then oldest pins dropped, each with a note to the agent saying what was left out. Reviews that already fit see no change.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/445",
+      "whatChanged": "Large reviews no longer fail Explain, Ask, Go deeper, examples, diagrams, Help me understand, personas, the explain pass or the Debug page's shared-context view with \"Review too large for a guide prompt\". The shared context is now budgeted as a whole: pinned code and the guide are measured first and the source gets what is left (stepping down from full to file list to counts as needed); if the guide and pins alone are too big, the guide's finding bodies are summarised, then later cards cut to titles, then oldest pins dropped, each with a note to the agent saying what was left out. Reviews that already fit see no change.",
+      "whatToTry": "Open a large review (150+ files) and Explain a passage or Ask a question: it answers."
+    },
+    {
+      "number": 443,
+      "title": "Related PRs card: the PR's stack and the PRs it references, explained in the guide",
+      "summary": "A new Related PRs card, right after The problem, explains where this PR sits in its stack (what earlier PRs established, what this one adds, what later ones build next) and how PRs referenced in the description or diff (#123, owner/repo#123, PR links) relate to it: what each does and whether this PR depends on, completes, follows up on or replaces it. Each PR links to GitHub. The guide writes it in its existing call (no extra agent call), using each related PR's title, state, branches and a trimmed description (up to 10 PRs, about 600 characters each). Related PRs are fetched when the review opens and on Pull; a Pull does not rewrite an existing card, Re-do picks up changes. The start page's stack markers and the card share one stack source.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/443",
+      "whatChanged": "A new Related PRs card, right after The problem, explains where this PR sits in its stack (what earlier PRs established, what this one adds, what later ones build next) and how PRs referenced in the description or diff (#123, owner/repo#123, PR links) relate to it: what each does and whether this PR depends on, completes, follows up on or replaces it. Each PR links to GitHub. The guide writes it in its existing call (no extra agent call), using each related PR's title, state, branches and a trimmed description (up to 10 PRs, about 600 characters each). Related PRs are fetched when the review opens and on Pull; a Pull does not rewrite an existing card, Re-do picks up changes. The start page's stack markers and the card share one stack source.",
+      "whatToTry": "Open a review of a PR that is part of a stack, or whose description mentions another PR: the guide's second card is Related PRs, with links to each.",
+      "caveats": "Reviews opened before this build have no Related PRs card until you Re-do the guide."
+    }
+  ]
+}

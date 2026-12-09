@@ -1,0 +1,373 @@
+{
+  "recordedWith": {
+    "provider": "pi",
+    "model": "muse-spark-1.3-contributor"
+  },
+  "promptHash": "sha256:af3a247938c9d9f6abae3e14895b5a2af7f0615a1f69a42cad8b002583160985",
+  "recordings": [
+    {
+      "kind": "reader",
+      "file": "reader.md"
+    },
+    {
+      "kind": "critic",
+      "file": "critic.md"
+    },
+    {
+      "kind": "reader",
+      "key": "scratch-app",
+      "pattern": "src-app\\.py|def alpha",
+      "file": "reader-scratch-app.md"
+    },
+    {
+      "kind": "reader",
+      "key": "related-prs",
+      "pattern": "related-prs-marker",
+      "file": "reader-related-prs.md"
+    },
+    {
+      "kind": "reader",
+      "key": "shape-onecard-a",
+      "pattern": "shape-alpha-marker-one",
+      "file": "reader-shape-onecard-a.md"
+    },
+    {
+      "kind": "reader",
+      "key": "shape-onecard-b",
+      "pattern": "shape-beta-marker-two",
+      "file": "reader-shape-onecard-b.md"
+    },
+    {
+      "kind": "reader",
+      "key": "shape-repair-a",
+      "pattern": "shape_alpha\\.py:999",
+      "file": "reader-shape-full-a.md"
+    },
+    {
+      "kind": "reader",
+      "key": "shape-repair-b",
+      "pattern": "shape_beta\\.py:999",
+      "file": "reader-shape-still-short-b.md"
+    },
+    {
+      "kind": "explain-pass",
+      "file": "explain-pass.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "scratch-alpha",
+      "pattern": "h:src-app\\.py:025c48900cb5b0e9",
+      "file": "hunk-scratch-alpha.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "scratch-beta",
+      "pattern": "h:src-app\\.py:d05efa00b6269df8",
+      "file": "hunk-scratch-beta.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "related-hunk",
+      "pattern": "h:app\\.py:06a4817708701ec0",
+      "file": "hunk-related-prs.md"
+    },
+    {
+      "kind": "concept-page",
+      "key": "obs-fold",
+      "file": "concept-obs-fold.md"
+    },
+    {
+      "kind": "concept-page",
+      "key": "httpmessage",
+      "file": "concept-httpmessage.md"
+    },
+    {
+      "kind": "concept-page",
+      "key": "httpheaderdict",
+      "file": "concept-httpheaderdict.md"
+    },
+    {
+      "kind": "concept-page",
+      "key": "unfolding",
+      "file": "concept-unfolding.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "conn:0",
+      "file": "hunk-conn-0.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "conn:1",
+      "file": "hunk-conn-1.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "tconn:0",
+      "file": "hunk-tconn-0.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "tconn:1",
+      "file": "hunk-tconn-1.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "tconn:2",
+      "file": "hunk-tconn-2.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "tsock:0",
+      "file": "hunk-tsock-0.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "tsock:1",
+      "file": "hunk-tsock-1.md"
+    },
+    {
+      "kind": "hunk",
+      "key": "log:0",
+      "file": "hunk-log-0.md"
+    },
+    {
+      "kind": "go-deeper",
+      "key": "pattern",
+      "file": "go-deeper-pattern.md"
+    },
+    {
+      "kind": "go-deeper",
+      "key": "sync",
+      "file": "go-deeper-sync.md"
+    },
+    {
+      "kind": "go-deeper",
+      "key": "checks",
+      "file": "go-deeper-checks.md"
+    },
+    {
+      "kind": "go-deeper",
+      "key": "scope",
+      "file": "go-deeper-scope.md"
+    },
+    {
+      "kind": "examples",
+      "key": "problem",
+      "file": "examples-problem.md"
+    },
+    {
+      "kind": "examples",
+      "key": "central",
+      "file": "examples-central.md"
+    },
+    {
+      "kind": "examples",
+      "key": "g-pattern",
+      "file": "examples-g-pattern.md"
+    },
+    {
+      "kind": "examples",
+      "key": "g-sync",
+      "file": "examples-g-sync.md"
+    },
+    {
+      "kind": "diagram",
+      "key": "central",
+      "file": "diagram-central.md"
+    },
+    {
+      "kind": "persona",
+      "key": "central:second-opinion",
+      "file": "persona-central-second-opinion.md"
+    },
+    {
+      "kind": "slower",
+      "key": "problem:terms:1",
+      "file": "slower-problem-terms1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "central:terms:1",
+      "file": "slower-central-terms1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "decisions:terms:1",
+      "file": "slower-decisions-terms1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "g-pattern:terms:1",
+      "file": "slower-g-pattern-terms1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "g-sync:terms:1",
+      "file": "slower-g-sync-terms1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "g-checks:terms:1",
+      "file": "slower-g-checks-terms1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "g-scope:terms:1",
+      "file": "slower-g-scope-terms1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "f1-evidence:terms:1",
+      "file": "slower-f1-evidence-terms1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "f1-assessment:terms:1",
+      "file": "slower-f1-assessment-terms1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "central:1",
+      "file": "slower-central-press1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "central:2",
+      "file": "slower-central-press2.md"
+    },
+    {
+      "kind": "slower",
+      "key": "central:3",
+      "file": "slower-central-press3.md"
+    },
+    {
+      "kind": "slower",
+      "key": "g-pattern:1",
+      "file": "slower-g-pattern-press1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "expansion:1",
+      "file": "slower-expansion-press1.md"
+    },
+    {
+      "kind": "slower",
+      "key": "expansion:2",
+      "file": "slower-expansion-press2.md"
+    },
+    {
+      "kind": "slower",
+      "key": "persona:central:1",
+      "file": "slower-persona-central-1.md"
+    },
+    {
+      "kind": "explain",
+      "key": "obs-fold",
+      "pattern": "line break followed by spaces or a tab",
+      "file": "explain-obs-fold.md"
+    },
+    {
+      "kind": "explain",
+      "key": "set-cookie",
+      "pattern": "a folded Set-Cookie line stayed folded",
+      "file": "explain-set-cookie.md"
+    },
+    {
+      "kind": "explain",
+      "key": "http-headers",
+      "pattern": "cookie consumer such as Requests",
+      "file": "explain-http-headers.md"
+    },
+    {
+      "kind": "explain",
+      "key": "regex",
+      "pattern": "substitutes one space for the whole run",
+      "file": "explain-regex.md"
+    },
+    {
+      "kind": "explain",
+      "key": "message-rewrite",
+      "pattern": "the message rewrite only runs",
+      "file": "explain-message-rewrite.md"
+    },
+    {
+      "kind": "explain",
+      "key": "requests",
+      "pattern": "gives as the reason to keep",
+      "file": "explain-requests.md"
+    },
+    {
+      "kind": "explain",
+      "key": "order",
+      "pattern": "re-inserts the cleaned pairs in order",
+      "file": "explain-order.md"
+    },
+    {
+      "kind": "explain",
+      "key": "bare-lf",
+      "pattern": "take an early return",
+      "file": "explain-bare-lf.md"
+    },
+    {
+      "kind": "ask",
+      "key": "unfold-scope",
+      "pattern": "whitespace-before-colon scope in #1362 i|Why is the whitespace-before-colon case ",
+      "file": "ask-unfold-scope.md"
+    },
+    {
+      "kind": "ask",
+      "key": "bare-lf",
+      "pattern": "A value with a bare|Should a bare LF not followed by whitesp",
+      "file": "ask-bare-lf.md"
+    },
+    {
+      "kind": "ask",
+      "key": "cost",
+      "pattern": "delete-and-re-add pass over all headers|What does the delete-and-re-add cost on ",
+      "file": "ask-cost.md"
+    },
+    {
+      "kind": "ask",
+      "key": "identity",
+      "pattern": "the same message object|Is the rewritten message the same object",
+      "file": "ask-identity.md"
+    },
+    {
+      "kind": "ask",
+      "key": "regex",
+      "pattern": "avoids quadratic backtracking|What input would turn quadratic without ",
+      "file": "ask-regex.md"
+    },
+    {
+      "kind": "ask",
+      "key": "order",
+      "pattern": "interleaved duplicates|Only one unit test checks duplicates — i",
+      "file": "ask-order.md"
+    },
+    {
+      "kind": "ask",
+      "key": "cookie",
+      "pattern": "re-emit the raw CRLF|Which downstream consumer re-emits the r",
+      "file": "ask-cookie.md"
+    },
+    {
+      "kind": "ask",
+      "key": "two-spaces",
+      "pattern": "one  three|Is the double space here intended\\?",
+      "file": "ask-two-spaces.md"
+    },
+    {
+      "kind": "ask",
+      "key": "reject-vs-unfold",
+      "pattern": "An alternative is to normalize only the |Would rejecting folded headers be safer ",
+      "file": "ask-reject-vs-unfold.md"
+    },
+    {
+      "kind": "ask",
+      "key": "duplicates",
+      "pattern": "Only one unit test, with interleaved dup|Why does the rewrite depend on HTTPMessa",
+      "file": "ask-duplicates.md"
+    }
+  ]
+}
