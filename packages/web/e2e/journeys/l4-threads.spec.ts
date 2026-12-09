@@ -2176,7 +2176,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     await openReview(page, "l4-explain");
     const mine = page.locator('section.ithread[data-thread="x-seed"]');
     await expect(mine).toBeVisible({ timeout: 30_000 });
-    const firstAnswer = mine.locator("[data-ask-answer]").first();
+    const firstAnswer = mine.locator('[data-kind="ask"], [data-kind="explain"]').first();
     await expect(firstAnswer.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
 
     await test.step("no eye button; the quote line is the passage link", async () => {
@@ -2223,7 +2223,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       // land on focusable content or pin the bar via tap).
       await page.mouse.move(0, 0);
       await expect.soft(ctl).toBeHidden({ timeout: 10_000 });
-      await ctl.getByRole("button").first().evaluate((el) => (el as HTMLElement).focus());
+      // CSS selector, not getByRole: the role engine skips hidden
+      // elements, and this bar is hidden until the focus lands.
+      await ctl.locator("button").first().evaluate((el) => (el as HTMLElement).focus());
       await expect.soft(ctl).toBeVisible({ timeout: 10_000 });
     });
 
@@ -2233,12 +2235,14 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await box.fill("Does a cookie header change this?");
       await mine.getByRole("button", { name: "Reply", exact: true }).click();
       await expect
-        .soft.poll(async () => mine.locator("[data-ask-answer]").count(), { timeout: 90_000 })
+        .soft.poll(async () => mine.locator('[data-kind="ask"], [data-kind="explain"]').count(), { timeout: 90_000 })
         .toBeGreaterThanOrEqual(2);
       await expect.soft(mine.locator("[data-reply] .exp-b").last()).not.toBeEmpty({ timeout: 60_000 });
       // One bar per filled answer, each hidden until revealed.
-      const answers = mine.locator("[data-ask-answer]");
-      await expect.soft(mine.locator("[data-ask-answer] > .ctl")).toHaveCount(await answers.count(), { timeout: 30_000 });
+      const agentReplies = mine.locator('[data-kind="ask"], [data-kind="explain"]');
+      await expect
+        .soft(mine.locator('[data-kind="ask"] > .ctl, [data-kind="explain"] > .ctl'))
+        .toHaveCount(await agentReplies.count(), { timeout: 30_000 });
       // Follow-ups come after the answer as links, not dashed chips.
       const footer = mine.locator(".follow").first();
       await expect.soft(footer).toBeVisible({ timeout: 15_000 });
