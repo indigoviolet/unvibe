@@ -29,12 +29,14 @@
  * Guards kept: #204 (pinned threads open inline, never overlaying, no
  * pin control, persisted pinned); #293 (question as reviewer entry,
  * answer directly under it, no muted heading, no gap); #315 (no kind
- * chips — avatar only — with accessible names); #331 (avatar centres on
- * the first line, later lines wrap back); #336 (reply toolbar reveals on
- * hover only, never overlaps text, second line spans full width);
- * #364 (per-reply "Delete reply" vs thread "Delete thread", tombstone +
- * Undelete, margin icon, reverse link, turn bands, one composer with a
- * removable quote chip); #270/#271/#272 (failed follow-up banner +
+ * chips — avatar only — with accessible names); #331 (later lines wrap
+ * back; #457 replaced the centring with one top-aligned avatar column);
+ * #336 (reply toolbar reveals on hover only, never overlaps text,
+ * second line spans full width); #364 (per-reply "Delete reply" vs
+ * thread "Delete thread", tombstone + Undelete, margin icon, turn
+ * bands, one composer with a removable quote chip; #457 moved the
+ * reverse link onto the quote line); #457 (quote line, hover bar,
+ * arrow follow-ups); #270/#271/#272 (failed follow-up banner +
  * Retry, pending box keeps its draft, closed mid-answer records the
  * failure); #147 (app-initiated scroll keeps the toolbar, a later scroll
  * hides it); #203 (while writing: no toolbar, no reply box); #46 (no
@@ -146,7 +148,7 @@ async function firstLineGeometry(reply: Locator): Promise<{
   });
 }
 
-/** Reply chrome geometry (#336): avatar vs first-line centres, and the
+/** Reply chrome geometry (#336, #457): avatar top vs first-line top, and the
  * hover toolbar vs the first text line. The toolbar keeps its wrap space
  * while hidden, so its rect is measurable before hover; hover only
  * changes visibility. An agent reply is prose-first (text on the avatar's
@@ -154,6 +156,7 @@ async function firstLineGeometry(reply: Locator): Promise<{
  * fallback). One synchronous evaluate (atomic, #363 B1). */
 async function replyChrome(reply: Locator): Promise<{
   avCenter: number;
+  avTop: number;
   avBottom: number;
   firstCenter: number;
   firstTop: number;
@@ -210,6 +213,7 @@ async function replyChrome(reply: Locator): Promise<{
     const firstLine = merged[0]!;
     return {
       avCenter: (a.top + a.bottom) / 2,
+      avTop: a.top,
       avBottom: a.bottom,
       firstCenter: (firstLine.top + firstLine.bottom) / 2,
       firstTop: firstLine.top,
@@ -1158,7 +1162,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
   });
 
-  test("inline avatars and replies-after-first counts (#331, #315)", async ({ page }) => {
+  test("inline avatars and replies-after-first counts (#331, #315, #457)", async ({ page }) => {
     test.setTimeout(300_000);
     const s = service();
     const reviewId = await createDemoReview(s);
@@ -1200,7 +1204,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
 
     let commentId = "";
-    await test.step("a comment plus one answer shows '1 reply' with a centred avatar", async () => {
+    await test.step("a comment plus one answer shows '1 reply' with a top-aligned avatar", async () => {
       await selectAndClick(page, "#C-problem", "server", '[data-act="note"]');
       const composer2 = page.locator("#C-problem .ithread[data-pending-thread]");
       await expect.soft(composer2).toBeVisible({ timeout: 10_000 });
@@ -1244,7 +1248,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
   });
 
-  test("reply chrome: controls never overlap, chips never empty, avatars centred (#336)", async ({ page }) => {
+  test("reply chrome: controls never overlap, chips never empty, avatars top-aligned (#336, #457)", async ({ page }) => {
     test.setTimeout(300_000);
     const s = service();
     const reviewId = await createDemoReview(s);
@@ -1292,7 +1296,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       }
     });
 
-    await test.step("avatars centre on their first line; the hovered toolbar clears the text", async () => {
+    await test.step("avatars top-align with their first line; the hovered toolbar clears the text", async () => {
       const thread = page.locator(`#C-problem section.ithread[data-thread="${threadId}"]`);
       const human = thread.locator('[data-reply][data-kind="comment"]').first();
       const answer = thread.locator("[data-ask-answer]").first();
@@ -1326,17 +1330,19 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       const humanGeo = await replyChrome(human);
       expect(humanGeo, "human chrome measurable").not.toBeNull();
       expect.soft(humanGeo!.inline, "human comment flows inline").toBe(true);
+      // Issue #457: one avatar column — avatar top aligns with the
+      // first text line's top (no per-kind centring offsets).
       expect.soft(
-        Math.abs(humanGeo!.avCenter - humanGeo!.firstCenter),
-        "human avatar centred",
-      ).toBeLessThanOrEqual(2);
+        Math.abs(humanGeo!.avTop - humanGeo!.firstTop),
+        "human avatar top-aligned",
+      ).toBeLessThanOrEqual(3);
       const ansGeo = await replyChrome(answer);
       expect(ansGeo, "agent chrome measurable").not.toBeNull();
       if (ansGeo!.inline) {
         expect.soft(
-          Math.abs(ansGeo!.avCenter - ansGeo!.firstCenter),
-          "agent avatar centred",
-        ).toBeLessThanOrEqual(2);
+          Math.abs(ansGeo!.avTop - ansGeo!.firstTop),
+          "agent avatar top-aligned",
+        ).toBeLessThanOrEqual(3);
         expectFullSecondLine(ansGeo!, "agent answer");
       } else {
         expect.soft(
@@ -1355,14 +1361,14 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         "toolbar clear of first line",
       ).toBe(false);
       // The explain reply is prose-first by its recording: the agent
-      // avatar centres on its first line.
+      // avatar top-aligns with its first line.
       const explGeo = await replyChrome(expl);
       expect(explGeo, "explain chrome measurable").not.toBeNull();
       expect.soft(explGeo!.inline, "explain reply flows inline").toBe(true);
       expect.soft(
-        Math.abs(explGeo!.avCenter - explGeo!.firstCenter),
-        "explain avatar centred",
-      ).toBeLessThanOrEqual(2);
+        Math.abs(explGeo!.avTop - explGeo!.firstTop),
+        "explain avatar top-aligned",
+      ).toBeLessThanOrEqual(3);
       expectFullSecondLine(explGeo!, "explain reply");
     });
   });
@@ -1848,11 +1854,14 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await expect.soft(mine).toBeVisible({ timeout: 15_000 });
     });
 
-    await test.step("the reverse link scrolls to the highlight and flashes it", async () => {
+    await test.step("the quote line scrolls to the highlight and flashes it (#457)", async () => {
       const mine = page.locator(`#C-problem section.ithread[data-thread="${threadId}"]`);
-      const srcLink = mine.locator('[data-src-link]').first();
-      await expect.soft(srcLink).toBeVisible();
-      await srcLink.click();
+      // Issue #457: the whole quote line is the passage link — the
+      // per-answer eye button is gone.
+      await expect.soft(mine.locator('[data-src-link]')).toHaveCount(0);
+      const jump = mine.locator('[data-jump-thread]').first();
+      await expect.soft(jump).toBeVisible();
+      await jump.click();
       // Agent threads carry no inline highlight of their own, so the link
       // falls back to the margin marker's line and flashes that instead.
       const margin = page.locator(`[data-thr-margin~="${threadId}"]`);
@@ -2080,7 +2089,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     });
   });
 
-  test("reply footer: inline code chips, no label, icon reverse link (#381)", async ({ page }) => {
+  test("reply footer: arrow links with inline code, no label, quote line links the anchor (#381, #457)", async ({ page }) => {
     test.setTimeout(300_000);
     // The re-recorded answers that carry two follow-ups all open with
     // fused narration, which the repair turn replaces with the
@@ -2121,7 +2130,10 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     const footer = mine.locator(".follow").first();
     await expect(footer).toBeVisible({ timeout: 15_000 });
 
-    await test.step("chips render inline code with no literal backticks, and no label", async () => {
+    await test.step("follow-ups render as arrow links with inline code, and no label", async () => {
+      // Issue #457: thread follow-ups are plain arrow links after the
+      // answer (indented to the text column), not dashed chips — but
+      // the same buttons with the same inline-code labels.
       const chips = footer.locator("button");
       await expect.soft(chips).toHaveCount(2);
       const long = chips.filter({ hasText: "leave that value untouched" });
@@ -2130,14 +2142,113 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         expect.soft((await chip.innerText()).includes("`")).toBe(false);
       }
       await expect.soft(footer).not.toContainText("Follow up:");
+      const arrow = await long.evaluate((el) => getComputedStyle(el, "::before").content);
+      expect.soft(arrow).toContain("→");
     });
 
-    await test.step("the quoted-passage button is icon-only and carries the anchor link", async () => {
-      // Like the tour #381 frame: the button shows no label, just the
-      // icon, and names the anchor it would reveal.
-      const rev = mine.getByRole("button", { name: "Show the quoted passage" }).first();
+    await test.step("clicking a follow-up asks it in the same thread", async () => {
+      const before = (await threads(s, "l4-explain")).find((t) => t.id === "x-seed")?.replies.length ?? 0;
+      await footer.locator("button").first().click();
+      await expect
+        .soft.poll(async () => (await threads(s, "l4-explain")).find((t) => t.id === "x-seed")?.replies.length ?? 0, {
+          timeout: 90_000,
+        })
+        .toBeGreaterThan(before);
+      await expect.soft(mine.locator("[data-reply] .exp-b").last()).not.toBeEmpty({ timeout: 60_000 });
+    });
+
+    await test.step("the quote line links the passage (no per-answer eye button)", async () => {
+      // Issue #457: the whole quote line is the passage link; each
+      // answer carries no reverse-link button of its own.
+      await expect.soft(mine.locator("[data-src-link]")).toHaveCount(0);
+      const rev = mine.getByRole("button", { name: "Show in guide" }).first();
       await expect.soft(rev).toBeVisible();
-      await expect.soft(rev).toHaveAttribute("data-src-link", /.+/);
+      await expect.soft(rev).toHaveAttribute("data-jump-thread", /.+/);
+    });
+  });
+
+  test("ask thread declutter: quote line, hover bar, arrow follow-ups (#457)", async ({ page }) => {
+    test.setTimeout(300_000);
+    // The seeded x-seed answer carries a follow-up block, so one thread
+    // covers every clause (the #381 test above may have appended turns;
+    // all asserts below are relative, never absolute counts).
+    await openReview(page, "l4-explain");
+    const mine = page.locator('section.ithread[data-thread="x-seed"]');
+    await expect(mine).toBeVisible({ timeout: 30_000 });
+    const firstAnswer = mine.locator("[data-ask-answer]").first();
+    await expect(firstAnswer.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
+
+    await test.step("no eye button; the quote line is the passage link", async () => {
+      await expect.soft(mine.locator("[data-src-link]")).toHaveCount(0);
+      const jump = mine.getByRole("button", { name: "Show in guide" });
+      await expect.soft(jump).toBeVisible();
+      await expect.soft(jump).toHaveAttribute("data-tip", "Show in guide");
+      await expect.soft(jump).toContainText("On “");
+    });
+
+    await test.step("clicking the quote line reveals and flashes the passage", async () => {
+      await mine.getByRole("button", { name: "Show in guide" }).click();
+      const flash = page.locator("mark.anc.flash, [data-thr-margin].flash").first();
+      await expect.soft(flash).toBeVisible({ timeout: 15_000 });
+    });
+
+    await test.step("Enter on the quote line reveals the passage too", async () => {
+      // Wait out the click's flash first (a poll, never a sleep), so the
+      // flash below can only come from the keyboard activation.
+      await expect
+        .poll(async () => page.locator("mark.anc.flash, [data-thr-margin].flash").count(), { timeout: 10_000 })
+        .toBe(0);
+      const jump = mine.getByRole("button", { name: "Show in guide" });
+      await jump.focus();
+      await page.keyboard.press("Enter");
+      const flash = page.locator("mark.anc.flash, [data-thr-margin].flash").first();
+      await expect.soft(flash).toBeVisible({ timeout: 15_000 });
+    });
+
+    await test.step("the bar hides until hover or focus, then shows clear of the text", async () => {
+      const ctl = firstAnswer.locator(":scope > .ctl");
+      await page.mouse.move(0, 0);
+      await expect.soft(ctl).toBeHidden({ timeout: 10_000 });
+      await firstAnswer.hover();
+      await expect.soft(ctl).toBeVisible({ timeout: 10_000 });
+      // One synchronous read: the bar keeps its in-flow space, so its
+      // box never intersects the first text line's box (#457: the mock
+      // overlapped the line end; the bar must not).
+      const geo = await replyChrome(firstAnswer);
+      expect(geo, "answer chrome measurable").not.toBeNull();
+      expect(geo?.ctl, "toolbar present").not.toBeNull();
+      expect.soft(intersects(geo!.ctl!, geo!.first), "toolbar clear of first line").toBe(false);
+      // Focus-within reveals it too (keyboard readers; touch taps
+      // land on focusable content or pin the bar via tap).
+      await page.mouse.move(0, 0);
+      await expect.soft(ctl).toBeHidden({ timeout: 10_000 });
+      await ctl.getByRole("button").first().evaluate((el) => (el as HTMLElement).focus());
+      await expect.soft(ctl).toBeVisible({ timeout: 10_000 });
+    });
+
+    await test.step("each answer has its own bar; follow-ups sit after the answer", async () => {
+      const box = mine.getByPlaceholder(/Ask a follow-up/);
+      await expect.soft(box).toBeVisible({ timeout: 15_000 });
+      await box.fill("Does a cookie header change this?");
+      await mine.getByRole("button", { name: "Reply", exact: true }).click();
+      await expect
+        .soft.poll(async () => mine.locator("[data-ask-answer]").count(), { timeout: 90_000 })
+        .toBeGreaterThanOrEqual(2);
+      await expect.soft(mine.locator("[data-reply] .exp-b").last()).not.toBeEmpty({ timeout: 60_000 });
+      // One bar per filled answer, each hidden until revealed.
+      const answers = mine.locator("[data-ask-answer]");
+      await expect.soft(mine.locator("[data-ask-answer] > .ctl")).toHaveCount(await answers.count(), { timeout: 30_000 });
+      // Follow-ups come after the answer as links, not dashed chips.
+      const footer = mine.locator(".follow").first();
+      await expect.soft(footer).toBeVisible({ timeout: 15_000 });
+      const answerTop = (await firstAnswer.boundingBox())?.y ?? 0;
+      const footTop = (await footer.boundingBox())?.y ?? -1;
+      expect.soft(footTop).toBeGreaterThan(answerTop + 20);
+      const border = await footer
+        .locator("button")
+        .first()
+        .evaluate((el) => getComputedStyle(el).borderTopStyle);
+      expect.soft(border).not.toBe("dashed");
     });
   });
 });

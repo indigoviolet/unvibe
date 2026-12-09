@@ -63,6 +63,7 @@ test.beforeEach(async ({ page }) => {
  * fallback): the first text line is a paragraph/heading or a list item. */
 async function replyChrome(reply: Locator): Promise<{
   avCenter: number;
+  avTop: number;
   avBottom: number;
   firstCenter: number;
   firstTop: number;
@@ -119,6 +120,7 @@ async function replyChrome(reply: Locator): Promise<{
     const firstLine = merged[0]!;
     return {
       avCenter: (a.top + a.bottom) / 2,
+      avTop: a.top,
       avBottom: a.bottom,
       firstCenter: (firstLine.top + firstLine.bottom) / 2,
       firstTop: firstLine.top,
@@ -330,7 +332,7 @@ test.describe("J273 flat threads", () => {
     await page.screenshot({ path: path.join(SHOTS, "j273-expanded.png") });
   });
 
-  test("reply chrome: controls never overlap, chips never empty, avatars centred (#336)", async ({
+  test("reply chrome: controls never overlap, chips never empty, avatars top-aligned (#336, #457)", async ({
     page,
   }) => {
     test.setTimeout(300_000);
@@ -366,7 +368,7 @@ test.describe("J273 flat threads", () => {
 
     // Explain "Fold" inside the thread appends a prose-first explain reply
     // in the same thread (flat): its recording is deterministic, so the
-    // agent-avatar-centring assertion always has an inline case.
+    // agent-avatar-top-align assertion always has an inline case.
     await selectText(page, `#C-problem section.ithread[data-thread="${threadId}"]`, "Fold");
     await page.locator('#selbar [data-act="explain"]').click();
     await expect
@@ -384,10 +386,10 @@ test.describe("J273 flat threads", () => {
       expect(((await chips.nth(i).textContent()) ?? "").trim()).not.toBe("");
     }
 
-    // Avatars centre on their own first line's box (agent serif prose and
-    // human sans alike), and the hovered toolbar never covers the text. A
-    // list-first agent answer keeps the #331 fallback (content below the
-    // avatar) instead of a centred first line.
+    // Issue #457: one avatar column — user and agent avatars top-align
+    // with their first line's box, and the hovered toolbar never covers
+    // the text. A list-first agent answer keeps the #331 fallback
+    // (content below the avatar) instead of a top-aligned first line.
     const checkChrome = async (label: string): Promise<void> => {
       // #336 follow-up: the toolbar float shortens at most the first
       // line. A non-final wrapped line always spans its available width,
@@ -419,16 +421,16 @@ test.describe("J273 flat threads", () => {
       expect(humanGeo, `${label}: human chrome measurable`).not.toBeNull();
       expect(humanGeo!.inline, `${label}: human comment flows inline`).toBe(true);
       expect(
-        Math.abs(humanGeo!.avCenter - humanGeo!.firstCenter),
-        `${label}: human avatar centred`,
-      ).toBeLessThanOrEqual(2);
+        Math.abs(humanGeo!.avTop - humanGeo!.firstTop),
+        `${label}: human avatar top-aligned`,
+      ).toBeLessThanOrEqual(3);
       const ansGeo = await replyChrome(answer);
       expect(ansGeo, `${label}: agent chrome measurable`).not.toBeNull();
       if (ansGeo!.inline) {
         expect(
-          Math.abs(ansGeo!.avCenter - ansGeo!.firstCenter),
-          `${label}: agent avatar centred`,
-        ).toBeLessThanOrEqual(2);
+          Math.abs(ansGeo!.avTop - ansGeo!.firstTop),
+          `${label}: agent avatar top-aligned`,
+        ).toBeLessThanOrEqual(3);
         expectFullSecondLine(ansGeo!, "agent answer");
       } else {
         expect(
@@ -456,14 +458,14 @@ test.describe("J273 flat threads", () => {
         `${label}: toolbar clear of first line`,
       ).toBe(false);
       // The explain reply is prose-first by its recording: the agent
-      // avatar centres on its first line.
+      // avatar top-aligns with its first line.
       const explGeo = await replyChrome(expl);
       expect(explGeo, `${label}: explain chrome measurable`).not.toBeNull();
       expect(explGeo!.inline, `${label}: explain reply flows inline`).toBe(true);
       expect(
-        Math.abs(explGeo!.avCenter - explGeo!.firstCenter),
-        `${label}: explain avatar centred`,
-      ).toBeLessThanOrEqual(2);
+        Math.abs(explGeo!.avTop - explGeo!.firstTop),
+        `${label}: explain avatar top-aligned`,
+      ).toBeLessThanOrEqual(3);
       expectFullSecondLine(explGeo!, "explain reply");
     };
 
@@ -500,6 +502,69 @@ test.describe("J273 flat threads", () => {
       await settleScroll(page);
     }
     await page.screenshot({ path: path.join(SHOTS, "j336-citations-light.png") });
+  });
+});
+
+// ---- J457 thread declutter (issue #457): quote line, hover bar, arrow
+// follow-ups. Slim set: 1440-light only — the bar/quote states restyle
+// cleanly with the theme, and the 960 no-overlap check runs as a local
+// screenshot during implementation, not a matrix keep.
+test.describe("J457 thread declutter", () => {
+  let dataDir = "";
+  let svc: RunningService | null = null;
+  let reviewId = "";
+
+  test.beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-j457-data-"));
+    svc = await startService(dataDir, { agent: "replay" });
+    reviewId = await createDemoReview(svc);
+  });
+  test.afterAll(async () => {
+    await svc?.stop().catch(() => {});
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test("ask thread with quote line and hover bar (1440-light)", async ({ page }) => {
+    test.setTimeout(300_000);
+    if (!svc) throw new Error("no service");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
+    await expect(page.locator("#C-problem")).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(() => document.fonts.ready).catch(() => {});
+
+    await selectText(page, "#C-problem", "folded");
+    await page.locator('#selbar [data-act="ask"]').click();
+    const composer = page.locator("#C-problem .ithread[data-pending-thread]");
+    await expect(composer).toBeVisible({ timeout: 10_000 });
+    await composer.locator("textarea").fill("What is line folding?");
+    await composer.getByRole("button", { name: "Ask" }).click();
+    const thread = page.locator("#C-problem section.ithread[data-thread]").first();
+    await expect(thread).toBeVisible({ timeout: 30_000 });
+    const answer = thread.locator("[data-ask-answer]").first();
+    await expect(answer.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
+
+    // Quote line: jump icon + muted quote on one line, thread actions
+    // right, no per-answer eye button.
+    const jump = thread.getByRole("button", { name: "Show in guide" });
+    await expect(jump).toBeVisible({ timeout: 15_000 });
+    await expect(thread.locator("[data-src-link]")).toHaveCount(0);
+    await thread.evaluate((el) => el.scrollIntoView({ block: "start", inline: "nearest" }));
+    await settleScroll(page);
+    await page.screenshot({ path: path.join(SHOTS, "j457-quote-line.png") });
+
+    // Hover bar: hidden until hovered, floating at the answer's top-right.
+    await answer.hover();
+    await expect
+      .poll(
+        () =>
+          answer.evaluate((el) => {
+            const c = el.querySelector(":scope > .ctl");
+            return c ? getComputedStyle(c as HTMLElement).opacity : "missing";
+          }),
+        { timeout: 10_000 },
+      )
+      .toBe("1");
+    await page.screenshot({ path: path.join(SHOTS, "j457-hover-bar.png") });
   });
 });
 
@@ -756,12 +821,12 @@ test.describe("J364 thread polish", () => {
       .toBe(true);
     await expect(mine).toBeVisible({ timeout: 15_000 });
 
-    // The reverse link scrolls to the highlight and flashes it. Agent
-    // threads carry no inline highlight of their own, so the link falls
-    // back to the margin marker's line and flashes that instead.
-    const srcLink = mine.locator('[data-src-link]').first();
-    await expect(srcLink).toBeVisible();
-    await srcLink.click();
+    // Issue #457: the quote line is the passage link now (no eye
+    // button). Agent threads carry no inline highlight of their own,
+    // so it falls back to the margin marker's line and flashes that.
+    const jump = mine.locator('[data-jump-thread]').first();
+    await expect(jump).toBeVisible();
+    await jump.click();
     await expect(margin).toHaveClass(/flash/, { timeout: 15_000 });
     // Frame 3: the reverse link target mid-flash. The click's smooth
     // scroll is still animating, so park the margin instantly (cancelling
@@ -1129,7 +1194,7 @@ test.describe("381 reply footer", () => {
     // The long suggestion wraps onto two lines at 1440 (one line ≈ 27px).
     expect.soft((await long.boundingBox())?.height ?? 0, "long chip wraps").toBeGreaterThan(32);
     await expect(footer).not.toContainText("Follow up:");
-    const rev = mine.getByRole("button", { name: "Show the quoted passage" }).first();
+    const rev = mine.getByRole("button", { name: "Show in guide" }).first();
     await expect(rev).toBeVisible();
     await footer.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
     await settleScroll(page);
