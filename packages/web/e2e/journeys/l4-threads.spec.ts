@@ -2378,11 +2378,11 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       expect.soft(border).not.toBe("dashed");
     });
 
-    await test.step("long question: the bar clears wrapped question and answer text", async () => {
-      // A question that wraps to a full last line: the answer's bar (in
-      // its in-flow slot above the answer) must sit below the question's
-      // last text line and above the answer's first line — covering no
-      // glyph, whatever the question length.
+    await test.step("long question: answer tight under it, bar floats in the gap (#465)", async () => {
+      // A question that wraps to a full last line. The answer sits tight
+      // under the question band (no reserved band, bar hidden), and the
+      // bar floats (absolute, no layout space) above the answer's first
+      // line, where it may overlap the band's right end while shown.
       const longQ =
         "Does a cookie header change this, and what about every other folded header that passes " +
         "through the same unfolding path in this build? Is that really covered anywhere today?";
@@ -2395,6 +2395,28 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       const a = turn.locator("[data-ask-answer]");
       await expect.soft(a.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
       await expect.soft(q).toContainText("same unfolding path in this build", { timeout: 30_000 });
+      // Bar hidden: question band bottom → answer first text line.
+      await page.mouse.move(0, 0);
+      await expect
+        .poll(() => a.evaluate((ans) => getComputedStyle(ans.querySelector(":scope > .ctl") as HTMLElement).opacity), {
+          timeout: 10_000,
+        })
+        .toBe("0");
+      const gapHidden = await a.evaluate((answer) => {
+        const band = answer.closest(".turn")?.querySelector(":scope [data-ask-question] .qband");
+        const first = answer.querySelector(":scope > .exp-b .blk:first-child > p.prose") ??
+          answer.querySelector(":scope > .exp-b .blk:first-child > h3.subhead") ??
+          answer.querySelector(":scope > .exp-b .blk:first-child li");
+        const bar = answer.querySelector(":scope > .ctl");
+        if (!(band instanceof HTMLElement) || !(first instanceof HTMLElement) || !(bar instanceof HTMLElement)) return null;
+        const range = document.createRange();
+        range.selectNodeContents(first);
+        const top = Math.min(...Array.from(range.getClientRects()).map((r) => r.top));
+        return { gap: top - band.getBoundingClientRect().bottom, position: getComputedStyle(bar).position };
+      });
+      expect(gapHidden).not.toBeNull();
+      expect.soft(gapHidden!.gap, "answer sits tight under the question (no reserved band)").toBeLessThanOrEqual(12);
+      expect.soft(gapHidden!.position, "bar floats, taking no layout space").toBe("absolute");
       await a.hover();
       await expect
         .poll(
@@ -2450,6 +2472,11 @@ test.describe("L4 threads on the demo (fast replay)", () => {
           qLastRight: qLast.right,
           qLastBottom: qLast.bottom,
           aFirstTop: aLines[0]!.top,
+          barButtonsHit: [...bar.querySelectorAll("button")].every((el) => {
+            const r = el.getBoundingClientRect();
+            const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return top !== null && (top === el || el.contains(top));
+          }),
         };
       });
       expect(placed).not.toBeNull();
@@ -2461,13 +2488,10 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         "last question line fills the bubble",
       ).toBeGreaterThanOrEqual(placed!.qFirstRight - 64);
       expect.soft(
-        placed!.barTop,
-        "bar below the question's last text line",
-      ).toBeGreaterThanOrEqual(placed!.qLastBottom - 1);
-      expect.soft(
         placed!.barBottom,
         "bar above the answer's first text line",
       ).toBeLessThanOrEqual(placed!.aFirstTop + 1);
+      expect.soft(placed!.barButtonsHit, "every bar button is clickable while shown").toBe(true);
       // Both avatars top-align with their first text line (±4px).
       const qGeo = await replyChrome(q);
       expect(qGeo, "question chrome measurable").not.toBeNull();

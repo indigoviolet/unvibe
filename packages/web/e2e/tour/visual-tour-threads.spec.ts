@@ -678,10 +678,6 @@ test.describe("J457 thread declutter", () => {
       "last question line fills the bubble",
     ).toBeGreaterThanOrEqual(clear!.qFirstRight - 64);
     expect(
-      clear!.barTop,
-      "bar below the question's last text line",
-    ).toBeGreaterThanOrEqual(clear!.qLastBottom - 1);
-    expect(
       clear!.barBottom,
       "bar above the answer's first text line",
     ).toBeLessThanOrEqual(clear!.aFirstTop + 1);
@@ -690,6 +686,14 @@ test.describe("J457 thread declutter", () => {
     // the bar again before the shot.
     await turn.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
     await settleScroll(page);
+    // #465: at rest the answer sits tight under the question — no band.
+    await page.mouse.move(0, 0);
+    await expect
+      .poll(() => answer2.evaluate((ans) => getComputedStyle(ans.querySelector(":scope > .ctl") as HTMLElement).opacity), {
+        timeout: 10_000,
+      })
+      .toBe("0");
+    await page.screenshot({ path: path.join(SHOTS, "j457-long-question-rest.png") });
     await answer2.hover();
     await expect
       .poll(
