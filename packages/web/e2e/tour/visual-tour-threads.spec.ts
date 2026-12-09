@@ -611,7 +611,7 @@ test.describe("J457 thread declutter", () => {
     // line. Same anchored asserts as the l4 journey, then the frame.
     const longQ =
       "Does a cookie header change this, and what about every other folded header that passes " +
-      "through the same unfolding path in this build?";
+      "through the same unfolding path in this build? Is that really covered anywhere today?";
     await thread.locator('textarea[aria-label="Reply"]').fill(longQ);
     await thread.getByRole("button", { name: "Reply", exact: true }).click();
     const turn = thread.locator(":scope > .turn").last();

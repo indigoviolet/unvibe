@@ -2212,7 +2212,10 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     test.setTimeout(300_000);
     // The seeded x-seed answer carries a follow-up block, so one thread
     // covers every clause (the #381 test above may have appended turns;
-    // all asserts below are relative, never absolute counts).
+    // all asserts below are relative, never absolute counts). Geometry
+    // asserts need the 1440 column (the tour frame shares this text and
+    // viewport, so both wrap identically).
+    await page.setViewportSize({ width: 1440, height: 900 });
     await openReview(page, "l4-explain");
     const mine = page.locator('section.ithread[data-thread="x-seed"]');
     await expect(mine).toBeVisible({ timeout: 30_000 });
@@ -2311,7 +2314,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       // glyph, whatever the question length.
       const longQ =
         "Does a cookie header change this, and what about every other folded header that passes " +
-        "through the same unfolding path in this build?";
+        "through the same unfolding path in this build? Is that really covered anywhere today?";
       const box = mine.getByPlaceholder(/Ask a follow-up/);
       await expect.soft(box).toBeVisible({ timeout: 15_000 });
       await box.fill(longQ);
