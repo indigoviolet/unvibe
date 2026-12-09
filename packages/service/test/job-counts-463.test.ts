@@ -43,6 +43,7 @@ describe("job-counts events (#463)", () => {
     const spec = (over: Partial<Parameters<JobQueue["enqueue"]>[0]> = {}) => ({
       reviewId: "r1",
       kind: "ask" as const,
+      provider: "claude",
       model: "m",
       effort: "",
       priority: JOB_PRIORITY.background,
@@ -105,6 +106,7 @@ describe("job-counts events (#463)", () => {
     const spec = (over: Partial<Parameters<JobQueue["enqueue"]>[0]> = {}) => ({
       reviewId: "r1",
       kind: "ask" as const,
+      provider: "claude",
       model: "m",
       effort: "",
       priority: JOB_PRIORITY.background,
