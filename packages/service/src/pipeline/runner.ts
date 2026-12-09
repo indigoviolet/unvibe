@@ -40,6 +40,7 @@ import type { JobQueue } from "../jobs/index.js";
 import { McpRegistry } from "../mcp/index.js";
 import { readCodeSlice } from "../mcp/index.js";
 import { isNoneRunner, isReplayRunner } from "../agent/factory.js";
+import { isPromptTooLongError, promptTooLongMessage } from "../agent/acp/errors.js";
 import { NoAgentError } from "../agent/none.js";
 import { guideRevisionForSnapshot, toPromptSnapshot } from "../routes/prompts.js";import { buildBasePack, buildLadder } from "../context/index.js";
 import { loadTemplatesDirSync, renderTemplate, resolvePromptsDir, type TemplateLibrary } from "../prompts/index.js";
@@ -675,6 +676,17 @@ export class Pipeline {
     return this.mainRoleFor(settings, snapshot);
   }
 
+  /**
+   * Issue #458: a turn that outgrew the model's window fails with the
+   * plain recovery message, never the provider's verbatim token counts.
+   */
+  private overflowMapped(err: unknown, model: string): Error {
+    if (err instanceof Error && isPromptTooLongError(err)) {
+      return new Error(promptTooLongMessage(model), { cause: err });
+    }
+    return err as Error;
+  }
+
   async runInFork(o: RunInForkOptions): Promise<RunInForkResult> {
     const snapshot = this.opts.reviews.getSnapshot(o.reviewId);
     if (!snapshot) throw new Error(`unknown review ${o.reviewId}`);
@@ -1112,8 +1124,9 @@ export class Pipeline {
               await sleepMs(50 * (attempt + 1));
               continue;
             }
-            rejectResult(err as Error);
-            throw err;
+            // Issue #458: a turn that outgrew the window fails plain.
+            rejectResult(this.overflowMapped(err, model));
+            throw this.overflowMapped(err, model);
           }
         }
       },
@@ -1250,8 +1263,9 @@ export class Pipeline {
               await sleepMs(50 * (attempt + 1));
               continue;
             }
-            rejectResult(err as Error);
-            throw err;
+            // Issue #458: a turn that outgrew the window fails plain.
+            rejectResult(this.overflowMapped(err, model));
+            throw this.overflowMapped(err, model);
           }
         }
       },
