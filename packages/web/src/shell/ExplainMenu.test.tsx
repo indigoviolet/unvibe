@@ -227,22 +227,32 @@ describe("ExplainMenu (#421, #427)", () => {
     expect(age?.getAttribute("data-tip")).toContain("2026");
   });
 
-  it("still leads with the guide entry when the guide's commit left the list (#431)", async () => {
+  it("says the branch moved on when the guide's commit left the list (#459)", async () => {
     await seed({
       commits: [{ sha: OLD, subject: "older work" }, { sha: HEAD, subject: "head work" }],
       guideSha: "f".repeat(40),
     });
     render(<ExplainMenu reviewId={REVIEW_ID} />);
-    fireEvent.click(screen.getByTestId("explain-menu-button"));
+    // No count is knowable after a rebase/base change: the honest line,
+    // no dot, and no guide/new hints anywhere.
+    const btn = screen.getByTestId("explain-menu-button");
+    expect(btn).toHaveAttribute(
+      "aria-label",
+      "The branch was rebased or its base changed since the guide was written",
+    );
+    expect(btn.querySelector("[data-new-commits]")).toBeNull();
+    fireEvent.click(btn);
     const menu = screen.getByTestId("explain-menu");
-    // The whole listed range counts (the old banner's fallback): the
-    // guide entry still leads, newest first, with no guide hint anywhere.
-    const items = menu.querySelectorAll(':scope > [role="menuitem"]');
-    expect(items[0]).toHaveTextContent("Explain changes since the guide");
+    // No guide entry (nothing countable since it) — just the commits,
+    // newest first, with no guide/new hints anywhere.
+    expect(menu.querySelector("[data-explain-guide]")).toBeNull();
     const rows = menu.querySelectorAll("[data-explain-commit]");
     expect(rows[0]).toHaveTextContent("head work");
     expect(
       [...menu.querySelectorAll("[data-explain-commit] .cnt")].map((el) => el.textContent),
     ).not.toContain("guide");
+    expect(
+      [...menu.querySelectorAll("[data-explain-commit] .cnt")].map((el) => el.textContent),
+    ).not.toContain("new");
   });
 });
