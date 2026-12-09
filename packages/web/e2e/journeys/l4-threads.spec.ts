@@ -30,7 +30,8 @@
  * pin control, persisted pinned); #293 (question as reviewer entry,
  * answer directly under it, no muted heading, no gap); #315 (no kind
  * chips — avatar only — with accessible names); #331 (later lines wrap
- * back; #457 replaced the centring with one top-aligned avatar column);
+ * back; #457 replaced the float layout with a grid: one top-aligned
+ * avatar column, full-width first lines, the bar floating above);
  * #336 (reply toolbar reveals on hover only, never overlaps text,
  * second line spans full width); #364 (per-reply "Delete reply" vs
  * thread "Delete thread", tombstone + Undelete, margin icon, turn
@@ -147,20 +148,23 @@ async function firstLineGeometry(reply: Locator): Promise<{
   });
 }
 
-/** Reply chrome geometry (#336, #457): avatar top vs first-line top, and the
- * hover toolbar vs the first text line. The toolbar keeps its wrap space
- * while hidden, so its rect is measurable before hover; hover only
- * changes visibility. An agent reply is prose-first (text on the avatar's
- * line, `inline`) or list-first (content below the avatar, the #331
- * fallback). One synchronous evaluate (atomic, #363 B1). */
+/** Reply chrome geometry (#457): avatar top/left vs first-line top, and
+ * the hover bar vs the first text line. The bar is absolutely positioned
+ * above the reply, so its rect is measurable even while hidden; hover
+ * only changes opacity. Every message is a two-column grid (avatar |
+ * content), so wrapped lines stay in the content column. An agent reply
+ * is prose-first or list-first — both flow in the content column now
+ * (no #331 float fallback). One synchronous evaluate (atomic, #363 B1). */
 async function replyChrome(reply: Locator): Promise<{
   avCenter: number;
   avTop: number;
+  avLeft: number;
   avBottom: number;
   firstCenter: number;
   firstTop: number;
   inline: boolean;
   lineCount: number;
+  secondLeft: number | null;
   secondRight: number | null;
   secondTop: number | null;
   bands: { top: number; left: number; bottom: number; right: number }[];
@@ -171,6 +175,7 @@ async function replyChrome(reply: Locator): Promise<{
   return reply.evaluate((el) => {
     const av = el.querySelector(":scope > .av");
     const text =
+      el.querySelector(":scope > .qband > p") ??
       el.querySelector(":scope > p") ??
       el.querySelector(
         ":scope > .exp-b .blk:first-child > p.prose, :scope > .exp-b .blk:first-child > h3.subhead",
@@ -213,11 +218,13 @@ async function replyChrome(reply: Locator): Promise<{
     return {
       avCenter: (a.top + a.bottom) / 2,
       avTop: a.top,
+      avLeft: a.left,
       avBottom: a.bottom,
       firstCenter: (firstLine.top + firstLine.bottom) / 2,
       firstTop: firstLine.top,
       inline: text.tagName !== "LI",
       lineCount: merged.length,
+      secondLeft: merged.length >= 2 ? merged[1]!.left : null,
       secondRight: merged.length >= 2 ? merged[1]!.right : null,
       secondTop: merged.length >= 2 ? merged[1]!.top : null,
       bands: merged,
@@ -226,13 +233,6 @@ async function replyChrome(reply: Locator): Promise<{
       first: firstLine,
     };
   });
-}
-
-function intersects(
-  a: { top: number; left: number; bottom: number; right: number },
-  b: { top: number; left: number; bottom: number; right: number },
-): boolean {
-  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
 
 interface Reply {
@@ -1326,6 +1326,34 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         }
       };
 
+      // Issue #457: one shared avatar column — every message's avatar
+      // sits at the same x; wrapped lines stay in the content column
+      // (never under the avatar); the first line uses the full width
+      // (no reserved gap); the bar floats above the first line.
+      const expectSharedColumn = (
+        geo: NonNullable<Awaited<ReturnType<typeof replyChrome>>>,
+        what: string,
+      ): void => {
+        if (geo.lineCount >= 2 && geo.secondLeft !== null) {
+          expect.soft(
+            Math.abs(geo.secondLeft - geo.first.left),
+            `${what}: wrapped lines start at the content column`,
+          ).toBeLessThanOrEqual(4);
+          // The regression reserved ~250px beside the first line;
+          // word-wrap slack past the second line is far smaller.
+          expect.soft(
+            geo.first.right,
+            `${what}: first line as wide as the second`,
+          ).toBeGreaterThanOrEqual(geo.secondRight! - 64);
+        }
+        if (geo.ctl) {
+          expect.soft(
+            geo.ctl.bottom,
+            `${what}: bar floats above the first line`,
+          ).toBeLessThanOrEqual(geo.first.top + 1);
+        }
+      };
+
       const humanGeo = await replyChrome(human);
       expect(humanGeo, "human chrome measurable").not.toBeNull();
       expect.soft(humanGeo!.inline, "human comment flows inline").toBe(true);
@@ -1335,6 +1363,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         Math.abs(humanGeo!.avTop - humanGeo!.firstTop),
         "human avatar top-aligned",
       ).toBeLessThanOrEqual(3);
+      expectSharedColumn(humanGeo!, "human comment");
       const ansGeo = await replyChrome(answer);
       expect(ansGeo, "agent chrome measurable").not.toBeNull();
       if (ansGeo!.inline) {
@@ -1344,11 +1373,19 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         ).toBeLessThanOrEqual(3);
         expectFullSecondLine(ansGeo!, "agent answer");
       } else {
+        // Lists flow in the content column too (grid, never the old
+        // float fallback below the avatar).
         expect.soft(
-          ansGeo!.firstTop,
-          "list-first answer starts below the avatar",
-        ).toBeGreaterThanOrEqual(ansGeo!.avBottom - 2);
+          Math.abs(ansGeo!.avTop - ansGeo!.firstTop),
+          "agent avatar top-aligned (list-first)",
+        ).toBeLessThanOrEqual(4);
       }
+      expectSharedColumn(ansGeo!, "agent answer");
+      // Every avatar in the thread shares one gutter column.
+      expect.soft(
+        Math.abs(humanGeo!.avLeft - ansGeo!.avLeft),
+        "avatars share one column",
+      ).toBeLessThanOrEqual(1);
       // Hover, then assert the toolbar is revealed before measuring —
       // no fixed sleep (#363 B2).
       await answer.hover();
@@ -1356,9 +1393,9 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       const hovered = await replyChrome(answer);
       expect(hovered?.ctl, "toolbar present").not.toBeNull();
       expect.soft(
-        intersects(hovered!.ctl!, hovered!.first),
-        "toolbar clear of first line",
-      ).toBe(false);
+        hovered!.ctl!.bottom,
+        "hovered bar floats above the first line",
+      ).toBeLessThanOrEqual(hovered!.first.top + 1);
       // The explain reply is prose-first by its recording: the agent
       // avatar top-aligns with its first line.
       const explGeo = await replyChrome(expl);
@@ -1368,6 +1405,11 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         Math.abs(explGeo!.avTop - explGeo!.firstTop),
         "explain avatar top-aligned",
       ).toBeLessThanOrEqual(3);
+      expect.soft(
+        Math.abs(explGeo!.avLeft - ansGeo!.avLeft),
+        "explain avatar shares the column",
+      ).toBeLessThanOrEqual(1);
+      expectSharedColumn(explGeo!, "explain reply");
       expectFullSecondLine(explGeo!, "explain reply");
     });
   });
@@ -2204,7 +2246,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await expect.soft(flash).toBeVisible({ timeout: 15_000 });
     });
 
-    await test.step("the bar hides until hover or focus, then shows clear of the text", async () => {
+    await test.step("the bar hides until hover or focus, then shows above the text", async () => {
       const ctl = firstAnswer.locator(":scope > .ctl");
       // Opacity-only hiding (#457): Playwright calls opacity 0 visible,
       // so read the computed opacity (a poll, never a sleep).
@@ -2213,13 +2255,15 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("0");
       await firstAnswer.hover();
       await expect.soft.poll(opacity, { timeout: 10_000 }).toBe("1");
-      // One synchronous read: the bar keeps its in-flow space, so its
-      // box never intersects the first text line's box (#457: the mock
-      // overlapped the line end; the bar must not).
+      // One synchronous read: the bar floats above the first line in
+      // the inter-message gap, so the first line uses the full width.
       const geo = await replyChrome(firstAnswer);
       expect(geo, "answer chrome measurable").not.toBeNull();
       expect(geo?.ctl, "toolbar present").not.toBeNull();
-      expect.soft(intersects(geo!.ctl!, geo!.first), "toolbar clear of first line").toBe(false);
+      expect.soft(geo!.ctl!.bottom, "bar floats above the first line").toBeLessThanOrEqual(geo!.first.top + 1);
+      if (geo!.lineCount >= 2 && geo!.secondRight !== null) {
+        expect.soft(geo!.first.right, "first line as wide as the second").toBeGreaterThanOrEqual(geo!.secondRight - 64);
+      }
       // Focus-within reveals it too (keyboard readers; touch taps
       // land on focusable content or pin the bar via tap).
       await page.mouse.move(0, 0);
@@ -2237,11 +2281,16 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         .soft.poll(async () => mine.locator('[data-kind="ask"], [data-kind="explain"]').count(), { timeout: 90_000 })
         .toBeGreaterThanOrEqual(2);
       await expect.soft(mine.locator("[data-reply] .exp-b").last()).not.toBeEmpty({ timeout: 60_000 });
-      // One bar per filled answer, each hidden until revealed.
+      // One bar per filled answer, each hidden until revealed; every
+      // avatar shares one gutter column.
       const agentReplies = mine.locator('[data-kind="ask"], [data-kind="explain"]');
       await expect
         .soft(mine.locator('[data-kind="ask"] > .ctl, [data-kind="explain"] > .ctl'))
         .toHaveCount(await agentReplies.count(), { timeout: 30_000 });
+      const avLefts = await mine.locator(":scope .spike-reply > .av").evaluateAll((els) =>
+        els.map((el) => Math.round(el.getBoundingClientRect().left)),
+      );
+      expect.soft(new Set(avLefts).size, "avatars share one column").toBe(1);
       // Follow-ups come after the answer as links, not dashed chips.
       const footer = mine.locator(".follow").first();
       await expect.soft(footer).toBeVisible({ timeout: 15_000 });

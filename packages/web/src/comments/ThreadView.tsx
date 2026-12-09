@@ -180,7 +180,11 @@ function AskQuestionView({ reply, flash, onDelete, deleteDisabled }: { reply: Re
       <div className="ctl">
         <ControlButton icon="trash" label="Delete reply" disabled={deleteDisabled} onClick={onDelete} />
       </div>
-      <p>{question}</p>
+      {/* Issue #457: the tint sits on the content cell, so both avatars
+          stay in one shared gutter column. */}
+      <div className="qband">
+        <p>{question}</p>
+      </div>
     </div>
   );
 }

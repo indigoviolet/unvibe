@@ -58,17 +58,21 @@ test.beforeEach(async ({ page }) => {
 /** Reply chrome geometry (#336): avatar vs first-line centres, and the
  * hover toolbar vs the first text line. The toolbar keeps its wrap space
  * while hidden, so its rect is measurable before hover; hover only
- * changes visibility. An agent reply is prose-first (text on the avatar's
- * line, `inline`) or list-first (content below the avatar, the #331
- * fallback): the first text line is a paragraph/heading or a list item. */
+ * changes opacity. Every message is a two-column grid (avatar |
+ * content), so wrapped lines stay in the content column. An agent reply
+ * is prose-first or list-first — both flow in the content column now
+ * (no #331 float fallback): the first text line is a paragraph/heading
+ * or a list item. */
 async function replyChrome(reply: Locator): Promise<{
   avCenter: number;
   avTop: number;
+  avLeft: number;
   avBottom: number;
   firstCenter: number;
   firstTop: number;
   inline: boolean;
   lineCount: number;
+  secondLeft: number | null;
   secondRight: number | null;
   secondTop: number | null;
   bands: { top: number; left: number; bottom: number; right: number }[];
@@ -79,6 +83,7 @@ async function replyChrome(reply: Locator): Promise<{
   return reply.evaluate((el) => {
     const av = el.querySelector(":scope > .av");
     const text =
+      el.querySelector(":scope > .qband > p") ??
       el.querySelector(":scope > p") ??
       el.querySelector(
         ":scope > .exp-b .blk:first-child > p.prose, :scope > .exp-b .blk:first-child > h3.subhead",
@@ -121,11 +126,13 @@ async function replyChrome(reply: Locator): Promise<{
     return {
       avCenter: (a.top + a.bottom) / 2,
       avTop: a.top,
+      avLeft: a.left,
       avBottom: a.bottom,
       firstCenter: (firstLine.top + firstLine.bottom) / 2,
       firstTop: firstLine.top,
       inline: text.tagName !== "LI",
       lineCount: merged.length,
+      secondLeft: merged.length >= 2 ? merged[1]!.left : null,
       secondRight: merged.length >= 2 ? merged[1]!.right : null,
       secondTop: merged.length >= 2 ? merged[1]!.top : null,
       bands: merged,
@@ -135,14 +142,6 @@ async function replyChrome(reply: Locator): Promise<{
     };
   });
 }
-
-function intersects(
-  a: { top: number; left: number; bottom: number; right: number },
-  b: { top: number; left: number; bottom: number; right: number },
-): boolean {
-  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-}
-
 
 interface Reply {
   id: string;
@@ -387,9 +386,9 @@ test.describe("J273 flat threads", () => {
     }
 
     // Issue #457: one avatar column — user and agent avatars top-align
-    // with their first line's box, and the hovered toolbar never covers
-    // the text. A list-first agent answer keeps the #331 fallback
-    // (content below the avatar) instead of a top-aligned first line.
+    // with their first line's box, wrapped lines stay in the content
+    // column, the first line uses the full width, and the bar floats
+    // above the first line.
     const checkChrome = async (label: string): Promise<void> => {
       // #336 follow-up: the toolbar float shortens at most the first
       // line. A non-final wrapped line always spans its available width,
@@ -417,6 +416,33 @@ test.describe("J273 flat threads", () => {
           ).toBeGreaterThanOrEqual(geo.replyRight - 128);
         }
       };
+      // Issue #457: one shared avatar column — every message's avatar
+      // sits at the same x; wrapped lines stay in the content column
+      // (never under the avatar); the first line uses the full width
+      // (no reserved gap); the bar floats above the first line.
+      const expectSharedColumn = (
+        geo: NonNullable<Awaited<ReturnType<typeof replyChrome>>>,
+        what: string,
+      ): void => {
+        if (geo.lineCount >= 2 && geo.secondLeft !== null) {
+          expect(
+            Math.abs(geo.secondLeft - geo.first.left),
+            `${label}: ${what} wrapped lines start at the content column`,
+          ).toBeLessThanOrEqual(4);
+          // The regression reserved ~250px beside the first line;
+          // word-wrap slack past the second line is far smaller.
+          expect(
+            geo.first.right,
+            `${label}: ${what} first line as wide as the second`,
+          ).toBeGreaterThanOrEqual(geo.secondRight! - 64);
+        }
+        if (geo.ctl) {
+          expect(
+            geo.ctl.bottom,
+            `${label}: ${what} bar floats above the first line`,
+          ).toBeLessThanOrEqual(geo.first.top + 1);
+        }
+      };
       const humanGeo = await replyChrome(human);
       expect(humanGeo, `${label}: human chrome measurable`).not.toBeNull();
       expect(humanGeo!.inline, `${label}: human comment flows inline`).toBe(true);
@@ -424,6 +450,7 @@ test.describe("J273 flat threads", () => {
         Math.abs(humanGeo!.avTop - humanGeo!.firstTop),
         `${label}: human avatar top-aligned`,
       ).toBeLessThanOrEqual(3);
+      expectSharedColumn(humanGeo!, "human comment");
       const ansGeo = await replyChrome(answer);
       expect(ansGeo, `${label}: agent chrome measurable`).not.toBeNull();
       if (ansGeo!.inline) {
@@ -433,11 +460,19 @@ test.describe("J273 flat threads", () => {
         ).toBeLessThanOrEqual(3);
         expectFullSecondLine(ansGeo!, "agent answer");
       } else {
+        // Lists flow in the content column too (grid, never the old
+        // float fallback below the avatar).
         expect(
-          ansGeo!.firstTop,
-          `${label}: list-first answer starts below the avatar`,
-        ).toBeGreaterThanOrEqual(ansGeo!.avBottom - 2);
+          Math.abs(ansGeo!.avTop - ansGeo!.firstTop),
+          `${label}: agent avatar top-aligned (list-first)`,
+        ).toBeLessThanOrEqual(4);
       }
+      expectSharedColumn(ansGeo!, "agent answer");
+      // Every avatar in the thread shares one gutter column.
+      expect(
+        Math.abs(humanGeo!.avLeft - ansGeo!.avLeft),
+        `${label}: avatars share one column`,
+      ).toBeLessThanOrEqual(1);
       await answer.hover();
       // Let the hover toolbar fade in: poll its opacity, never a fixed
       // window (#363 B2 — the frame must catch it fully shown, not fading).
@@ -454,9 +489,9 @@ test.describe("J273 flat threads", () => {
       const hovered = await replyChrome(answer);
       expect(hovered?.ctl, `${label}: toolbar present`).not.toBeNull();
       expect(
-        intersects(hovered!.ctl!, hovered!.first),
-        `${label}: toolbar clear of first line`,
-      ).toBe(false);
+        hovered!.ctl!.bottom,
+        `${label}: hovered bar floats above the first line`,
+      ).toBeLessThanOrEqual(hovered!.first.top + 1);
       // The explain reply is prose-first by its recording: the agent
       // avatar top-aligns with its first line.
       const explGeo = await replyChrome(expl);
@@ -466,6 +501,11 @@ test.describe("J273 flat threads", () => {
         Math.abs(explGeo!.avTop - explGeo!.firstTop),
         `${label}: explain avatar top-aligned`,
       ).toBeLessThanOrEqual(3);
+      expect(
+        Math.abs(explGeo!.avLeft - ansGeo!.avLeft),
+        `${label}: explain avatar shares the column`,
+      ).toBeLessThanOrEqual(1);
+      expectSharedColumn(explGeo!, "explain reply");
       expectFullSecondLine(explGeo!, "explain reply");
     };
 

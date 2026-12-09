@@ -1070,40 +1070,41 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
 .ctl { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; margin: 4px 0 4px; padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
 .ui-card.child .ctl { border: 0; padding-bottom: 0; }
 /* #274 toolbars on hover: the card toolbar lives in the heading row,
-   the reply toolbar floats at the reply's top-right (#331) — both show
-   on hover or keyboard focus only. Card icon buttons are 32px. Issue
-   #336: the reply toolbar is a right float, not an overlay: the text
-   always wraps short of it, so it can never cover the first line. It
-   stays in flow (opacity-only, like the card toolbar), so hover reveals
-   it with no layout shift and keyboard focus can reach it. */
+   the reply toolbar floats above the reply's first line — both show on
+   hover or keyboard focus only. Card icon buttons are 32px. Issue
+   #457: the bar is absolutely positioned in the gap above the answer
+   (never beside the text), so the first line always uses the full
+   width. It stays out of flow, so hover reveals it with no layout
+   shift, and opacity-only hiding keeps keyboard focus reachable. */
 .chead .ctl { margin: 0; padding: 0; border: 0; opacity: 0; transition: opacity .15s; }
 .spike-thread .spike-reply > .ctl {
-  float: right;
-  margin: calc((var(--text-prose) * var(--leading-prose) - 26px) / 2 + 1px) 0 0 8px;
-  padding: 0;
+  /* Issue #457: the bar floats ABOVE the first line, in the gap between
+     messages (overlapping the gap or the question's bottom margin) —
+     never beside the text, so the first line uses the full width. */
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  margin: 0 0 4px;
+  padding: 1px 3px;
   border: 0;
   /* Issue #457: opacity-only hiding (like `.chead .ctl`) — the bar stays
      in the tab order, so keyboard focus lands on its buttons and
      `:focus-within` reveals it. `pointer-events` gates the mouse while
-     hidden. The in-flow float reserves its space, so it never covers
-     answer text. */
+     hidden. */
   opacity: 0;
   pointer-events: none;
   transition: opacity .15s;
-  /* v0.0.14 gate: answer blocks render inside `.blk`, which is
-     position:relative — a positioned box paints and hit-tests above a
-     non-positioned float, so the revealed toolbar's own box kept sending
-     its clicks to the paragraph underneath. Relative + z-index keeps the
-     geometry (the float still reserves its space) while the toolbar wins
-     hit-testing inside its own box. */
-  position: relative;
+  /* The bar reads as a small floating chip above the answer: surface
+     background, hairline border and a soft shadow (mock D2). Absolute
+     already wins hit-testing over the in-flow text below, but keep the
+     stacking above the relatively-positioned `.blk` answer blocks. */
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-8);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.08);
   z-index: 1;
 }
-/* Issue #336 follow-up: the reply toolbar fits its first line — base
-   icon buttons and the depth pill are 26px tall with borders, no bottom
-   margin, and the top margin centres those 26px on the line box, so the
-   float never reaches the second line box. Only card toolbars keep the
-   32px buttons. */
+/* Only card toolbars keep the 32px buttons. */
 .chead .ctl .ib { width: 32px; height: 32px; }
 .ui-card:hover .chead .ctl, .ui-card:focus-within .chead .ctl,
 /* Issue #457: a tap on the reply pins its bar (`.pin-bar`, toggled in
@@ -1347,8 +1348,8 @@ mark.anc.on { outline: 2px solid var(--note); }
 /* Issue #457: inside a thread, suggested follow-ups read as plain arrow
    links after the answer — indented to the text column, not dashed
    chips. Guide cards keep the chips (this only scopes `.spike-thread`). */
-.spike-thread .follow { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 6px 0 4px 28px; }
-.spike-thread .follow button { border: 0; background: none; padding: 2px 4px; margin-left: -4px; border-radius: var(--radius-6); color: var(--accent); font-size: 12.5px; }
+.spike-thread .follow { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin: 6px 0 4px; }
+.spike-thread .follow button { border: 0; background: none; padding: 2px 4px; margin-left: -4px; border-radius: var(--radius-6); color: var(--accent); font-size: inherit; }
 .spike-thread .follow button:hover { background: var(--sunk); text-decoration: underline; text-underline-offset: 3px; }
 .spike-thread .follow button::before { content: "→ "; }
 .working { margin: 6px 0; padding: 10px 12px; border-radius: var(--radius-8); background: var(--sunk); font-size: 13px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
@@ -1647,25 +1648,25 @@ mark[data-explain-term] { background: var(--accent-soft); color: inherit; border
 
 .spike-thread { margin-left: 0; container-type: inline-size; }
 
-/* Issue #331: every reply is avatar-only (#315 follow-up), so the avatar
-   floats inline and the first line of text starts right after it. The
-   following lines wrap back to the thread's normal padding: the avatar
-   is a float, not a hanging indent. A first block that can't flow inline
-   (a list, code, diagram or table) clears the float and starts below it. */
-.spike-thread .spike-reply { display: block; position: relative; padding: 10px 0; border-top: 1px solid var(--line); }
-.spike-thread .spike-reply:first-of-type { border-top: none; }
+/* Issue #331: every reply is avatar-only (#315 follow-up) — the avatar
+   alone says who's speaking. Issue #457: the avatar sits in a real
+   grid gutter shared by every message, so wrapped lines stay in the
+   text column (never a hanging indent). */
 /* Issue #457: one avatar column — user and agent avatars are the same
    size in the same gutter, top-aligned with the first line of their
-   text (no per-kind centring offsets). */
-.spike-thread .spike-reply > .av { float: left; width: 20px; height: 20px; margin: 2px 8px 0 0; }
-.spike-thread .spike-reply > p { margin: 1px 0 0; }
-/* A paragraph (or sub-heading) first block flows beside the avatar; its
-   top margin would push it off the avatar's line, so it starts flush. */
-.spike-thread .spike-reply > .exp-b > .blk:first-child > :first-child { margin-top: 1px; }
-/* Any other first block clears the floats (avatar left, toolbar right)
-   and starts below them — issue #336: a list-first reply must clear the
-   toolbar too, since it keeps its wrap space while hidden. */
-.spike-thread .spike-reply > .exp-b > :first-child:not(.blk:has(> p.prose, > h3.subhead)) { clear: both; }
+   text. A real two-column grid (avatar | content), so wrapped lines
+   stay in the text column and never slide back under the avatar. */
+.spike-thread .spike-reply { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 8px; align-items: start; position: relative; padding: 10px 0; border-top: 1px solid var(--line); }
+.spike-thread .spike-reply:first-of-type { border-top: none; }
+.spike-thread .spike-reply > .av { grid-column: 1; grid-row: 1; width: 20px; height: 20px; margin-top: 2px; }
+.spike-thread .spike-reply > .exp-b,
+.spike-thread .spike-reply > .working,
+.spike-thread .spike-reply > .perr { grid-column: 2; min-width: 0; }
+/* The deleted-turn tombstone has no avatar: it spans both columns. */
+.spike-thread .spike-reply.tombstone { display: block; }
+.spike-thread .spike-reply > p { grid-column: 2; margin: 1px 0 0; }
+/* The first block starts flush with the avatar's line, whatever it is. */
+.spike-thread .spike-reply > .exp-b > .blk:first-child > :first-child { margin-top: 2px; }
 
 /* Kind badges: teal pills for agent answers, amber for reviewer comments.
    (Specificity beats the legacy `.thd .kind` label style.) */
@@ -1770,8 +1771,8 @@ mark[data-explain-term] { background: var(--accent-soft); color: inherit; border
 /* Issue #364: scrolled-to turns land below the sticky review bar. */
 .spike-thread .turn { scroll-margin-top: 60px; }
 .spike-thread .turn > .spike-reply { border-top: none; padding-top: 2px; }
-.spike-thread .spike-reply.ask-question { background: var(--accent-soft); border-radius: var(--radius-6); padding: 6px 10px; }
-.spike-thread .spike-reply.ask-question > p { font-weight: 500; }
+.spike-thread .spike-reply.ask-question > .qband { grid-column: 2; background: var(--accent-soft); border-radius: var(--radius-6); padding: 6px 10px; }
+.spike-thread .spike-reply.ask-question > .qband > p { margin: 0; font-weight: 500; }
 /* Issue #364: the deleted-turn tombstone — quiet text with an Undelete
    action, holding its turn's place until restored or the thread goes. */
 .spike-thread .spike-reply.tombstone { color: var(--muted); font-size: 12.5px; padding: 6px 0; }
