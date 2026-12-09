@@ -217,8 +217,9 @@ test.describe("L1 start page shell (mock)", () => {
       // rows linked to that review carry only the "review" tag.
       await expect.soft(page.locator(".prtag", { hasText: /^review$/ }).first()).toBeVisible();
       await expect.soft(page.locator(".prtag", { hasText: "new commits" })).toHaveCount(0);
-      // A running guide shows the app's working indicator, not a state line (#225).
-      await expect.soft(old.getByRole("status", { name: "Working" })).toBeVisible();
+      // A running guide shows the live job chip (#463, replacing the
+      // working dots of #225), not a state line.
+      await expect.soft(old.locator(".jcount")).toHaveAttribute("aria-label", "1 running, 0 queued");
       await expect.soft(old).not.toContainText("Checking findings…");
 
       // The demo row sits inside the Reviews list regardless of the repo.
@@ -322,6 +323,7 @@ test.describe("L1 start page shell (mock)", () => {
             reviewedHunks: 0,
             pendingComments: 0,
             guideStatus: "idle",
+            jobs: { running: 0, queued: 0 },
           },
         ]),
       });
@@ -353,6 +355,7 @@ test.describe("L1 start page shell (mock)", () => {
             reviewedHunks: 0,
             pendingComments: 0,
             guideStatus: "idle",
+            jobs: { running: 0, queued: 0 },
           },
         ]),
       });

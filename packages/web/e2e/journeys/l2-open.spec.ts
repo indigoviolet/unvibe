@@ -830,14 +830,15 @@ test.describe("L2 reviews-list progress line (j352)", () => {
     )?.id;
     if (!reviewId) throw new Error("walk review missing from /api/reviews");
 
-    await test.step("building shows hunks-reviewed progress with dots, still no pill", async () => {
+    await test.step("building shows hunks-reviewed progress with the job chip, still no pill", async () => {
       await waitForStatus(reviewId, (s) => s.guideStatus === "running", 60_000);
       await page.reload();
       const buildingRow = page.locator(`[data-testid="session-${reviewId}"]`);
       await expect.soft(buildingRow).toBeVisible({ timeout: 30_000 });
       const buildingProgress = buildingRow.getByTestId("row-progress");
       await expect.soft(buildingProgress).toContainText("hunks reviewed");
-      await expect.soft(buildingProgress.locator(".dots")).toHaveCount(1);
+      // #463: the live job chip replaced the processing dots.
+      await expect.soft(buildingProgress.locator(".jcount")).toHaveCount(1);
       await expect.soft(buildingRow.locator(".prtag")).toHaveCount(0);
       await expect.soft(buildingRow.locator(".uic-idlehold")).toHaveCSS("opacity", "0");
       await geoOf(reviewId, "building");
