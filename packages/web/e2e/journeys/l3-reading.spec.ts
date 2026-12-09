@@ -3446,6 +3446,8 @@ for (const mode of [
     // From d2-diagrams.spec.ts (#357 #130): a failed compile shows a
     // plain note with a retry and no zoom controls.
     test("failed compile shows a plain note with a retry and no zoom controls (#130)", async ({
+      page,
+    }) => {
       await openReview(page, D2_SEED_REVIEW_ID);
       const fallback = page.locator("#B-b-seed-broken .dg-fallback");
       await expect(fallback).toBeVisible({ timeout: 30_000 });
