@@ -30,6 +30,8 @@ conversation card that appears right under the block the text came from.
 
 {{changed_hunks}}
 
+Only hunks this thread is about are listed by ID above; the count line covers the rest. Fetch current code with get_hunk/get_code before relying on what you saw earlier.
+
 ## The question
 
 {{message}}

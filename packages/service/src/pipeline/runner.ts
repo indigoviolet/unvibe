@@ -40,6 +40,7 @@ import type { JobQueue } from "../jobs/index.js";
 import { McpRegistry } from "../mcp/index.js";
 import { readCodeSlice } from "../mcp/index.js";
 import { isNoneRunner, isReplayRunner } from "../agent/factory.js";
+import { isPromptTooLongError, promptTooLongMessage } from "../agent/acp/errors.js";
 import { NoAgentError } from "../agent/none.js";
 import { guideRevisionForSnapshot, toPromptSnapshot } from "../routes/prompts.js";import { buildBasePack, buildLadder } from "../context/index.js";
 import { loadTemplatesDirSync, renderTemplate, resolvePromptsDir, type TemplateLibrary } from "../prompts/index.js";
@@ -49,8 +50,8 @@ import {
   loadPersonaLibrarySync,
   withGuideStyleForReview,
 } from "../prompts/personas.js";
-import type { SessionManager } from "../sessions/manager.js";
-import { baseKeyString } from "../sessions/manager.js";
+import type { BaseKey, SessionManager } from "../sessions/manager.js";
+import { baseKeyString, inheritedOverBudget } from "../sessions/manager.js";
 import type { SettingsStore } from "../settings/index.js";
 import { guidePick, resolveEffectiveSettings } from "../settings/index.js";
 import type { ModelCatalog } from "../settings/index.js";
@@ -203,7 +204,28 @@ async function collectTracked(
 ): Promise<{ text: string; usage: TokenUsage }> {
   sessions.beginSessionUse(session.id);
   try {
-    return await collectStreaming(runner, session, prompt, signal, onDelta, onTool, turn);
+    // Issue #458: size every completed turn for the fork/resume budget
+    // check — the prompt, every tool result, the reply, and the
+    // adapter's real count (the authoritative session size).
+    let toolChars = 0;
+    const wrappedOnTool: ToolCallback | undefined = onTool
+      ? (name, detail, extra) => {
+          if (typeof extra?.result === "string") toolChars += extra.result.length;
+          onTool(name, detail, extra);
+        }
+      : undefined;
+    const out = await collectStreaming(runner, session, prompt, signal, onDelta, wrappedOnTool, turn);
+    sessions.noteTurn(
+      session.id,
+      prompt.length,
+      toolChars,
+      out.text.length,
+      out.usage.inputTokens +
+        out.usage.cachedReadTokens +
+        out.usage.cachedWriteTokens +
+        out.usage.outputTokens,
+    );
+    return out;
   } finally {
     sessions.endSessionUse(session.id);
   }
@@ -546,9 +568,34 @@ export class Pipeline {
         lookup,
         appendToBase: (baseKey, batch) => this.opts.sessions.appendLogBatch(baseKey, batch),
       });
+      // Issue #458: PRD §9.4 rebuilds were never connected — growth
+      // appended forever and no threshold ever fired. Run the existing
+      // check with the existing thresholds after each growth step. It
+      // lands inside this review's serialized bookkeeping (forks drain
+      // it first), and forked sessions are untouched by the swap, so no
+      // action is ever mid-flight on the old base.
+      await this.maybeRebuildAfterGrowth(reviewId);
     } catch {
       // best-effort
     }
+  }
+
+  /**
+   * Issue #458: run the existing base-rebuild check after a growth step
+   * (PRD §9.4, existing thresholds). On rebuild the same key is dropped
+   * and built fresh — change lists keep serving the log entries, and no
+   * prune runs here (other roles' bases stay put).
+   */
+  private async maybeRebuildAfterGrowth(reviewId: string): Promise<void> {
+    const sharedctx = this.opts.sharedctx;
+    if (!sharedctx) return;
+    await sharedctx.maybeRebuildBase(reviewId, {
+      onRebuild: async (_reasons, base) => {
+        await this.rebuildBase(base.baseKey);
+        const tokens = this.opts.sessions.baseEstTokens(base.baseKey) ?? 0;
+        return { newBaseKey: base.baseKey, newBaseTokens: tokens };
+      },
+    });
   }
 
   // -- reusable seam --------------------------------------------------
@@ -673,6 +720,17 @@ export class Pipeline {
       return { provider: settings.small.provider, model: settings.small.model, effort: settings.small.effort };
     }
     return this.mainRoleFor(settings, snapshot);
+  }
+
+  /**
+   * Issue #458: a turn that outgrew the model's window fails with the
+   * plain recovery message, never the provider's verbatim token counts.
+   */
+  private overflowMapped(err: unknown, model: string): Error {
+    if (err instanceof Error && isPromptTooLongError(err)) {
+      return new Error(promptTooLongMessage(model), { cause: err });
+    }
+    return err as Error;
   }
 
   async runInFork(o: RunInForkOptions): Promise<RunInForkResult> {
@@ -1112,8 +1170,9 @@ export class Pipeline {
               await sleepMs(50 * (attempt + 1));
               continue;
             }
-            rejectResult(err as Error);
-            throw err;
+            // Issue #458: a turn that outgrew the window fails plain.
+            rejectResult(this.overflowMapped(err, model));
+            throw this.overflowMapped(err, model);
           }
         }
       },
@@ -1250,8 +1309,9 @@ export class Pipeline {
               await sleepMs(50 * (attempt + 1));
               continue;
             }
-            rejectResult(err as Error);
-            throw err;
+            // Issue #458: a turn that outgrew the window fails plain.
+            rejectResult(this.overflowMapped(err, model));
+            throw this.overflowMapped(err, model);
           }
         }
       },
@@ -2305,6 +2365,56 @@ export class Pipeline {
    * persona's provider/model and its L0 + lens system prompt), with the
    * same fresh-session fallback as the main path.
    */
+  /**
+   * Issue #458: swap the base session in place (same key, cursor
+   * carried — see `rebuildBaseSession`). Forked conversations keep
+   * their own sessions; change lists keep serving the log entries.
+   * Returns false when the base vanished underneath (caller proceeds
+   * without a rebuild).
+   */
+  private async rebuildBase(keyString: string): Promise<boolean> {
+    return (await this.opts.sessions.rebuildBaseSession(keyString)) !== null;
+  }
+
+  /**
+   * Issue #458: pre-fork budget check. When the base session (pack plus
+   * every growth turn) no longer fits the usable window, the fork would
+   * inherit an over-window session — rebuild a fresh base first instead.
+   * The existing rebuild path runs when one of its triggers fires
+   * (consolidation included); otherwise the base is still dropped and
+   * rebuilt fresh, since the growth turns are what pushed it over and
+   * change lists keep serving their entries to the new fork. Returns
+   * true when the caller must re-resolve the base. No shared context
+   * (tests) means no check: fork as today.
+   */
+  private async rebuildBaseIfOverBudget(
+    reviewId: string,
+    key: BaseKey,
+    packText: string,
+  ): Promise<boolean> {
+    const sharedctx = this.opts.sharedctx;
+    if (!sharedctx) return false;
+    const keyString = baseKeyString(key);
+    const inherited = this.opts.sessions.baseEstTokens(keyString);
+    if (inherited === null) return false;
+    if (!inheritedOverBudget({ estTokens: inherited }, packText.length)) return false;
+    const rebuilt = await sharedctx.maybeRebuildBase(reviewId, {
+      baseKey: keyString,
+      onRebuild: async (_reasons, base) => {
+        await this.rebuildBase(base.baseKey);
+        const tokens = this.opts.sessions.baseEstTokens(base.baseKey) ?? 0;
+        return { newBaseKey: base.baseKey, newBaseTokens: tokens };
+      },
+      pruneBases: (rid, keep) => this.opts.sessions.pruneBases(rid, keep),
+    });
+    if (!rebuilt.rebuilt) {
+      // Over budget but no trigger fired (a huge pack alone does it).
+      // Still swap fresh: the growth turns are what pushed it over.
+      await this.rebuildBase(keyString);
+    }
+    return true;
+  }
+
   private async forkForRole(
     reviewId: string,
     persona: Persona | undefined,
@@ -2322,23 +2432,7 @@ export class Pipeline {
     const instructions = this.instructionsFor(lib, effective, persona);
     const packText = await this.basePackTextFor(snapshot, instructions, effective);
     const role = this.turnRoleFor(effective, snapshot, persona);
-    const base = await this.opts.sessions.getBase({
-      key: {
-        reviewId,
-        reviewVersion: `v${snapshot.version.n}`,
-        guideRevision: guideRevisionForSnapshot(snapshot),
-        provider: role.provider,
-        model: role.model,
-        access: postureFor(effective),
-        effort: role.effort,
-      },
-      cwd: this.sessionCwd(reviewId),
-      systemPrompt: instructions,
-      readOnly: postureFor(effective) !== "full",
-      mcpServers: [{ name: "unvibe", url: `${this.mcpBaseUrl}/api/mcp/fallback` }],
-      pack: packText,
-    });
-    const baseKey = {
+    const key = {
       reviewId,
       reviewVersion: `v${snapshot.version.n}`,
       guideRevision: guideRevisionForSnapshot(snapshot),
@@ -2347,6 +2441,20 @@ export class Pipeline {
       access: postureFor(effective),
       effort: role.effort,
     };
+    const build = {
+      key,
+      cwd: this.sessionCwd(reviewId),
+      systemPrompt: instructions,
+      readOnly: postureFor(effective) !== "full",
+      mcpServers: [{ name: "unvibe", url: `${this.mcpBaseUrl}/api/mcp/fallback` }],
+      pack: packText,
+    };
+    let base = await this.opts.sessions.getBase(build);
+    // Issue #458: never fork an over-window base — rebuild fresh first.
+    if (await this.rebuildBaseIfOverBudget(reviewId, key, packText)) {
+      base = await this.opts.sessions.getBase(build);
+    }
+    const baseKey = key;
     const runner = this.opts.runner;
     if (typeof runner.fork === "function") {
       try {

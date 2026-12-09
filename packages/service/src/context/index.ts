@@ -80,6 +80,7 @@ export {
 export {
   charTokenEstimator,
   countCodePoints,
+  estimateTokensForChars,
   DEFAULT_BASE_PROMPT_CAP_TOKENS,
   DEFAULT_INLINE_BUDGET_TOKENS,
   DEFAULT_LEFTOVER_FLOOR_TOKENS,

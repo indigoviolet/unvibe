@@ -239,7 +239,7 @@ export function FileView({ reviewId, path, commit, start, end, lookupPage, onOpe
               ))}
               {openThreads.map((a) => (
                 <div className="cf-slot" key={a.id}>
-                  <ThreadView reviewId={reviewId} thread={a} />
+                  <ThreadView reviewId={reviewId} thread={a} onFollowUp={onFollowUp} />
                 </div>
               ))}
               {closed.map((a) => (

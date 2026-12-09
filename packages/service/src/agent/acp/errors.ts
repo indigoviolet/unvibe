@@ -69,6 +69,30 @@ export function isRetryableError(err: unknown): boolean {
   return false;
 }
 
+/**
+ * Issue #458: the provider's context-overflow wording. Already
+ * non-retryable above; this names it so the pipeline can replace the
+ * verbatim provider text with a plain job error.
+ */
+const PROMPT_TOO_LONG_PATTERNS = [/prompt (is )?too (long|large)/i, /input .*too (long|large)/i];
+
+export function isPromptTooLongError(err: unknown): boolean {
+  const msg = errorMessage(err);
+  return PROMPT_TOO_LONG_PATTERNS.some((re) => re.test(msg));
+}
+
+/**
+ * Issue #458: plain job error for a turn that outgrew the model's
+ * window. Names the recovery (new thread, lower cap) instead of the
+ * provider's token counts.
+ */
+export function promptTooLongMessage(model: string): string {
+  return (
+    `This conversation got too long for ${model}'s context window. ` +
+    `Start a new thread, or lower Settings → Limits → Prompt size limit.`
+  );
+}
+
 export function errorMessage(err: unknown): string {
   if (err instanceof Error) {
     const data = (err as { data?: unknown }).data;
