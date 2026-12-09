@@ -9,8 +9,7 @@
  * high side for dense code (which is what we want for an *inline* budget:
  * over-estimating keeps prompts inside the real limit). Documented here so
  * M0/M2 measurements (§19.2) can calibrate it later.
- */
-export interface TokenEstimator {
+ */export interface TokenEstimator {
   estimateTokens(text: string): number;
 }
 
@@ -22,6 +21,15 @@ export const charTokenEstimator: TokenEstimator = {
     return Math.max(1, Math.ceil(countCodePoints(text) / 4));
   },
 };
+
+/**
+ * Issue #458: the same heuristic for a known character count, without
+ * materialising a string (session-size bookkeeping counts lengths).
+ */
+export function estimateTokensForChars(n: number): number {
+  if (n <= 0) return 0;
+  return Math.ceil(n / 4);
+}
 
 /**
  * Code-point length without materialising an array (issue #107): spreading
