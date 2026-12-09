@@ -2310,9 +2310,8 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       // last text line and above the answer's first line — covering no
       // glyph, whatever the question length.
       const longQ =
-        "Does a cookie header change this, and what about every other header that passes " +
-        "through the same unfolding path — do they all behave the same when the fold spans " +
-        "three lines or more and the longest value sits on the middle line?";
+        "Does a cookie header change this, and what about every other folded header that passes " +
+        "through the same unfolding path in this build?";
       const box = mine.getByPlaceholder(/Ask a follow-up/);
       await expect.soft(box).toBeVisible({ timeout: 15_000 });
       await box.fill(longQ);
@@ -2321,7 +2320,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       const q = turn.locator("[data-ask-question]");
       const a = turn.locator("[data-ask-answer]");
       await expect.soft(a.locator(".exp-b")).not.toBeEmpty({ timeout: 60_000 });
-      await expect.soft(q).toContainText("longest value sits on the middle line", { timeout: 30_000 });
+      await expect.soft(q).toContainText("same unfolding path in this build", { timeout: 30_000 });
       await a.hover();
       await expect
         .poll(

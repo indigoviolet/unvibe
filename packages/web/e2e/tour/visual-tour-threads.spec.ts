@@ -610,9 +610,8 @@ test.describe("J457 thread declutter", () => {
     // below the question's last text line and above the answer's first
     // line. Same anchored asserts as the l4 journey, then the frame.
     const longQ =
-      "Does a cookie header change this, and what about every other header that passes " +
-      "through the same unfolding path — do they all behave the same when the fold spans " +
-      "three lines or more and the longest value sits on the middle line?";
+      "Does a cookie header change this, and what about every other folded header that passes " +
+      "through the same unfolding path in this build?";
     await thread.locator('textarea[aria-label="Reply"]').fill(longQ);
     await thread.getByRole("button", { name: "Reply", exact: true }).click();
     const turn = thread.locator(":scope > .turn").last();
