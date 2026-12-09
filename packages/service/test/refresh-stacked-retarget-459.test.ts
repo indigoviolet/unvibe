@@ -103,7 +103,7 @@ async function waitReady(
 
 describe("#459 stacked retarget + rebase refresh", () => {
   it("uses the PR's current base: B's commits, B's diff, no drift in sinceHunks", async () => {
-    const { createApp } = await import("../../src/server.js");
+    const { createApp } = await import("../src/server.js");
     const { dir, b1 } = await makeStackedRepo();
 
     const fake = new FakeCommandRunner();
