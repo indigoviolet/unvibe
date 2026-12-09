@@ -1253,6 +1253,7 @@ function seedReviewList(): ReviewSummary[] {
       reviewedHunks: reviewed,
       pendingComments: 1,
       guideStatus: "ready",
+      jobs: { running: 0, queued: 0 },
       ingestStatus: "ready",
     },
     {
@@ -1273,6 +1274,7 @@ function seedReviewList(): ReviewSummary[] {
       pendingComments: 0,
       guideStatus: "running",
       guideDetail: "Running: critic",
+      jobs: { running: 1, queued: 0 },
       ingestStatus: "ready",
     },
     ...readExtraSessions(),
@@ -2585,6 +2587,7 @@ export const mockApi = {
         reviewedHunks: 0,
         pendingComments: 0,
         guideStatus: "idle",
+        jobs: { running: 0, queued: 0 },
         ingestStatus: "failed",
         ingestError: fail,
       });
@@ -2643,6 +2646,7 @@ export const mockApi = {
         reviewedHunks: 0,
         pendingComments: 0,
         guideStatus: "idle",
+        jobs: { running: 0, queued: 0 },
         ingestStatus: "loading",
         ingestStep: step,
       });
@@ -2748,6 +2752,7 @@ export const mockApi = {
       currentVersion: 0,
       stale: false,
       guideStatus: "idle" as const,
+      jobs: { running: 0, queued: 0 },
       ingestStatus: "loading" as const,
       ingestStep: "fetching" as const,
     };

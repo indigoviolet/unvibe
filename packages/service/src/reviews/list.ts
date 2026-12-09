@@ -7,6 +7,7 @@
  * parsed here, so the endpoint stays fast under load (no gh/git calls).
  */
 import type { PrReviewDecision, PrState, ReviewSummary } from "@unvibe/shared";
+import { jobCounts, type JobCounts } from "@unvibe/shared";
 import type { JobStatus } from "../jobs/queue.js";
 import { noteSlowOp } from "../bench.js";
 import type { DatabaseSync } from "../store/index.js";
@@ -77,15 +78,15 @@ interface GuideColumns {
 function guideStatusFor(
   cols: GuideColumns,
   liveJobs: JobStatus[],
+  counts: JobCounts,
   pipelineDisabled: boolean,
 ): { status: GuideStatus; detail?: string } {
   // Issue #222: document/web reviews have no guide pipeline; always ready.
   if (cols.kind === "document" || cols.kind === "web") return { status: "ready", detail: undefined };
-  const running = liveJobs.filter(
-    (j) => j.state === "queued" || j.state === "running" || j.state === "backing-off",
-  );
-  if (running.length > 0) {
-    const kinds = [...new Set(running.map((j) => j.kind))].slice(0, 3).join(", ");
+  // Issue #463: the running state derives from the same counts the
+  // review bar's chip uses, so the row and the bar agree by construction.
+  if (counts.running + counts.queued > 0) {
+    const kinds = [...new Set(liveJobs.filter((j) => j.state === "queued" || j.state === "running" || j.state === "backing-off").map((j) => j.kind))].slice(0, 3).join(", ");
     return { status: "running", detail: `Running: ${kinds}` };
   }
   // Issue #453: an old error job must not fail the guide forever. Only
@@ -161,6 +162,9 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
   for (const row of rows) {
     const liveJobs = jobsById.get(row.id) ?? [];
     // Issue #222: document reviews have no guide pipeline; the document is ready.
+    // Issue #463: counts come from the same job queue the review bar
+    // counts from — the row and the bar agree by construction.
+    const counts = jobCounts(liveJobs);
     const guide = guideStatusFor(
       {
         kind: row.kind,
@@ -169,6 +173,7 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
         ...(row.pipeline_error != null ? { pipelineError: row.pipeline_error } : {}),
       },
       liveJobs,
+      counts,
       deps.pipelineDisabled ?? false,
     );
     // #92: ingest state rides the summary so Previous reviews marks loading/failed rows.
@@ -200,6 +205,7 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
       ...(row.pr_review_decision != null ? { reviewDecision: row.pr_review_decision as PrReviewDecision } : {}),
       guideStatus: guide.status,
       ...(guide.detail ? { guideDetail: guide.detail } : {}),
+      jobs: counts,
       ingestStatus,
       ...(ingestStatus !== "ready"
         ? {

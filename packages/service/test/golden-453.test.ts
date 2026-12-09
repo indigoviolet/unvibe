@@ -9,6 +9,11 @@
  * Snapshots are generated with `-u` on the base commit and compared on
  * the branch. Volatile `lastOpened` stamps are normalized (opening a
  * review stamps `updated_at` by design).
+ *
+ * Issue #463 adds a third intended change: the summary `jobs` counts
+ * (running · queued from the same job-queue source as the review bar).
+ * Asserted exactly below and stripped from the snapshot like the other
+ * intended fields.
  */
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
@@ -140,6 +145,11 @@ describe("golden GET equality (#453)", () => {
         )!;
         expect(summaryA.guideStatus).toBe("ready");
 
+        // Intended change 3 (#463): the summary carries live job counts
+        // from the same job-queue source (all fixture jobs are terminal).
+        const summaries = (list as { reviews: { id: string; jobs: unknown }[] }).reviews;
+        expect(summaries.find((r) => r.id === "rv_a")!.jobs).toEqual({ running: 0, queued: 0 });
+        expect(summaries.find((r) => r.id === "rv_b")!.jobs).toEqual({ running: 0, queued: 0 });
         // Intended change 2: embedded jobs are the retained set (open +
         // last 10 finished + newest per kind), oldest first.
         const jobsA = (a as { jobs: { id: string }[] }).jobs.map((j) => j.id);
@@ -153,9 +163,10 @@ describe("golden GET equality (#453)", () => {
       // Everything else byte-identical to the base snapshot.
       const stripped = {
         list: (list as { reviews: unknown[] }).reviews.map((r) => {
-          const { guideStatus, guideDetail, ...rest } = r as Record<string, unknown>;
+          const { guideStatus, guideDetail, jobs, ...rest } = r as Record<string, unknown>;
           void guideStatus;
           void guideDetail;
+          void jobs;
           return rest;
         }),
         a: (({ jobs: _jobsA, ...rest }) => {

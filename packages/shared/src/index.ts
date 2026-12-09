@@ -1,4 +1,5 @@
 export * from "./entities.js";
+export * from "./job-counts.js";
 export * from "./document.js";
 export * from "./budgets.js";
 export * from "./guide.js";

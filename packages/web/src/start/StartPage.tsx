@@ -66,6 +66,8 @@ import { changePrUrl, githubPrUrl } from "@unvibe/shared";
 import { Combobox } from "@base-ui/react/combobox";
 import { Button, Card, DiffStat, InlineConfirm, PrBadges, ProcessingDots, Select } from "../ui/index.js";
 import { api, friendlyError } from "../api/client.js";
+import { connectEvents } from "../api/ws.js";
+import { Jcount } from "../shell/Jcount.js";
 import { Icon } from "../components/Icon.js";
 import { ingestStepLabel } from "../guide/stageLabels.js";
 import { Toast, toast } from "../floating/Toast.js";
@@ -1243,6 +1245,46 @@ export function StartPage(): React.JSX.Element {
     };
   }, [loadSessions]);
 
+  // Issue #463: live job counts for every row. The job queue publishes
+  // per-review counts on the global channel on every counts change; a
+  // live row patches in place and never reloads for a start. A terminal
+  // transition (0 · 0) re-fetches the list once so the guide lands its
+  // exact end state ("ready" or "Guide didn't finish"); a (re)connect
+  // re-fetches too, so the drop window leaves no lag. No polling.
+  // Other event types never reach this channel (per-review events ride
+  // their review), but the type guard stays so a misrouted frame can
+  // never touch the rows.
+  useEffect(() => {
+    let cancelled = false;
+    const disconnect = connectEvents({
+      reviewId: "global",
+      onEvent: (event) => {
+        if (cancelled || event.type !== "job-counts") return;
+        const { reviewId, running, queued } = event;
+        if (running + queued > 0) {
+          setSessions((rows) =>
+            rows === null
+              ? rows
+              : rows.map((r) =>
+                  r.id === reviewId
+                    ? { ...r, jobs: { running, queued }, guideStatus: "running" as const }
+                    : r,
+                ),
+          );
+        } else {
+          void loadSessions();
+        }
+      },
+      onStatus: (connected) => {
+        if (connected && !cancelled) void loadSessions();
+      },
+    });
+    return () => {
+      cancelled = true;
+      disconnect();
+    };
+  }, [loadSessions]);
+
   useEffect(() => {
     try {
       if (selectedId) localStorage.setItem(REPO_KEY, selectedId);
@@ -2232,12 +2274,14 @@ export function SessionRow({
                 </span>
               </span>
               {s.pendingComments > 0 ? ` · ${s.pendingComments} in Outbox` : ""}
-              {/* #352: no middot before the dots — at this size it reads
-                  as a stray tick, and the dots already mark activity. */}
-              {s.guideStatus === "running" ? (
+              {/* #463: the live chip replaces the processing dots for
+                  running guides — the same `jcount` component as the
+                  review bar, fed by the same job-queue counts. Nothing
+                  renders at 0 · 0. */}
+              {s.jobs.running + s.jobs.queued > 0 ? (
                 <>
                   {" "}
-                  <ProcessingDots />
+                  <Jcount reviewId={s.id} counts={s.jobs} />
                 </>
               ) : s.guideStatus === "error" ? (
                 <>

@@ -1,6 +1,6 @@
 /**
- * Kept start-page storage (issues #90, #383, #447): versioned key, the
- * single v2 doc holding every section, 10-repo cap, and graceful
+ * Kept start-page storage (issues #90, #383, #447, #463): versioned key, the
+ * single v3 doc holding every section, 10-repo cap, and graceful
  * degradation when storage is unavailable.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -77,6 +77,7 @@ const REVIEW = {
   reviewedHunks: 0,
   pendingComments: 0,
   guideStatus: "idle" as const,
+  jobs: { running: 0, queued: 0 },
   ingestStatus: "ready" as const,
 };
 
@@ -107,7 +108,7 @@ describe("keptChanges storage", () => {
 
     localStorage.setItem(
       KEPT_CHANGES_KEY,
-      JSON.stringify({ version: 2, viewer: null, perRepo: { r1: { lists: { authoring: "oops" } } } }),
+      JSON.stringify({ version: 3, viewer: null, perRepo: { r1: { lists: { authoring: "oops" } } } }),
     );
     __resetKeptForTests();
     expect(getKeptLists("r1")).toBeNull();
@@ -136,12 +137,12 @@ describe("keptChanges storage", () => {
     expect(getKeptLists("r1")).toBeNull();
   });
 
-  it("drops a v1-shaped entry stored under the v2 key", () => {
-    // A v1 doc (repos keyed by repo id) under the v2 key reads as empty:
+  it("drops a v2-shaped entry stored under the v3 key", () => {
+    // A v2 doc (repos keyed by repo id) under the v3 key reads as empty:
     // `perRepo` is absent, so nothing is kept.
     localStorage.setItem(
       KEPT_CHANGES_KEY,
-      JSON.stringify({ version: 2, viewer: null, repos: { r1: { ...ENTRY, fetchedAt: Date.now() } } }),
+      JSON.stringify({ version: 3, viewer: null, repos: { r1: { ...ENTRY, fetchedAt: Date.now() } } }),
     );
     __resetKeptForTests();
     expect(getKeptLists("r1")).toBeNull();

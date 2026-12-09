@@ -345,7 +345,11 @@ export function buildApp(opts: BuildAppOptions): AppContext {
           return 16;
         }
       },
-      onEvent: (reviewId, event) => bus.publish(reviewId, event),
+      // Issue #463: `job-counts` rides the global channel the start
+      // page subscribes to; per-review subscribers (which compute their
+      // own chip from `job` events) never receive it.
+      onEvent: (reviewId, event) =>
+        bus.publish(event.type === "job-counts" ? "global" : reviewId, event),
       // Issue #160: stamp each job with the agent-access posture it was
       // enqueued under, and verify the review's checkout after each job
       // (reset + flag when full access let the agent change it).
