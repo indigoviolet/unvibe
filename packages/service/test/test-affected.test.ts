@@ -11,11 +11,14 @@ import {
   FAST_SCOPE_FULL,
   FAST_SCOPE_WEB_ONLY,
   TRIGGER_TABLE,
+  formatCatalogLine,
   isMockModeSpec,
   isSpecFile,
   isTopLevelSpec,
   isVisualTourSpec,
   normalizeRel,
+  parseCoversLine,
+  resolveAlsoSpecs,
   rowMatches,
   selectFastScope,
   selectTriggerSpecs,
@@ -261,5 +264,58 @@ describe("selectFastScope", () => {
 describe("DEFAULT_BASE_BRANCH", () => {
   it("folds land on main-rc", () => {
     expect(DEFAULT_BASE_BRANCH).toBe("main-rc");
+  });
+});
+
+describe("agent-selected catalogue (--list / --also, issue #467)", () => {
+  const L1 = "packages/web/e2e/journeys/l1-start.spec.ts";
+  const L2 = "packages/web/e2e/journeys/l2-open.spec.ts";
+  const TOUR = "packages/web/e2e/tour/visual-tour-start.spec.ts";
+  const HELPER = "packages/web/e2e/journeys/journey-helpers.ts";
+
+  it("parses the first // covers: line, or empty when absent", () => {
+    expect(parseCoversLine("// covers: start page rows\nimport x;"))
+      .toBe("start page rows");
+    expect(parseCoversLine("   //   covers:  spaced  \n// covers: second"))
+      .toBe("spaced");
+    expect(parseCoversLine("/** header */\ntest();")).toBe("");
+    expect(parseCoversLine("")).toBe("");
+  });
+
+  it("formats one catalogue line per spec, marking tour specs on-demand", () => {
+    expect(formatCatalogLine(L1, "// covers: start page rows"))
+      .toBe(`${L1} — start page rows`);
+    expect(formatCatalogLine(TOUR, "// covers: start frames"))
+      .toBe(`${TOUR} — start frames [tour: on-demand only, runs via mise run visual-tour]`);
+    expect(formatCatalogLine(L2, "no covers here"))
+      .toBe(`${L2} — (no covers line)`);
+  });
+
+  it("resolves --also paths in repo- or runner-relative form, deduped", () => {
+    const out = resolveAlsoSpecs(
+      [L1, "e2e/journeys/l2-open.spec.ts", L1],
+      [L1, L2, TOUR, HELPER],
+    );
+    expect(out).toEqual({ resolved: [L1, L2], missing: [], tour: [] });
+  });
+
+  it("reports unknown paths as missing", () => {
+    const out = resolveAlsoSpecs(
+      ["packages/web/e2e/journeys/nope.spec.ts", HELPER],
+      [L1],
+    );
+    expect(out.resolved).toEqual([]);
+    expect(out.missing).toEqual([
+      "packages/web/e2e/journeys/nope.spec.ts",
+      HELPER,
+    ]);
+    expect(out.tour).toEqual([]);
+  });
+
+  it("refuses tour specs (they run only via visual-tour)", () => {
+    const out = resolveAlsoSpecs([TOUR, L1], [L1, TOUR]);
+    expect(out.resolved).toEqual([L1]);
+    expect(out.missing).toEqual([]);
+    expect(out.tour).toEqual([TOUR]);
   });
 });
