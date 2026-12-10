@@ -5,18 +5,20 @@
  * gates preview channels only. The card shows one aligned row per
  * version (name · short commit · built · action) under a
  * Versions/Refresh header, the installed channel marked by its Installed
- * badge, and the last switch outcome at the bottom. Switch asks for
- * confirmation through the shared inline confirm (#346: "Confirm
- * switch" ✓ ✕, then "Switching…"); the restart/backups note lives in
- * the button's tooltip and the pill's accessible name, never as a
- * visible paragraph. A target whose data format differs gets one short
- * warn line under its row ("Needs a data reset (format X → Y)") with an
- * Export drafts action only when unposted drafts exist.
+ * badge. Switching asks for confirmation through the shared inline
+ * confirm (#346: "Confirm switch" ✓ ✕, then "Switching…"); the
+ * restart/backups note lives in the button's tooltip and the pill's
+ * accessible name, never as a visible paragraph. While the service
+ * restarts a sticky toast says so (#472: it stays up until the page
+ * reloads, an error replaces it with an error toast) — no inline
+ * status line. A target whose data format differs gets a small warn
+ * icon in its row (#472: the full "Needs a data reset (format X → Y)"
+ * text in its title and aria-label), and the row stays one line.
  *
  * Switching survives the service going away: after the 202 the page polls
  * health + status until the new build reports (then reloads) or the
- * helper records a rollback (then the reason shows in place). Every
- * successful listing feeds the top-bar update check (#231), so it
+ * helper records a rollback (then the reason toasts and shows in place).
+ * Every successful listing feeds the top-bar update check (#231), so it
  * refreshes without a reload.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,8 +31,9 @@ import type {
   UpdateStatusResponse,
 } from "@unvibe/shared";
 import { api, friendlyError, UpdateJobsBlockedError } from "../api/client.js";
-import { compareDataFormat, isDebugChannel } from "@unvibe/shared";
-import { downloadOutboxMarkdown } from "../data-format/outboxDownload.js";
+import { compareDataFormat } from "@unvibe/shared";
+import { toast } from "../floating/Toast.js";
+import { Icon } from "../components/Icon.js";
 import { noteChannelsForUpdateCheck } from "../shell/updateCheck.js";
 import { putErrors } from "./LimitsSection.js";
 import { Badge, Button, Card, Checkbox, InlineConfirm, ListRow } from "../ui/index.js";
@@ -74,7 +77,6 @@ export function VersionSection({
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
-  const [switchError, setSwitchError] = useState<string | null>(null);
   const [doneNote, setDoneNote] = useState<string | null>(null);
   const [healthVersion, setHealthVersion] = useState<string | null>(null);
   // #330: per-channel newest notes fetched only when a row's Notes is
@@ -203,8 +205,9 @@ export function VersionSection({
   }, [enabled, loadChannels, loadStatus, onSaved]);
 
   /**
-   * Wait out a committed switch; reload on success, show the reason on
-   * rollback. Every status poll also resyncs settings (#403), so a
+   * Wait out a committed switch; reload on success, toast the reason on
+   * rollback or timeout (the sticky switching toast stays up until one
+   * of those replaces it). Every status poll also resyncs settings (#403), so a
    * service that comes back with reset data cannot leave a stale ticked
    * box behind; the rollback and timeout settles resync once more.
    */
@@ -241,6 +244,12 @@ export function VersionSection({
           if (!cancelled.current) {
             setSwitchingTo(null);
             if (lastEnabled !== null) void resyncSettings(lastEnabled);
+            // #472: the sticky switching toast is replaced by an error
+            // toast carrying the reason (the outcome line below still
+            // records it in place).
+            toast(
+              st.outcome.reason ? `Switch to ${to} failed — ${st.outcome.reason}` : `Switch to ${to} failed.`,
+            );
           }
           return;
         }
@@ -254,7 +263,8 @@ export function VersionSection({
           if (!cancelled.current) {
             setSwitchingTo(null);
             if (lastEnabled !== null) void resyncSettings(lastEnabled);
-            setSwitchError(
+            // #472: the sticky switching toast is replaced by an error toast.
+            toast(
               st?.pending
                 ? `The switch to ${to} is still running after 3 minutes — keep this page open; it finishes on its own.`
                 : `The service didn't come back within 3 minutes. Check that it is running, then reload this page.`,
@@ -270,11 +280,11 @@ export function VersionSection({
 
   /**
    * The InlineConfirm's work for one row (#346): post the switch, then
-   * let the pill flash "Confirmed" while the restart wait (already
-   * running, detached) takes over the bottom status line. A
-   * running-jobs refusal closes the pill without a flash and shows the
-   * blocked panel instead; any other failure stays inline in the pill
-   * (and in the bottom reason line) via the rejection.
+   * let the pill flash "Confirmed" while the sticky toast (already
+   * showing, detached) owns the wait until the reload or the rollback
+   * reason lands. A running-jobs refusal closes the pill without a flash
+   * and shows the blocked panel instead; any other failure toasts and
+   * stays inline in the pill (via the rejection).
    */
   const attemptSwitch = useCallback(
     async (ref: string) => {
@@ -282,9 +292,8 @@ export function VersionSection({
       const fromVersion = status?.build?.version ?? healthVersion;
       const startedAt = new Date().toISOString();
       setBlocked(null);
-      setSwitchError(null);
       setDoneNote(null);
-      // #311: the warn line under the row already named the reset for a
+      // #311: the warn icon in the row already named the reset for a
       // format-changing target; say so on the switch so the service
       // does not refuse it. The service re-checks either way.
       const targetChannel = channels?.find((c) => c.ref === ref);
@@ -308,15 +317,21 @@ export function VersionSection({
             setConfirmRef(null);
             return;
           }
-          setSwitchError(friendlyError(err));
+          // #472: the failure replaces any switching toast (and the
+          // pill keeps it inline via the rethrow below).
+          toast(friendlyError(err));
         }
         throw err;
       }
       if (cancelled.current) return;
       setSwitchingTo(ref);
+      // #472: sticky until the reload replaces it (or an error does).
+      toast(`Switching to ${ref}… The service is restarting. This page reloads when it is back.`, {
+        sticky: true,
+      });
       // Detached: the pill flashes "Confirmed" (the switch was accepted)
-      // and closes; this wait owns the bottom status until the reload or
-      // the rollback reason lands.
+      // and closes; this wait owns the toast until the reload or the
+      // rollback reason lands.
       void waitForSwitch(ref, target, fromVersion, startedAt);
     },
     [channels, healthVersion, loadStatus, status, waitForSwitch],
@@ -330,9 +345,12 @@ export function VersionSection({
       const startedAt = new Date().toISOString();
       setConfirmRef(null);
       setBlocked(null);
-      setSwitchError(null);
       setDoneNote(null);
       setSwitchingTo(ref);
+      // #472: sticky until the reload replaces it (or an error does).
+      toast(`Switching to ${ref}… The service is restarting. This page reloads when it is back.`, {
+        sticky: true,
+      });
       const targetChannel = channels?.find((c) => c.ref === ref);
       const acceptDataReset =
         compareDataFormat(status?.build?.dataFormat ?? 1, targetChannel?.dataFormat) === "changed";
@@ -341,7 +359,8 @@ export function VersionSection({
       } catch (err) {
         if (!cancelled.current) {
           setSwitchingTo(null);
-          setSwitchError(friendlyError(err));
+          // #472: the failure replaces the sticky switching toast.
+          toast(friendlyError(err));
         }
         return;
       }
@@ -422,22 +441,15 @@ export function VersionSection({
               const to = status.pending?.to;
               if (!to) return;
               const target = channels?.find((c) => c.ref === to)?.version ?? null;
-              setSwitchError(null);
               setSwitchingTo(to);
+              // #472: sticky until the reload replaces it (or an error does).
+              toast(`Switching to ${to}… The service is restarting. This page reloads when it is back.`, {
+                sticky: true,
+              });
               void waitForSwitch(to, target, status.build?.version ?? healthVersion, status.pending?.startedAt ?? new Date().toISOString());
             }}>
               Wait for it
             </Button>
-          </p>
-        ) : null}
-        {switchingTo ? (
-          <p className="warnline" role="status" data-testid="update-switching">
-            Switching to {switchingTo}… The service is restarting. This page reloads when it is back.
-          </p>
-        ) : null}
-        {switchError ? (
-          <p className="err" role="alert" data-testid="update-switch-error">
-            {switchError}
           </p>
         ) : null}
         {doneNote && !switchingTo ? (
@@ -566,10 +578,15 @@ function VersionRow({
   const isBlocked = blocked?.ref === c.ref;
   const verb = newerAvailable ? "update" : "switch";
   const built = c.builtAt ? (timeAgoIso(c.builtAt) ?? c.builtAt) : null;
-  // #311: a target whose data format differs from the installed build
-  // gets one short warn line under its row (with Export drafts only
-  // when unposted drafts exist) — never a paragraph.
+  // #472: a target whose data format differs from the installed build
+  // gets a small warn icon in its row (the same `var(--note)` the old
+  // warn line used) — the full text rides its title and aria-label, and
+  // the row stays one line. The switch itself still passes
+  // `acceptDataReset` (the service re-checks either way).
   const formatChanged = compareDataFormat(build?.dataFormat ?? 1, c.dataFormat) === "changed";
+  const resetText = formatChanged
+    ? `Needs a data reset (format ${build?.dataFormat ?? 1} → ${c.dataFormat ?? 0})`
+    : null;
   const restartNote = "The service restarts. Your data is kept and backed up first.";
   const idleTitle = formatChanged
     ? `${restartNote} This update needs a data reset (format ${build?.dataFormat ?? 1} → ${c.dataFormat}).`
@@ -627,11 +644,18 @@ function VersionRow({
             <code className="ver-name" title={c.version ?? c.ref}>
               {c.ref}
             </code>
-            {isDebugChannel(c.ref) ? (
+            {resetText ? (
               <>
-                {" · "}
-                <span data-testid="update-debug">
-                  <Badge tone="warn">debug</Badge>
+                {" "}
+                <span
+                  role="img"
+                  aria-label={resetText}
+                  title={resetText}
+                  data-testid="update-data-reset-icon"
+                  data-ref={c.ref}
+                  style={{ color: "var(--note)", display: "inline-flex", flex: "none" }}
+                >
+                  <Icon name="warn" />
                 </span>
               </>
             ) : null}
@@ -643,9 +667,6 @@ function VersionRow({
         }
         trailing={trailing}
       />
-      {formatChanged ? (
-        <DataResetWarnLine channelRef={c.ref} from={build?.dataFormat ?? 1} to={c.dataFormat ?? 0} />
-      ) : null}
       {isBlocked && blocked ? (
         <div className="ver-note">
           <BlockedPanel blocked={blocked} onForceConfirm={onForceConfirm} onCancel={onCancel} />
@@ -711,67 +732,5 @@ function BlockedPanel({
         </Button>
       </span>
     </span>
-  );
-}
-
-/**
- * One short warn line under a format-changing channel's row (#311):
- * "Needs a data reset (format X → Y)", with an Export drafts action
- * only when unposted drafts exist. No paragraph, no "then Confirm"
- * sentence — the switch itself confirms through the row's inline
- * confirm. The draft count loads async; while unknown (or zero) no
- * export action shows.
- */
-function DataResetWarnLine({ channelRef, from, to }: { channelRef: string; from: number; to: number }): React.JSX.Element {
-  const [exported, setExported] = useState<number | null>(null);
-  const [exporting, setExporting] = useState(false);
-  const [draftCount, setDraftCount] = useState<number | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .dataFormat()
-      .then((s) => {
-        if (!cancelled) setDraftCount(s.outboxCount);
-      })
-      .catch(() => {
-        // Count unknown: no export action, the line still warns.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  return (
-    <p className="ver-note warnline" data-testid="update-data-reset-warning" data-ref={channelRef}>
-      Needs a data reset (format {from} → {to})
-      {draftCount !== null && draftCount > 0 ? (
-        <>
-          {" · "}
-          <Button
-            variant="quiet"
-            size="sm"
-            type="button"
-            disabled={exporting}
-            onClick={() => {
-              setExporting(true);
-              void api
-                .dataFormatOutbox()
-                .then((out) => {
-                  downloadOutboxMarkdown(out.markdown);
-                  setExported(out.count);
-                })
-                .catch(() => setExported(-1))
-                .finally(() => setExporting(false));
-            }}
-          >
-            {exporting ? "Exporting…" : `Export ${draftCount} draft${draftCount === 1 ? "" : "s"}`}
-          </Button>
-        </>
-      ) : null}
-      {exported !== null && exported >= 0 ? (
-        <span className="hint"> · Exported {exported} draft{exported === 1 ? "" : "s"}.</span>
-      ) : exported !== null ? (
-        <span className="hint"> · Couldn&apos;t export — open the app and copy the Outbox instead.</span>
-      ) : null}
-    </p>
   );
 }
