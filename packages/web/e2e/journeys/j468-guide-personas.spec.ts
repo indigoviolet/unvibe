@@ -1,4 +1,4 @@
-// covers: guide personas — duplicate with fresh emoji/colour, Focus in guide prompts, separate reviews per guide persona, emoji-only rows/bars, redo-with replacement, default-review routing
+// covers: guide personas — duplicate with fresh emoji/colour, Focus in guide prompts, separate reviews per guide persona, emoji-only rows/bars, redo-with replacement, default-review routing, deleted-persona ghost (row + bar ghost mark, Ask runs as the Guide)
 /**
  * J468 — Guide personas (#468).
  *
@@ -399,5 +399,98 @@ test.describe("J468 guide personas", () => {
     await expect(menu).toContainText(
       "Re-do with … opens that persona's own review of this PR (replacing its earlier one). This one stays as it is.",
     );
+  });
+
+  test("deleting the persona keeps its review as a ghost running on the Guide", async ({ page }) => {
+    test.setTimeout(240_000);
+    const s = service();
+    const alt = (await prRows(s, 1)).find((r) => r.guidePersonaId === duplicateId);
+    if (!alt) throw new Error("no alternate row");
+    // Deleting the duplicate: its review stays (still recorded under
+    // the deleted id), the default lookups never see it.
+    const seed = await personas(s);
+    const pruned = await apiJson(s, "PUT", "/api/settings", {
+      personas: seed.filter((p) => p.id !== duplicateId),
+    });
+    expect(pruned.status).toBe(200);
+    expect((pruned.json as { personas: PersonaBody[] }).personas.some((p) => p.id === duplicateId)).toBe(false);
+    const kept = await apiJson(s, "GET", `/api/reviews/${alt.id}`);
+    expect(kept.status).toBe(200);
+    expect((kept.json as { review: { guidePersonaId: string } }).review.guidePersonaId).toBe(duplicateId);
+    expect(await reviewPersona(s, defaultId)).toBe("guide");
+    // The default path still lands on the default review.
+    const list = await apiJson(s, "GET", "/api/reviews");
+    expect(list.status).toBe(200);
+    const rows = ((list.json as { reviews: { id: string; guidePersonaId: string }[] }).reviews ?? []).filter(
+      (r) => r.guidePersonaId === duplicateId,
+    );
+    expect(rows.map((r) => r.id)).toEqual([alt.id]);
+
+    // The start-page row shows the ghost: 👻 with the deleted-persona
+    // name. The default row still shows no mark.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoStart(page, s);
+    const altRow = page.getByTestId(`session-${alt.id}`);
+    await expect(altRow).toBeVisible({ timeout: 30_000 });
+    const ghost = altRow.getByRole("img", { name: "by a deleted persona" });
+    await expect(ghost).toHaveText("\u{1F47B}");
+    await expect(ghost).toHaveAttribute("title", "by a deleted persona");
+    const defRow = page.getByTestId(`session-${defaultId}`);
+    await expect(defRow).toBeVisible();
+    await expect(defRow.getByRole("img", { name: /by / })).toHaveCount(0);
+
+    // The review bar ghosts the same way.
+    await page.goto(`${s.origin}/review/${alt.id}?token=${s.token}`);
+    await expect(page.locator("#reviewbar")).toBeVisible({ timeout: 30_000 });
+    const barGhost = page.locator("#reviewbar").getByRole("img", { name: "by a deleted persona" });
+    await expect(barGhost).toHaveText("\u{1F47B}");
+    await expect(barGhost).toHaveAttribute("title", "by a deleted persona");
+
+    // An Ask on the ghost runs as the Guide: the Guide's model and no
+    // Focus section in the recorded prompt (the deleted persona's Focus
+    // would have ridden along). First a real card block to anchor on.
+    await waitCards(s, alt.id);
+    const snap = await apiJson(s, "GET", `/api/reviews/${alt.id}`);
+    expect(snap.status).toBe(200);
+    const cards = ((snap.json as { pages?: { cards?: { id: string; blocks?: { id: string }[] }[] }[] }).pages ?? []).flatMap(
+      (p) => p.cards ?? [],
+    );
+    const card = cards.find((c) => (c.blocks ?? []).length > 0);
+    if (!card?.blocks?.length) throw new Error("no card block to anchor the Ask on");
+    const asked = await apiJson(s, "POST", `/api/reviews/${alt.id}/actions`, {
+      kind: "ask",
+      quote: "concurrency",
+      anchor: { where: "block", blockId: `${card.id}#${card.blocks[0].id}` },
+      message: "Ghost ask: what does this cost at scale?",
+    });
+    expect(asked.status).toBe(200);
+    let askId = "";
+    await waitFor(async () => {
+      const jobs = await jobsFor(s, alt.id);
+      const ask = jobs.find((j) => j.kind === "ask");
+      if (!ask) return false;
+      askId = ask.id;
+      return ask.state === "done" || ask.state === "error";
+    }, 180_000, "ghost ask terminal");
+    const prompt = await jobPrompt(s, askId);
+    // The real Ask prompt (quote + question present), with no Focus
+    // section: the deleted persona's Focus would have ridden along.
+    expect(prompt).toContain("Ghost ask: what does this cost at scale?");
+    expect(prompt).toContain("concurrency");
+    expect(prompt).not.toContain("# Focus");
+    const job = await apiJson(s, "GET", `/api/jobs/${askId}`);
+    expect(job.status).toBe(200);
+    const guide = (await personas(s)).find((p) => p.id === "guide");
+    if (!guide) throw new Error("no Guide persona");
+    expect((job.json as { job: { provider: string; model: string } }).job.provider).toBe(guide.provider);
+    expect((job.json as { job: { provider: string; model: string } }).job.model).toBe(guide.model);
+
+    // The Re-do with menu on the ghost lists the remaining guide
+    // personas as normal (the deleted one can't appear).
+    await page.getByRole("button", { name: "Re-do guide" }).click();
+    const menu = page.getByTestId("redo-menu");
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Re-do with Edge" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: /careful/ })).toHaveCount(0);
   });
 });
