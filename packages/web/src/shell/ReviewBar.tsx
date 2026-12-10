@@ -220,6 +220,7 @@ export function ReviewBar({
           <span
             role="img"
             aria-label={`by ${altPersona.name}`}
+            data-tip={`by ${altPersona.name}`}
             title={`by ${altPersona.name}`}
             style={{ fontSize: 15, lineHeight: 1 }}
           >

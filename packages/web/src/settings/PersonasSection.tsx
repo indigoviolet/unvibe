@@ -154,9 +154,8 @@ export function PersonasSection({
         in its writing style (empty means no extra style). Reviewer voices can take on a card.
         Each runs on its model — or on the Guide&apos;s model — with its lens; the colour is
         assigned automatically. Second opinion is built in — edit or delete
-        it like any other persona. A persona whose fork holds reader instructions can also
-        write a whole guide: use Re-do with that persona.
-        A persona marked Writes guides can also write a whole guide: use Duplicate to copy one under a new name.
+        it like any other persona. A persona marked Writes guides can also
+        write a whole guide: use Duplicate to copy one under a new name.
       </p>
       {error ? (
         <p className="err" role="alert">
@@ -165,7 +164,12 @@ export function PersonasSection({
       ) : null}
       {personas.length === 0 ? <p className="hint">No personas yet. Add one below.</p> : null}
       <div className="ui-list" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {personas.map((p) => (
+        {/* Issue #468: guide-capable personas (the Guide, then its
+            duplicates) list before card personas. Display order only:
+            the stored array is untouched (stable sort). */}
+        {[...personas]
+          .sort((a, b) => Number(b.id === GUIDE_PERSONA_ID) - Number(a.id === GUIDE_PERSONA_ID) || Number(b.guideCapable) - Number(a.guideCapable))
+          .map((p) => (
           <Card
             key={p.id}
             variant="raised"
