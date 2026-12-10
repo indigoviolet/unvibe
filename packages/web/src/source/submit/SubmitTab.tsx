@@ -218,7 +218,7 @@ export function SubmitTab({
   }
   if (STATIC_DEMO) {
     return (
-      <div className="submitbox">
+      <div className="submitbox" id="submit">
         <textarea placeholder="Write a comment…" aria-label="Comment text" disabled />
         <p className="inlinenote" style={{ color: "var(--note)" }}>{DEMO_SUBMIT_DISABLED_REASON}</p>
       </div>
@@ -226,7 +226,7 @@ export function SubmitTab({
   }
   if ((snapshot?.review.prNumber ?? null) === null) {
     return (
-      <div className="submitbox">
+      <div className="submitbox" id="submit">
         <p className="hint">This branch has no PR, so there is nothing to submit to.</p>
       </div>
     );

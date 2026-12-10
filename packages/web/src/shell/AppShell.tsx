@@ -20,7 +20,7 @@ import { REVEAL_EVENT } from "../source/diff/revealSource.js";
 import { OPEN_FILE_EVENT } from "../source/file/openFile.js";
 import { SourcePane } from "../source/SourcePane.js";
 import { WIDEN_EVENT } from "../source/diff/DiffView.js";
-import { SHOW_GUIDE_EVENT } from "./panes.js";
+import { SHOW_GUIDE_EVENT, openSubmitTab } from "./panes.js";
 import { TopBar } from "./TopBar.js";
 import { DemoBanner } from "./DemoBanner.js";
 
@@ -167,7 +167,7 @@ export function AppShell({ reviewId }: { reviewId: string }) {
         onToggleSource={toggleSource}
         onOpenSubmit={() => {
           setSourceOpen(true);
-          setTab("submit");
+          openSubmitTab();
         }}
       />
       <DemoBanner reviewId={reviewId} />

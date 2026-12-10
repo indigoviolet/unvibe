@@ -17,7 +17,7 @@ import { ErrorBoundary, InlineFallback } from "../components/ErrorBoundary.js";
 import { performFollowUp } from "../guide/actions.js";
 import { PaneLoading } from "../ui/index.js";
 import { useDiffExpansionBindings } from "../guide/expansions/DiffExpansions.js";
-import { showGuidePane } from "../shell/panes.js";
+import { showGuidePane, OPEN_SUBMIT_EVENT } from "../shell/panes.js";
 import { useReview } from "../state/store.js";
 import { SubmitTab } from "./submit/SubmitTab.js";
 import { DescriptionView } from "./description/DescriptionView.js";
@@ -101,6 +101,16 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
     };
     window.addEventListener(REVEAL_EVENT, onReveal);
     return () => window.removeEventListener(REVEAL_EVENT, onReveal);
+  }, [onTab]);
+  useEffect(() => {
+    // Issue #466: the review bar's Submit link closes any open file tab
+    // and switches to the Submit tab.
+    const onOpenSubmit = (): void => {
+      setActiveFile(null);
+      onTab("submit");
+    };
+    window.addEventListener(OPEN_SUBMIT_EVENT, onOpenSubmit);
+    return () => window.removeEventListener(OPEN_SUBMIT_EVENT, onOpenSubmit);
   }, [onTab]);
   useEffect(() => {
     const onOpenFile = (e: Event): void => {
