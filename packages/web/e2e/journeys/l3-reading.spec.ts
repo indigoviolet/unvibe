@@ -1,3 +1,4 @@
+// covers: guide reading — dotted-link previews, popovers, citations, trail and back, concept/finding pages, card controls, file tabs, D2 diagrams
 /**
  * L3 — Guide reading (#363 package B).
  *

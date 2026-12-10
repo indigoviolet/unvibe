@@ -1,3 +1,4 @@
+// covers: Debug page record/export/scrub of HTTP and job spans, and debug frame capture on a real debug build
 /**
  * J356 debug flavour (#356): the record/export/scrub journey and the
  * Debug-section frames, against a real debug build.

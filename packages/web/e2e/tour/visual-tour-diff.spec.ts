@@ -1,3 +1,4 @@
+// covers: diff work frames — unified/split, menus, hidden hunks (tour frame capture)
 /**
  * Tour: diff work (package D re-adds the frames packages B removed
  * from the gate in #363).

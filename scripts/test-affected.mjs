@@ -20,7 +20,11 @@
  *    AND with `--only-changed`, so they must not share one command line.
  *
  * `--dry-run` prints the choice (changed files, trigger specs + reasons,
- * the exact commands) and runs nothing.
+ * the exact commands) and runs nothing. `--list` prints the spec
+ * catalogue (repo-relative path + `// covers:` line per spec) and exits
+ * without running anything. `--also <spec>...` adds agent-chosen specs
+ * (repo- or runner-relative paths, repeatable) to the automatic
+ * selection; they print separately from it.
  *
  * Unknown args are forwarded to both Playwright invocations.
  * macOS + Linux: plain node (no shell tricks); git via execFile.
@@ -31,7 +35,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_BASE_BRANCH,
+  formatCatalogLine,
   normalizeRel,
+  resolveAlsoSpecs,
   selectFastScope,
   selectTriggerSpecs,
   toRunnerPath,
@@ -147,6 +153,22 @@ function runParallel(cmds, cwd) {
 async function main() {
   const argv = process.argv.slice(2);
   const dryRun = argv.includes("--dry-run");
+  const listOnly = argv.includes("--list");
+  const alsoRequested = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] !== "--also") continue;
+    let j = i + 1;
+    if (j >= argv.length || argv[j].startsWith("--")) {
+      console.error("test:affected: --also needs at least one spec path argument");
+      process.exit(2);
+    }
+    while (j < argv.length && !argv[j].startsWith("--")) {
+      alsoRequested.push(argv[j]);
+      j++;
+    }
+    i = j - 1;
+  }
+  const alsoValues = new Set(alsoRequested);
   const baseIdx = argv.indexOf("--base");
   const explicitBase = baseIdx >= 0 ? argv[baseIdx + 1] : undefined;
   if (baseIdx >= 0 && !explicitBase) {
@@ -154,17 +176,42 @@ async function main() {
     process.exit(2);
   }
   const forwarded = argv.filter((a, i) => {
-    if (a === "--dry-run") return false;
+    if (a === "--dry-run" || a === "--list") return false;
+    if (a === "--also" || alsoValues.has(a)) return false;
     if (i === baseIdx || i === baseIdx + 1) return false;
     return true;
   });
 
   const { base, how } = resolveBase(explicitBase);
-  const changed = changedPaths(base);
   const catalog = buildCatalog();
+
+  if (listOnly) {
+    const lines = catalog.map((c) => formatCatalogLine(c.file, c.text)).sort();
+    console.log(`test:affected: ${lines.length} spec(s) in catalogue:`);
+    for (const line of lines) console.log(`  ${line}`);
+    return 0;
+  }
+
+  const also = resolveAlsoSpecs(alsoRequested, catalog.map((c) => c.file));
+  if (also.missing.length > 0) {
+    console.error(
+      `test:affected: --also spec(s) not in the e2e catalogue: ${also.missing.join(", ")}\n` +
+        "test:affected: see `mise run test:affected -- --list` for the catalogue",
+    );
+    process.exit(2);
+  }
+  if (also.tour.length > 0) {
+    console.error(
+      `test:affected: --also tour spec(s) never run in the affected run: ${also.tour.join(", ")}\n` +
+        "test:affected: run them with `mise run visual-tour` instead",
+    );
+    process.exit(2);
+  }
+  const changed = changedPaths(base);
   const fastScope = selectFastScope(changed);
   const triggers = selectTriggerSpecs(changed, catalog);
   const runnerPaths = triggers.map((t) => toRunnerPath(t.file));
+  const alsoRunnerPaths = also.resolved.map(toRunnerPath);
 
   console.log(`test:affected: base ${base} (${how})`);
   console.log(`test:affected: ${changed.length} changed path(s) since base:`);
@@ -177,11 +224,18 @@ async function main() {
     for (const r of t.reasons) console.log(`             why: ${r}`);
   }
   if (triggers.length === 0) console.log("  (none)");
+  console.log(`test:affected: ${alsoRunnerPaths.length} --also spec(s) (agent-selected):`);
+  for (const p of alsoRunnerPaths) console.log(`  also     ${p}`);
+  if (alsoRunnerPaths.length === 0) console.log("  (none: pass --also for journeys covering the changed screens)");
   console.log(
     "test:affected: import-graph specs resolve at runtime via " +
       `playwright test --only-changed=${base}`,
   );
 
+  const extraPaths = [...runnerPaths];
+  for (const p of alsoRunnerPaths) {
+    if (!extraPaths.includes(p)) extraPaths.push(p);
+  }
   if (dryRun) {
     console.log("test:affected: --dry-run, running nothing. Would run, in order:");
     if (fastScope.scope === "web-only") {
@@ -196,9 +250,9 @@ async function main() {
       `  [packages/web] npx playwright test --only-changed=${base}` +
         (forwarded.length > 0 ? ` ${forwarded.join(" ")}` : ""),
     );
-    if (runnerPaths.length > 0) {
+    if (extraPaths.length > 0) {
       console.log(
-        `  [packages/web] npx playwright test ${runnerPaths.join(" ")}` +
+        `  [packages/web] npx playwright test ${extraPaths.join(" ")}` +
           (forwarded.length > 0 ? ` ${forwarded.join(" ")}` : ""),
       );
     }
@@ -233,11 +287,11 @@ async function main() {
   if (code !== 0) return code;
   code = run("npx", ["playwright", "test", `--only-changed=${base}`, ...forwarded], WEB_DIR);
   if (code !== 0) return code;
-  if (runnerPaths.length > 0) {
-    code = run("npx", ["playwright", "test", ...runnerPaths, ...forwarded], WEB_DIR);
+  if (extraPaths.length > 0) {
+    code = run("npx", ["playwright", "test", ...extraPaths, ...forwarded], WEB_DIR);
     if (code !== 0) return code;
   } else {
-    console.log("test:affected: no trigger specs, skipping the second invocation.");
+    console.log("test:affected: no trigger or --also specs, skipping the second invocation.");
   }
   return 0;
 }

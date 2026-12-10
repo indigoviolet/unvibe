@@ -1,3 +1,4 @@
+// covers: diff work — toolbar progress, file filters, revealSource, folds, file-reviewed state, split view, narrow widths
 /**
  * L6 — Diff work (#363 package B).
  *

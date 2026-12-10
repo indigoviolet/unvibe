@@ -1,3 +1,4 @@
+// covers: start page — repo selector, readiness line, Reviews list review rows (status/job indicator), PR opener and clone flows, service-backed PR lists and review bar
 /**
  * L1 — Start page (#363 package A).
  *

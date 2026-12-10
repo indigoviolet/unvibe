@@ -1,3 +1,4 @@
+// covers: comments/outbox/submit frames — outbox toggle, markers, margin pill, thread polish (tour frame capture)
 /**
  * Tour: comments, outbox and submit (package D re-adds the frames
  * packages C removed from the gate in #363).

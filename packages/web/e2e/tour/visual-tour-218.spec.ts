@@ -1,3 +1,4 @@
+// covers: review toolbars, comment/filter/review/submit menus, popovers, selection toolbar and tooltips (tour frame capture)
 /**
  * #218 tour: review toolbars, menus (comments, filters, review via
  * Submit), popovers, the selection toolbar and tooltips — 1440px light

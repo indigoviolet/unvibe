@@ -1,3 +1,4 @@
+// covers: start page frames — Open-a-PR row, PR and Reviews lists, guide, diff, toolbars and menus, Settings tabs (tour frame capture on the real service)
 /**
  * Visual tour against the REAL built service (owner: real testing
  * wherever possible). Default matrix (#362): every scene runs once at

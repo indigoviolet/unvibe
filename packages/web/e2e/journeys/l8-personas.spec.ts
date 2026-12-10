@@ -1,3 +1,4 @@
+// covers: personas and providers — Settings CRUD, model pickers, persona runs on cards, pi provider
 /**
  * L8 — Personas and providers (#363 package C).
  *

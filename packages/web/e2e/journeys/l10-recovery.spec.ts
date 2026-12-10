@@ -1,3 +1,4 @@
+// covers: failure and recovery — restart mid-answer, data-format reset notice, remove while building
 /**
  * L10 — Failure and recovery (#363 package A).
  *

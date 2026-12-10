@@ -1,3 +1,4 @@
+// covers: start-page review rows — row title pushes one history entry, Back paints the kept rows on the first frame
 /**
  * J464 — one click opens one history entry; Back paints kept rows at once.
  *

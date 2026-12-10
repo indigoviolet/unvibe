@@ -1,3 +1,4 @@
+// covers: start-page frames — author filter, load more, reviewed lists, stacked PRs, review bar, row job chip (tour frame capture)
 /**
  * Tour: start page (package D re-adds the frames packages A removed
  * from the gate in #363).

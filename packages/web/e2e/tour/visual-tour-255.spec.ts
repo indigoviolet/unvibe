@@ -1,3 +1,4 @@
+// covers: fenced code block highlighting with the diff Shiki setup (tour frame capture)
 /**
  * #255 tour: fenced code blocks highlight with the diff Shiki setup.
  *
