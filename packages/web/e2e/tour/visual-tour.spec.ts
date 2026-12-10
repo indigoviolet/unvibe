@@ -43,7 +43,7 @@ import { cpuThrottleFromEnv } from "../cpu-throttle.js";
 import { SERVICE_ENTRY, startService, type RunningService } from "../service-harness.js";
 import { checkLayout } from "../layout-check.js";
 import { fullMatrix, tourCombos } from "../tour-matrix.js";
-import {createScratchReview as createJourneyReview, createSeededDemoReview, git as journeyGit, makeEofFile, makeGapRepo, makeScratchRepo, realGitPath, stampDataFormat, writeFakeGh, writeFakeGhTour, writeFakeGitOffline, writeFakeShell, fakeServicePath} from "../journeys/journey-helpers.js";
+import {createScratchReview as createJourneyReview, createSeededDemoReview, git as journeyGit, makeEofFile, makeGapRepo, makeScratchRepo, readSeedVersionFiles, realGitPath, seedTourSecondVersion, stampDataFormat, writeFakeGh, writeFakeGhTour, writeFakeGitOffline, writeFakeShell, fakeServicePath} from "../journeys/journey-helpers.js";
 
 const exec = promisify(execFile);
 const SHOTS = fileURLToPath(new URL("../../visual-tour", import.meta.url));
@@ -1951,11 +1951,15 @@ test.describe("visual tour hide-level selector (#325)", () => {
     try {
       const row = db.prepare("SELECT snapshot FROM review_snapshots WHERE review_id = ?").get(review325) as { snapshot: string };
       const snap = JSON.parse(row.snapshot) as {
-        files: { path: string; hunks: { contentHash: string }[] }[];
+        version: { n: number };
         hunkStates: { contentHash: string; score?: string }[];
       };
+      // Issue #469: the stored row carries no files (#454 split — they
+      // live in review_version_files), so the scores below resolve
+      // hunk hashes through the service-owned version-files loader.
+      const files = readSeedVersionFiles(data325, review325, snap.version.n);
       const byHash = new Map(snap.hunkStates.map((s) => [s.contentHash, s]));
-      for (const f of snap.files) {
+      for (const f of files) {
         f.hunks.forEach((h, i) => {
           const entry = byHash.get(h.contentHash) ?? { contentHash: h.contentHash };
           entry.score = scores[`${f.path}:${i}`];
@@ -3939,7 +3943,6 @@ test.describe("since-B tour (#351)", () => {
         | undefined;
       if (!row?.snapshot) throw new Error("seeded tour-351 review has no snapshot");
       const snap = JSON.parse(row.snapshot) as {
-        files: { path: string; fileKey: string; hunks: { contentHash: string }[] }[];
         pages: { id: string; cards: { id: string; addenda?: unknown[] }[] }[];
         hunkStates: { contentHash: string; plotline?: string }[];
         plotlines?: unknown;
@@ -3947,8 +3950,11 @@ test.describe("since-B tour (#351)", () => {
         version: { n: number; headSha: string; mergeBaseSha: string; baseRef: string; fetchedAt: number };
         [key: string]: unknown;
       };
+      // Issue #469: hunk hashes come from the version files (#454
+      // split) — the stored row's `files` is always empty.
+      const seedFiles = readSeedVersionFiles(data351, review351, snap.version.n);
       const hid = (filePath: string, index: number): string => {
-        const f = snap.files.find((x) => x.path === filePath);
+        const f = seedFiles.find((x) => x.path === filePath);
         if (!f || !f.hunks[index]) throw new Error(`no hunk ${index} in ${filePath}`);
         return `h:${f.fileKey}:${f.hunks[index].contentHash}`;
       };
@@ -3970,6 +3976,9 @@ test.describe("since-B tour (#351)", () => {
       snap.review.versions = [v1, v2];
       snap.review.currentVersion = 2;
       snap.version = v2;
+      // Issue #469: mirror the synthetic v1/v2 rows into the split
+      // tables (#454) — versions rows, v2's files, empty v1 files.
+      seedTourSecondVersion({ dataDir: data351, reviewId: review351, v1, v2, v2Files: seedFiles });
       snap.sinceBaseline = { kind: "version", version: 1 };
       snap.sinceHunks = { added: [addedId], changed: [changedId] };
       const para = (id: string, text: string, citations: string[]): unknown => ({
@@ -4162,7 +4171,6 @@ test.describe("since-commit tour (#351 step 2)", () => {
         | undefined;
       if (!row?.snapshot) throw new Error("seeded tour-352 review has no snapshot");
       const snap = JSON.parse(row.snapshot) as {
-        files: { path: string; fileKey: string; hunks: { contentHash: string }[] }[];
         pages: { id: string; cards: { id: string; addenda?: unknown[] }[] }[];
         hunkStates: { contentHash: string; plotline?: string }[];
         plotlines?: unknown;
@@ -4170,8 +4178,11 @@ test.describe("since-commit tour (#351 step 2)", () => {
         version: { n: number; headSha: string; mergeBaseSha: string; baseRef: string; fetchedAt: number };
         [key: string]: unknown;
       };
+      // Issue #469: hunk hashes come from the version files (#454
+      // split) — the stored row's `files` is always empty.
+      const seedFiles = readSeedVersionFiles(data352, review352, snap.version.n);
       const hid = (filePath: string, index: number): string => {
-        const f = snap.files.find((x) => x.path === filePath);
+        const f = seedFiles.find((x) => x.path === filePath);
         if (!f || !f.hunks[index]) throw new Error(`no hunk ${index} in ${filePath}`);
         return `h:${f.fileKey}:${f.hunks[index].contentHash}`;
       };
@@ -4190,6 +4201,9 @@ test.describe("since-commit tour (#351 step 2)", () => {
       snap.review.versions = [v1, v2];
       snap.review.currentVersion = 2;
       snap.version = v2;
+      // Issue #469: mirror the synthetic v1/v2 rows into the split
+      // tables (#454) — versions rows, v2's files, empty v1 files.
+      seedTourSecondVersion({ dataDir: data352, reviewId: review352, v1, v2, v2Files: seedFiles });
       snap.commits = [{ sha: commit352, subject: "Rework beta and add gamma", body: "", committedAt: now - 3600_000, files: [], hunks: [] }];
       snap.sinceBaseline = { kind: "commit", sha: commit352 };
       snap.sinceHunks = { added: [addedId], changed: [changedId] };
@@ -4461,13 +4475,18 @@ echo "fake gh: unexpected call: $*" >&2; exit 1
           | undefined;
         if (!row?.snapshot) throw new Error("tour offer review has no snapshot");
         const snap = JSON.parse(row.snapshot) as {
-          files: { fileKey: string; hunks: { contentHash: string }[] }[];
+          version: { n: number };
           sinceBaseline?: unknown;
           sinceHunks?: unknown;
           sinceSection?: unknown;
           pages?: unknown;
         };
-        const hid = `h:${snap.files[0].fileKey}:${snap.files[0].hunks[0].contentHash}`;
+        // Issue #469: the stored row carries no files (#454 split);
+        // the hunk id cites the current version's version files.
+        const offerFiles = readSeedVersionFiles(dataO, revGone, snap.version.n);
+        const first = offerFiles[0];
+        if (!first?.hunks[0]) throw new Error("tour offer review has no hunks to cite");
+        const hid = `h:${first.fileKey}:${first.hunks[0].contentHash}`;
         // A minimal root page + card (tour-only, citing a real hunk id):
         // agent:none never runs the guide, and the section — hence the
         // picker — only renders on a root page.
