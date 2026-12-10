@@ -3886,16 +3886,18 @@ test.describe("visual tour version + access confirms (#346)", () => {
       // Idle: releases only, no warn line yet.
       await checkLayout(page, "version-row-idle");
       await shot(page, "version-row-idle", suffix, "release");
-      // Previews on: the format-changing row gets its one short warn line.
+      // Previews on: the format-changing row gets the reset icon in its
+      // row (one line, full text in title/aria-label).
       const toggle = page.getByTestId("version-picker-toggle");
       if (!(await toggle.isChecked())) {
         await toggle.click();
         await expect(toggle).toBeChecked({ timeout: 15_000 });
       }
-      const warn = page.locator('[data-testid="update-data-reset-warning"][data-ref="preview/feat-x"]');
-      await expect(warn).toContainText("Needs a data reset (format 1 → 2)", { timeout: 15_000 });
-      await checkLayout(page, "version-row-reset-warn");
-      await shot(page, "version-row-reset-warn", suffix, "Needs a data reset");
+      const resetIcon = page.locator('[data-testid="update-data-reset-icon"][data-ref="preview/feat-x"]');
+      await expect(resetIcon).toHaveAttribute("aria-label", "Needs a data reset (format 1 → 2)", { timeout: 15_000 });
+      await expect(page.getByTestId("update-data-reset-warning")).toHaveCount(0);
+      await checkLayout(page, "version-row-reset-icon");
+      await shot(page, "version-row-reset-icon", suffix, "preview/feat-x");
       // Confirming: the pill, settled (mid-fade reads see-through).
       const feat = page.locator('[data-testid="update-channel"][data-ref="preview/feat-x"]');
       await feat.getByRole("button", { name: "Switch to preview/feat-x" }).click();
