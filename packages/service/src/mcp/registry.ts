@@ -39,7 +39,7 @@ import { READER_TOOL, toolsForRole } from "./tools.js";
 import { repoContainingSha } from "../document/resolve.js";
 
 export const MCP_SERVICE_NAME = "unvibe";
-export const MCP_SERVICE_VERSION = "0.0.24";
+export const MCP_SERVICE_VERSION = "0.0.25";
 
 /**
  * Issue #458: every tool result is capped at ~25k tokens. The cap is in
