@@ -481,6 +481,12 @@ const realApi = {
     request(`/api/reviews/${encodeURIComponent(id)}/description`, { method: "DELETE" }),
   submit: (id: string, body: SubmitReviewRequest): Promise<SubmitReviewResponse> =>
     post(`/api/reviews/${encodeURIComponent(id)}/submit`, body),
+  /** Issue #466: store the Submit tab's comment-box draft server-side. */
+  updateSubmitBody: (id: string, body: string): Promise<{ ok: boolean }> =>
+    request(`/api/reviews/${encodeURIComponent(id)}/submit-body`, {
+      method: "PUT",
+      body: JSON.stringify({ body }),
+    }),
   submitPreview: (id: string): Promise<{ preview: SubmitPreview }> =>
     get(`/api/reviews/${encodeURIComponent(id)}/submit/preview`),
   prComments: (id: string): Promise<ExistingCommentsResponse> =>

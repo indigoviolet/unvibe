@@ -46,7 +46,7 @@ export function AppShell({ reviewId }: { reviewId: string }) {
   const [guideOpen, setGuideOpen] = useState(true);
   const [sourceOpen, setSourceOpen] = useState<boolean | null>(null); // null = follow width
   const [paneWidth, setPaneWidth] = useState<number>(() => defaultWidth());
-  const [tab, setTab] = useState<"desc" | "diff">("diff");
+  const [tab, setTab] = useState<"desc" | "diff" | "submit">("diff");
   const drag = useRef<{ x0: number; w0: number } | null>(null);
 
   const sourceVisible = sourceOpen ?? window.innerWidth >= DOCK_WIDTH;
@@ -165,6 +165,10 @@ export function AppShell({ reviewId }: { reviewId: string }) {
         sourceOpen={sourceVisible}
         onToggleGuide={toggleGuide}
         onToggleSource={toggleSource}
+        onOpenSubmit={() => {
+          setSourceOpen(true);
+          setTab("submit");
+        }}
       />
       <DemoBanner reviewId={reviewId} />
       <div

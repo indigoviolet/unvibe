@@ -19,14 +19,16 @@ import { PaneLoading } from "../ui/index.js";
 import { useDiffExpansionBindings } from "../guide/expansions/DiffExpansions.js";
 import { showGuidePane } from "../shell/panes.js";
 import { useReview } from "../state/store.js";
+import { SubmitTab } from "./submit/SubmitTab.js";
 import { DescriptionView } from "./description/DescriptionView.js";
+import { inlinePendingThreads } from "../comments/threads.js";
 import { descriptionPaneName } from "./description/paneName.js";
 import { DiffView } from "./diff/DiffView.js";
 import { REVEAL_EVENT } from "./diff/revealSource.js";
 import { FileView } from "./file/FileView.js";
 import { OPEN_FILE_EVENT, openFileKey, type OpenFileRequest } from "./file/openFile.js";
 
-export type SourceTab = "desc" | "diff";
+export type SourceTab = "desc" | "diff" | "submit";
 
 interface Props {
   reviewId: string;
@@ -87,6 +89,7 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
   const commentedLines = diffComments.commentedLines;
   // Finding 22: branch reviews (no PR) name this tab "Commits".
   const snapshot = useReview((s) => s.snapshot);
+  const submitCount = inlinePendingThreads(snapshot).length;
   const [openFiles, setOpenFiles] = useState<OpenFileRequest[]>([]);
   const [activeFile, setActiveFile] = useState<string | null>(null);
   useEffect(() => {
@@ -180,6 +183,19 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
               >
                 Diff
               </button>
+              <button
+                className="tab"
+                role="tab"
+                type="button"
+                aria-selected={activeFile === null && tab === "submit"}
+                data-submittab=""
+                onClick={() => {
+                  setActiveFile(null);
+                  onTab("submit");
+                }}
+              >
+                Submit{submitCount > 0 ? ` ${submitCount}` : ""}
+              </button>
             </>
           )}
           {openFiles.map((f) => {
@@ -239,6 +255,14 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
           </p>
         ) : tab === "desc" ? (
           <DescriptionView reviewId={reviewId} />
+        ) : tab === "submit" ? (
+          <SubmitTab
+            reviewId={reviewId}
+            onBackToDescription={() => {
+              setActiveFile(null);
+              onTab("desc");
+            }}
+          />
         ) : (
           <DiffView
             reviewId={reviewId}

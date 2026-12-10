@@ -12,9 +12,10 @@ interface Props {
   sourceOpen: boolean;
   onToggleGuide: () => void;
   onToggleSource: () => void;
+  onOpenSubmit: () => void;
 }
 
-export function TopBar({ reviewId, guideOpen, sourceOpen, onToggleGuide, onToggleSource }: Props) {
+export function TopBar({ reviewId, guideOpen, sourceOpen, onToggleGuide, onToggleSource, onOpenSubmit }: Props) {
   return (
     <ReviewBar
       reviewId={reviewId}
@@ -22,6 +23,7 @@ export function TopBar({ reviewId, guideOpen, sourceOpen, onToggleGuide, onToggl
       sourceOpen={sourceOpen}
       onToggleGuide={onToggleGuide}
       onToggleSource={onToggleSource}
+      onOpenSubmit={onOpenSubmit}
     />
   );
 }
