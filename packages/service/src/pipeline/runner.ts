@@ -648,24 +648,6 @@ export class Pipeline {
   }
 
   /**
-   * Issue #468: the system prompt for a main (guide-stage) base
-   * session — base instructions plus the review's Guide persona
-   * Focus below the hard rules (empty Focus: unchanged, byte-identical).
-   * Card-persona turns (persona set) keep the lens-layered instructions
-   * without Focus: Focus applies to guide stages only.
-   */
-  private mainSystemFor(
-    lib: ReturnType<typeof loadTemplatesDirSync>,
-    settings: Awaited<ReturnType<Pipeline["effectiveSettings"]>>,
-    snapshot: ReviewSnapshot,
-    persona?: Persona,
-  ): string {
-    const instructions = this.instructionsFor(lib, settings, persona);
-    if (persona) return instructions;
-    return withGuideFocus(instructions, this.guideOf(settings, snapshot).focus);
-  }
-
-  /**
    * Issue #393: the review's Guide persona definition. Every main-agent
    * task resolves templates, model and lens through it; card personas
    * layer their lens on top of its instructions.
@@ -2219,7 +2201,14 @@ export class Pipeline {
     // main role is the review's Guide persona (the built-in resolves
     // exactly as before).
     const lib = this.libFor(reviewId);
-    const instructions = this.mainSystemFor(lib, settings, snapshot, persona);
+    // Issue #468: the base system prompt carries the review's Guide
+    // persona Focus (card-persona bases keep the lens-layered
+    // instructions without Focus). Empty Focus: unchanged.
+    const guide = this.guideOf(settings, snapshot);
+    const instructions = withGuideFocus(
+      this.instructionsFor(lib, settings, persona),
+      persona ? "" : guide.focus,
+    );
     const role = this.turnRoleFor(settings, snapshot, persona);
     // Document reviews build their pack from the document + repo maps
     // (#222); change reviews from L1+L1b+L2. The ready prefix is shared.
@@ -2455,7 +2444,12 @@ export class Pipeline {
     // Issue #393: fork instructions + the review's Guide persona role
     // (see `ensureBaseForRole`).
     const lib = this.libFor(reviewId);
-    const instructions = this.mainSystemFor(lib, effective, snapshot, persona);
+    // Issue #468: same Focus rule as the base (see `ensureBaseForRole`).
+    const guide = this.guideOf(effective, snapshot);
+    const instructions = withGuideFocus(
+      this.instructionsFor(lib, effective, persona),
+      persona ? "" : guide.focus,
+    );
     const packText = await this.basePackTextFor(snapshot, instructions, effective);
     const role = this.turnRoleFor(effective, snapshot, persona);
     const key = {

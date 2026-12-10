@@ -560,8 +560,9 @@ async function beginReviewFromSourceInner(
   };
   try {
     // A waiter may have inserted while this call awaited the repo lookup:
-    // re-check the DB under the slot before inserting.
-    const late = findReusableReview(ctx, repo.id, args.pr, args.branch);
+    // re-check the DB under the slot before inserting. Skipped for
+    // redo creates (see above).
+    const late = skip ? null : findReusableReview(ctx, repo.id, args.pr, args.branch);
     if (late) {
       pendingIngests.set(key, late.id);
       if (ingestStatusOf(late.snapshot) === "ready") markReviewOpened(ctx.db, late.id);
