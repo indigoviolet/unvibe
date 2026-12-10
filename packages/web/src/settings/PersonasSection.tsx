@@ -212,10 +212,12 @@ export function PersonasSection({
             key={p.id}
             variant="raised"
             data-testid={`persona-${p.id}`}
-            // Issue #379: the Guide row is neutral — no tinted border
-            // (its colour is data-only, never rendered). Other rows
-            // carry their colour as the left border; no dots anywhere.
-            style={p.id === GUIDE_PERSONA_ID ? undefined : { borderLeft: `3px solid ${p.color}` }}
+            // Issue #379: the Guide row is neutral — a transparent
+            // border holding the same 3px its coloured rows paint, so
+            // every row's emoji starts at the same x (its colour stays
+            // data-only, never rendered). Other rows carry their colour
+            // as the left border; no dots anywhere.
+            style={p.id === GUIDE_PERSONA_ID ? { borderLeft: "3px solid transparent" } : { borderLeft: `3px solid ${p.color}` }}
           >
             <div className="frow" style={{ gap: 8, alignItems: "center" }}>
               <div style={{ minWidth: 0, flex: "1 1 auto" }}>
@@ -241,39 +243,7 @@ export function PersonasSection({
                       : `${p.provider}/${p.model}`}
                 </div>
               </div>
-              <div className="frow" style={{ gap: 4, alignItems: "center" }}>
-                {confirmRemove === p.id ? null : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="quiet"
-                    data-testid={`persona-${p.id}-edit`}
-                    onClick={() => {
-                      setEditingId((open) => (open === p.id ? null : p.id));
-                      setError(null);
-                    }}
-                  >
-                    {editingId === p.id ? "Close" : "Edit"}
-                  </Button>
-                )}
-                {/* Issue #468: Duplicate on every guide persona —
-                    copies provider, model, thinking level, writing
-                    style and focus under a new name with the next
-                    colour and a fresh emoji. Card personas stay
-                    card-only: no Duplicate. */}
-                {confirmRemove === p.id || !p.guideCapable ? null : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="quiet"
-                    data-testid={`persona-${p.id}-duplicate`}
-                    disabled={removing !== null}
-                    onClick={() => void duplicate(p)}
-                  >
-                    Duplicate
-                  </Button>
-                )}
-                {p.id === GUIDE_PERSONA_ID ? null : (
+              {confirmRemove === p.id ? (
                 <InlineConfirm
                   action="Delete"
                   confirmAction={`delete the “${p.name}” persona`}
@@ -283,7 +253,7 @@ export function PersonasSection({
                   danger
                   placement="stack"
                   disabled={removing !== null}
-                  open={confirmRemove === p.id}
+                  open
                   onOpenChange={(v) => setConfirmRemove(v ? p.id : null)}
                   onConfirm={() => remove(p)}
                   onDone={() => personaRemoved(p)}
@@ -292,8 +262,95 @@ export function PersonasSection({
                   idleAriaLabel={`Delete ${p.name}`}
                   title={`Delete ${p.name}`}
                 />
-                )}
-              </div>
+              ) : (
+                /* Fixed action slots (Edit | Duplicate | Delete): one
+                   shared width per slot, empty where the action doesn't
+                   apply, so each action sits in the same column on
+                   every row. Buttons fill their slot (Edit reads Close
+                   on the open row — same slot, same width). */
+                <div
+                  data-testid={`persona-${p.id}-actions`}
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "72px 100px 80px",
+                    gap: 4,
+                    alignItems: "center",
+                    flex: "none",
+                  }}
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="quiet"
+                    data-testid={`persona-${p.id}-edit`}
+                    style={{ width: "100%" }}
+                    onClick={() => {
+                      setEditingId((open) => (open === p.id ? null : p.id));
+                      setError(null);
+                    }}
+                  >
+                    {editingId === p.id ? "Close" : "Edit"}
+                  </Button>
+                  {/* Issue #468: Duplicate on every guide persona —
+                      copies provider, model, thinking level, writing
+                      style and focus under a new name with the next
+                      colour and a fresh emoji. Card personas stay
+                      card-only: no Duplicate. */}
+                  {p.guideCapable ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="quiet"
+                      data-testid={`persona-${p.id}-duplicate`}
+                      style={{ width: "100%" }}
+                      disabled={removing !== null}
+                      onClick={() => void duplicate(p)}
+                    >
+                      Duplicate
+                    </Button>
+                  ) : (
+                    <span aria-hidden="true" />
+                  )}
+                  {p.id === GUIDE_PERSONA_ID ? (
+                    <span aria-hidden="true" />
+                  ) : (
+                    <InlineConfirm
+                      action="Delete"
+                      confirmAction={`delete the “${p.name}” persona`}
+                      runningLabel="Deleting…"
+                      variant="quiet"
+                      size="sm"
+                      danger
+                      placement="stack"
+                      disabled={removing !== null}
+                      open={false}
+                      onOpenChange={(v) => setConfirmRemove(v ? p.id : null)}
+                      onConfirm={() => remove(p)}
+                      onDone={() => personaRemoved(p)}
+                      formatError={(err) => `Couldn't delete ${p.name}: ${friendlyError(err)}`}
+                      detail={deleteDetail(p)}
+                      idleAriaLabel={`Delete ${p.name}`}
+                      title={`Delete ${p.name}`}
+                      idleRender={({ ref, expanded, disabled, onOpen }) => (
+                        <Button
+                          ref={ref}
+                          type="button"
+                          size="sm"
+                          variant="quiet"
+                          aria-label={`Delete ${p.name}`}
+                          aria-expanded={expanded}
+                          title={`Delete ${p.name}`}
+                          style={{ width: "100%" }}
+                          disabled={disabled}
+                          onClick={onOpen}
+                        >
+                          Delete
+                        </Button>
+                      )}
+                    />
+                  )}
+                </div>
+              )}
             </div>
             {(driftById.get(p.id) ?? []).length > 0 ? (
               <div
