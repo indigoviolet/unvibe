@@ -27,6 +27,7 @@ const wide = [
   ["redo-menu-alternate.png", "redoalternate"],
   ["start-page.png", "start"],
   ["review-bar.png", "bar"],
+  ["review-bar-hover.png", "barhover"],
   ["review-bar-default.png", "bardefault"],
 ];
 const narrow = [
