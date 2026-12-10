@@ -31,6 +31,67 @@
 export const DEFAULT_BASE_BRANCH = "main-rc";
 
 /**
+ * Agent-selected catalogue (issue #467).
+ *
+ * Every spec under `packages/web/e2e` (journeys and tour) carries a uniform
+ * first line, `// covers: <screens + behaviour>`, so an agent changing a
+ * screen or behaviour can find the journeys that exercise it with
+ * `mise run test:affected -- --list` and add them via `--also`. The
+ * automatic mapping above stays as is; the full gate stays the backstop.
+ */
+
+/** First `// covers: ...` line in a spec file's text, or `""` when absent. */
+export function parseCoversLine(text) {
+  for (const line of String(text ?? "").split("\n")) {
+    const m = line.match(/^\s*\/\/\s*covers:(.*)$/);
+    if (m) return m[1].trim();
+  }
+  return "";
+}
+
+/** One catalogue line: repo-relative path plus its covers line. */
+export function formatCatalogLine(file, text) {
+  const f = normalizeRel(file);
+  const covers = parseCoversLine(text);
+  const mark = isVisualTourSpec(f)
+    ? " [tour: on-demand only, runs via mise run visual-tour]"
+    : "";
+  return `${f} — ${covers || "(no covers line)"}${mark}`;
+}
+
+/**
+ * Resolve `--also` requests against the spec catalogue.
+ *
+ * Accepts repo-relative (`packages/web/e2e/journeys/x.spec.ts`) or
+ * runner-relative (`e2e/journeys/x.spec.ts`) paths and dedupes. Anything
+ * outside the catalogue lands in `missing`; tour specs land in `tour`
+ * (they run only via `mise run visual-tour`, never in the affected run).
+ *
+ * @param {string[]} requested `--also` values as typed
+ * @param {string[]} catalogFiles repo-relative spec paths
+ */
+export function resolveAlsoSpecs(requested, catalogFiles) {
+  const known = new Set((catalogFiles ?? []).map(normalizeRel));
+  const resolved = [];
+  const missing = [];
+  const tour = [];
+  for (const raw of requested ?? []) {
+    let p = normalizeRel(raw);
+    if (p.startsWith("e2e/")) p = `packages/web/${p}`;
+    if (!known.has(p)) {
+      missing.push(raw);
+      continue;
+    }
+    if (isVisualTourSpec(p)) {
+      tour.push(raw);
+      continue;
+    }
+    if (!resolved.includes(p)) resolved.push(p);
+  }
+  return { resolved, missing, tour };
+}
+
+/**
  * Fast-suite scope for `mise run test:affected` (issue #462).
  *
  * The service vitest suite is the slow part of `check` and cannot be

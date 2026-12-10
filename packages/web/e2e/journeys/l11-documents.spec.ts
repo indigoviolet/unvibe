@@ -1,3 +1,4 @@
+// covers: document reviews and side panel — create/read/explain/ask/comment, citations opening the cited repo, panel over two repos
 /**
  * L11 — Documents and side panel (#363 package D).
  *

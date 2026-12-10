@@ -1,3 +1,4 @@
+// covers: comment Reply boxes — typing never loses characters, drafts survive reload, Discard clears
 /**
  * J444 — typing in comment Reply boxes lags and drops characters (#444).
  *

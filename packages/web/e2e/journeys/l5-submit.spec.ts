@@ -1,3 +1,4 @@
+// covers: comments, Outbox and Submit — line comments, reload survival, submit posts, outbox export, ask-thread polish, inline-confirm removes
 /**
  * L5 — Comments, Outbox, Submit and thread polish behaviour (#363 package C).
  *

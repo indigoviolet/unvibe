@@ -1,3 +1,4 @@
+// covers: guide prompt forks — Tutor re-do, slower and Second-opinion resolution, drift warning, default fork
 /**
  * J393 — Guide prompt forks (#393).
  *

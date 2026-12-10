@@ -1,3 +1,4 @@
+// covers: timeline commit menu with long and short lists — guide entry and row visibility, sha/subject/time rows
 /**
  * J431 — Timeline menu with many commits (#431).
  *

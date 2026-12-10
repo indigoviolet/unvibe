@@ -1,3 +1,4 @@
+// covers: prompt budget settings — inline limit changes the shared context, over-limit values rejected inline
 /**
  * J446 — prompt budget settings (#446).
  *

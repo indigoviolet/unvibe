@@ -1,3 +1,4 @@
+// covers: history menu after a rebase — honest line for the rebased-away guide commit, no made-up counts
 /**
  * J459 — history menu after a rebase (#459).
  *

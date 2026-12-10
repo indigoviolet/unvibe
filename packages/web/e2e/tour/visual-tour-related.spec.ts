@@ -1,3 +1,4 @@
+// covers: Related PRs card frame (tour frame capture)
 /**
  * Tour: Related PRs card (issue #443).
  *

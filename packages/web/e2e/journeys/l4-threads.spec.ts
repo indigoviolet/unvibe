@@ -1,3 +1,4 @@
+// covers: threads — Explain/Ask streaming, follow-ups, Help-me-understand rewrites, close/reopen/delete, copy as Markdown, no-agent state
 /**
  * L4 — Threads: Explain and Ask (#363 package C).
  *

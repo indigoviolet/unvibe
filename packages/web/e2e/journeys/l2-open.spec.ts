@@ -1,3 +1,4 @@
+// covers: open and ingest — demo/scratch opens, guide read, reload/restart, reopen reuse, Reviews list review-row progress line, start-page running indicator agreement with the review pill
 /**
  * L2 — Open and ingest (#363 package A).
  *

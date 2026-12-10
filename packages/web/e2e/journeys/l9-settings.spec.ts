@@ -1,3 +1,4 @@
+// covers: settings and system — limits, tabs and deep links, prompts, doctor, appearance, repos, release notes, update rollback; start-page rows and PR badges
 /**
  * L9 — Settings and system (#363 package D).
  *

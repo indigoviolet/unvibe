@@ -1,3 +1,4 @@
+// covers: extension PR button — direct start, styled confirm for plain links, conversation header layout, non-PR pages
 /**
  * L12 — Extension button (#363 package D).
  *
