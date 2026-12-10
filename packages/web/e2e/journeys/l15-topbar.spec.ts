@@ -1,3 +1,4 @@
+// covers: top bar and PR review bar — icon buttons, PR chip, pressed segments, Tabler grid, re-do
 /**
  * L15 — top-bar visual pass (#407).
  *

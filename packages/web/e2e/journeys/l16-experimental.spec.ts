@@ -1,3 +1,4 @@
+// covers: experimental settings gates — Explain-terms and Markdown-docs toggles on/off with no reload
 /**
  * L16 — Experimental settings gates (#422).
  *

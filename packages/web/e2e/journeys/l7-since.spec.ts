@@ -1,3 +1,4 @@
+// covers: versions and refresh — explain-since panel, since-commit offer, new-commits dot, refresh with new commits, timeline menu, version settings
 /**
  * L7 — Versions, explain-since-X and refresh (#413 package D, #421
  * toolbar entry, #427 timeline menu).

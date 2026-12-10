@@ -1,3 +1,4 @@
+// covers: refresh failure on open — failing automatic checks stay silent, manual Pull reports the reason
 /**
  * J449 — refresh failure on open (#449).
  *

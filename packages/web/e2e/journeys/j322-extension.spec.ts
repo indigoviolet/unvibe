@@ -1,3 +1,4 @@
+// covers: Settings Extension page (active repos, panel model, install help) and the Reviews web-thread toggle
 /**
  * J322 (#322 part 2): Settings → Extension (active repos, panel model,
  * install help) and the Reviews web-thread toggle, against the real

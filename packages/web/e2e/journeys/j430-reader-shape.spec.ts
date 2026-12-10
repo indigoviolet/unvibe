@@ -1,3 +1,4 @@
+// covers: reader repair of one-card replies — one repair lands the guide, incomplete repair stores degraded with Re-do
 /**
  * J430 — required reader shape (#430).
  *

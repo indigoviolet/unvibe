@@ -1,3 +1,4 @@
+// covers: static demo bundle — recorded guide, citation previews, Explain replay, Ask install message, comments, read-only settings
 /**
  * L13 — Static demo (#363 package D, issue #334 + #357 Q6).
  *

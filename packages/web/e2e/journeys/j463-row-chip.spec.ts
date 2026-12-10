@@ -1,3 +1,4 @@
+// covers: start-page review row live running/queued job chip tracking the review bar chip, clearing at done with no reload
 /**
  * J463 — start-page row live job chip (#463).
  *

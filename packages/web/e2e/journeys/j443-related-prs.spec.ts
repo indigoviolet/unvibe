@@ -1,3 +1,4 @@
+// covers: Related PRs card — stored stack chain plus references, reader prompt section, card order and links
 /**
  * J443 — Related PRs card (#443).
  *

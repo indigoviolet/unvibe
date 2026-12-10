@@ -1,3 +1,4 @@
+// covers: kept review snapshot on reopen — kept guide and PR title paint with no reviews-list fetch
 /**
  * J450 — kept review snapshot on reopen (#450).
  *

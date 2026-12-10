@@ -1,3 +1,4 @@
+// covers: Debug page — Jobs tabs and navigation, event-loop readout, context blocks, job rows and cancel, re-do from the top bar
 /**
  * L14 — Debug and traces (#363 package D).
  *
