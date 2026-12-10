@@ -3760,8 +3760,10 @@ hunk coverage) is reported for a separate issue, not fixed here.
   `UpdateBuildInfo.dataFormat`. The shared switch core refuses a
   format-changing install until the user confirms; the CLI spells it
   as `unvibe update <channel> --yes`, and Settings → Version shows
-  the reset warning with an Export Outbox first button in the confirm
-  step, sends `acceptDataReset`, and the switch route re-checks
+  the reset warning as a warn icon in the target's row (the full
+  "Needs a data reset (format X → Y)" text in its title and
+  aria-label, #472 — the old warn line and its Export drafts action
+  are gone), sends `acceptDataReset`, and the switch route re-checks
   server-side (409 without it). An unreadable target format cannot
   warn — the switch proceeds and the new build's own gate catches a
   mismatch on start.
@@ -4043,16 +4045,19 @@ hunk coverage) is reported for a separate issue, not fixed here.
 - **Version Switch/Update** is the shared `InlineConfirm`
   (`placement="stack"`): idle "Switch"/"Update" expands to "Confirm
   switch"/"Confirm update" ✓ ✕, then "Switching…"/"Updating…"
-  while the restart wait runs detached and the bottom status takes
-  over. The restart/backups note moved to the button tooltip and the
-  pill's accessible name. A format-changing target gets one short
-  warn line under its row ("Needs a data reset (format X → Y)",
-  real from/to formats) with an "Export N drafts" action only when
-  unposted drafts exist — the paragraph, the "No unposted drafts"
-  sentence and the "Then Confirm…" sentence are gone. Blocked-jobs
-  handling is unchanged (the refusal panel with "Switch anyway" +
-  Cancel replaces the pill), as are rollback and the bottom reason
-  text.
+  while a sticky toast owns the restart wait (#472: it stays up until
+  the page reloads; an error replaces it with an error toast) — no
+  inline status line. The restart/backups note moved to the button
+  tooltip and the pill's accessible name. A format-changing target
+  gets a small warn icon in its row ("Needs a data reset
+  (format X → Y)", real from/to formats, in its title and aria-label;
+  the row stays one line) — the old warn line under the row and its
+  "Export N drafts" action are gone. The `debug` pill on the
+  release-debug row is gone too (the name already says debug).
+  Blocked-jobs handling is unchanged (the refusal panel with
+  "Switch anyway" + Cancel replaces the pill), as are the rollback
+  and the Last-switch outcome line (a rollback also toasts its
+  reason).
 - **Full access enable** is the shared `InlineConfirm`
   (`placement="stack"`, `danger`): "Confirm full access" ✓ ✕ with
   one short visible line ("The review helper can run shell
