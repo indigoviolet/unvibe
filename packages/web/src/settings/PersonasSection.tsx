@@ -614,10 +614,10 @@ function PersonaForm({
       </Field>
       ) : null}
       <Field
-        label={fixed ? "Writing style (optional)" : "Lens"}
+        label={guide ? "Writing style (optional)" : "Lens"}
         htmlFor={`${testIdPrefix}-lens`}
         help={
-          fixed
+          guide
             ? "Tone and wording for everything the Guide writes (guide, cards, slower rewrites, Explain, Ask). Empty means no extra style. The task's own rules stay authoritative."
             : "Who the persona is and what it looks for — applied to every task it performs."
         }
@@ -631,7 +631,7 @@ function PersonaForm({
           rows={4}
           value={lens}
           onChange={(e) => setLens(e.target.value)}
-          placeholder={fixed ? "e.g. Short sentences. No jargon…" : "e.g. You are a performance sceptic…"}
+          placeholder={guide ? "e.g. Short sentences. No jargon…" : "e.g. You are a performance sceptic…"}
         />
       </Field>
       {guide ? (
