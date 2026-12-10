@@ -138,7 +138,8 @@ test.describe("J349 personas settings", () => {
     await expect(row).toBeVisible();
     await expect(row).toContainText("Second opinion");
     await expect(row).toContainText("codex/gpt-6.1-sol");
-    await expect(row.getByTestId("persona-second-opinion-swatch")).toBeVisible();
+    // No colour dots anywhere: the row's colour is its left border.
+    await expect(row.getByTestId("persona-second-opinion-swatch")).toHaveCount(0);
     await expect(page.getByTestId("persona-clarity")).toHaveCount(0);
     await expect(page.getByTestId("persona-teach")).toHaveCount(0);
     await checkLayout(page, "personas-1440-light");

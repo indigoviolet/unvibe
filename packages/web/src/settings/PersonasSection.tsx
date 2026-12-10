@@ -1,8 +1,8 @@
 /**
  * Personas section (issue #349, step 1): the persona list behind
  * Settings → Personas. Add, edit, delete (delete through the shared
- * #346 inline confirm); the colour swatch is read-only, auto-assigned
- * from the fixed sequence in creation order.
+ * #346 inline confirm); the colour shows as the row's left border,
+ * auto-assigned in creation order.
  *
  * The built-in Second opinion arrives seeded in fresh settings and is an
  * ordinary entry afterwards — editable and deletable like any other.
@@ -212,29 +212,12 @@ export function PersonasSection({
             key={p.id}
             variant="raised"
             data-testid={`persona-${p.id}`}
-            // Issue #379: the Guide row is neutral — no colour dot, no
-            // tinted border (its colour is data-only, never rendered).
+            // Issue #379: the Guide row is neutral — no tinted border
+            // (its colour is data-only, never rendered). Other rows
+            // carry their colour as the left border; no dots anywhere.
             style={p.id === GUIDE_PERSONA_ID ? undefined : { borderLeft: `3px solid ${p.color}` }}
           >
             <div className="frow" style={{ gap: 8, alignItems: "center" }}>
-              {p.id === GUIDE_PERSONA_ID ? (
-                // Neutral slot the swatch's size: the row text lines up
-                // with the other rows (issue #379: no colour rendered).
-                <span aria-hidden="true" style={{ flex: "none", width: 14, height: 14 }} />
-              ) : (
-              <span
-                aria-hidden="true"
-                title={`Colour ${p.color} (automatic)`}
-                data-testid={`persona-${p.id}-swatch`}
-                style={{
-                  flex: "none",
-                  width: 14,
-                  height: 14,
-                  borderRadius: "50%",
-                  background: p.color,
-                }}
-              />
-              )}
               <div style={{ minWidth: 0, flex: "1 1 auto" }}>
                 <div style={{ fontSize: 13 }}>
                   <span aria-hidden="true" style={{ marginRight: 6 }}>{p.emoji}</span>
@@ -316,7 +299,7 @@ export function PersonasSection({
               <div
                 className="hint"
                 data-testid={`persona-${p.id}-drift`}
-                style={{ marginTop: 4, paddingLeft: 22 }}
+                style={{ marginTop: 4 }}
               >
                 <span className="warnline" role="status">
                   {`Prompt fork behind base: ${(driftById.get(p.id) ?? []).join(", ")}. Re-run: mise run persona:fork -- ${p.id} ${(driftById.get(p.id) ?? []).join(" ")}`}
