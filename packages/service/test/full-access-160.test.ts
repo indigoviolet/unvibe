@@ -635,7 +635,7 @@ describe("pipeline posture (fake runner)", () => {
           ensureBase: (reviewId: string) => Promise<{ sessionId: string; key: string }>;
         };
         const handle = await pipeline.ensureBase(reviewId);
-        expect(handle.key.endsWith(fullAccess ? "|full" : "|lockdown")).toBe(true);
+        expect(handle.key.endsWith(fullAccess ? "|full|guide" : "|lockdown|guide")).toBe(true);
         const starts = fake.starts;
         expect(starts).toHaveLength(1);
         expect(starts[0].readOnly).toBe(!fullAccess);
@@ -793,7 +793,7 @@ describe("conn retry keeps the session's posture", () => {
       // The retry forked from the full base: one base exists, keyed full,
       // built from a full-access session — no lock-down base was started.
       expect(ctx.sessions.baseKeys()).toHaveLength(1);
-      expect(ctx.sessions.baseKeys()[0].endsWith("|full")).toBe(true);
+      expect(ctx.sessions.baseKeys()[0].endsWith("|full|guide")).toBe(true);
       const baseStarts = agents.starts.filter((s) => s.systemPrompt !== "");
       expect(baseStarts).toHaveLength(1);
       expect(baseStarts[0].readOnly).toBe(false);
@@ -943,7 +943,7 @@ describe("follow-ups across a posture flip (owner report)", () => {
     expect(r.oldClosed).toBe(true);
     // The reply ran under full access, never on the lock-down session.
     expect(r.replyAccess).toBe("full");
-    expect(r.baseKeys.some((k) => k.endsWith("|full"))).toBe(true);
+    expect(r.baseKeys.some((k) => k.endsWith("|full|guide"))).toBe(true);
     const fullBases = r.baseStarts.filter((s) => s.systemPrompt !== "" && s.readOnly === false);
     expect(fullBases).toHaveLength(1);
     expect(fullBases[0].systemPrompt).toContain("You may run `gh` to read");
@@ -956,7 +956,7 @@ describe("follow-ups across a posture flip (owner report)", () => {
     expect(r.replySession).not.toBe(r.firstSession);
     expect(r.oldClosed).toBe(true);
     expect(r.replyAccess).toBe("lockdown");
-    expect(r.baseKeys.some((k) => k.endsWith("|lockdown"))).toBe(true);
+    expect(r.baseKeys.some((k) => k.endsWith("|lockdown|guide"))).toBe(true);
     const bases = r.baseStarts.filter((s) => s.systemPrompt !== "");
     expect(bases).toHaveLength(2);
     expect(bases[bases.length - 1].readOnly).toBe(true);

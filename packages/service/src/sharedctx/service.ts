@@ -189,6 +189,7 @@ export class SharedContextService {
       model: guidePick(settings).model,
       access: postureFor(settings),
       effort: guidePick(settings).effort,
+      guidePersona: snap.review.guidePersonaId,
     });
   }
 

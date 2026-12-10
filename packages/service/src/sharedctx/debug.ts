@@ -29,15 +29,18 @@ export function fence(text: string, info = "text"): string {
   return `${fence}${info}\n${text}\n${fence}`;
 }
 
-/** Parsed view of a session-manager base key (`reviewId|version|guideRevision|provider|model`). */
+/** Parsed view of a session-manager base key (`reviewId|version|guideRevision|provider|model|effort|access|guidePersona`). */
 export function parseBaseKey(baseKey: string): {
   version: string;
   guideRevision: string;
   provider: string;
   model: string;
+  effort: string;
+  access: string;
+  guidePersona: string;
 } {
-  const [, version = "?", guideRevision = "?", provider = "?", ...modelRest] = baseKey.split("|");
-  return { version, guideRevision, provider, model: modelRest.join("|") || "?" };
+  const [, version = "?", guideRevision = "?", provider = "?", model = "?", effort = "?", access = "?", guidePersona = "?"] = baseKey.split("|");
+  return { version, guideRevision, provider, model, effort, access, guidePersona };
 }
 
 // --- base ------------------------------------------------------------------

@@ -23,6 +23,13 @@ export interface IngestSource {
   repoPath: string;
   pr?: number;
   branch?: string;
+  /**
+   * Issue #468: ingest this commit instead of the latest (Re-do with
+   * X pins X's review to the original review's commit). The commit
+   * must exist locally (or be fetchable); only meaningful with `pr`
+   * or `branch`.
+   */
+  atSha?: string;
 }
 
 export interface PrInfo {
@@ -464,6 +471,14 @@ export async function resolveSource(
     descriptionReviewRequests = info.reviewRequests ?? [];
     descriptionLatestReviews = info.latestReviews ?? [];
     let attempts = await fetchPrHeadAndBase(runner, repoPath, source.pr, info.headRefName, baseRef);
+    if (source.atSha) {
+      // Issue #468: the pinned commit may predate the fetched refs —
+      // fetch it explicitly so the merge-base and diff below resolve.
+      if (!(await headCommitExists(runner, repoPath, source.atSha))) {
+        await runFetch(runner, repoPath, ["origin", source.atSha]).catch(() => null);
+      }
+      headSha = source.atSha;
+    }
     if (!headSha) {
       const local = await runGit(runner, ["rev-parse", info.headRefName], repoPath);
       if (!local.ok) {
@@ -477,6 +492,11 @@ export async function resolveSource(
       }
       headSha = local.stdout.trim();
     } else if (!(await headCommitExists(runner, repoPath, headSha))) {
+      if (source.atSha) {
+        // Issue #468: a pinned commit that is neither local nor
+        // fetchable fails loudly — never silently review latest.
+        throw headFetchError(source.pr, headSha, attempts);
+      }
       // #139: the head may have moved between `gh pr view` and the fetch
       // (force-push) — re-read once and retry for the new head.
       const reread = await fetchPrInfo(runner, repoPath, source.pr).catch(() => null);
@@ -495,13 +515,21 @@ export async function resolveSource(
   } else if (source.branch !== undefined) {
     branch = source.branch;
     title = source.branch;
-    await bestEffortFetch(runner, repoPath, branch);
-    let head = await runGit(runner, ["rev-parse", branch], repoPath);
-    if (!head.ok) {
-      head = await runGit(runner, ["rev-parse", `origin/${branch}`], repoPath);
+    if (source.atSha) {
+      // Issue #468: pinned ingest (see above) — the commit must exist.
+      if (!(await headCommitExists(runner, repoPath, source.atSha))) {
+        throw new Error(`commit ${source.atSha} was not found in this repo`);
+      }
+      headSha = source.atSha;
+    } else {
+      await bestEffortFetch(runner, repoPath, branch);
+      let head = await runGit(runner, ["rev-parse", branch], repoPath);
+      if (!head.ok) {
+        head = await runGit(runner, ["rev-parse", `origin/${branch}`], repoPath);
+      }
+      if (!head.ok) throw new Error(`branch ${branch} was not found in this repo`);
+      headSha = head.stdout.trim();
     }
-    if (!head.ok) throw new Error(`branch ${branch} was not found in this repo`);
-    headSha = head.stdout.trim();
     const base = await resolveBranchBase(runner, repoPath, branch, headSha);
     baseRef = base.baseRef;
     const mergeBaseSha = base.mergeBaseSha;

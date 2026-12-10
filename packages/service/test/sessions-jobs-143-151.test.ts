@@ -80,7 +80,7 @@ async function postAction(app: { inject: (o: never) => Promise<{ statusCode: num
   return { status: res.statusCode, json: res.json() as Record<string, unknown> };
 }
 
-const KEY: BaseKey = { reviewId: "r1", reviewVersion: "v1", guideRevision: "g1", provider: "claude", model: "m", access: "lockdown", effort: "" };
+const KEY: BaseKey = { reviewId: "r1", reviewVersion: "v1", guideRevision: "g1", provider: "claude", model: "m", access: "lockdown", effort: "", guidePersona: "guide" };
 
 describe("session manager restore (#143)", () => {
   it("a restored conversation keeps its posture, so a post-restart reply can load it", async () => {

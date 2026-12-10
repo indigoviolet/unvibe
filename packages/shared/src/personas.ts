@@ -284,10 +284,10 @@ export function validatePersona(p: unknown): string[] {
   } else if (o["effort"] !== undefined && !guideCapable) {
     errors.push("only guide-capable personas carry an effort");
   }
-  if (typeof o["lens"] !== "string" || ((o["lens"] as string).trim() === "" && o["id"] !== GUIDE_PERSONA_ID)) {
+  if (typeof o["lens"] !== "string" || ((o["lens"] as string).trim() === "" && !guideCapable && o["id"] !== GUIDE_PERSONA_ID)) {
     errors.push(
-      o["id"] === GUIDE_PERSONA_ID
-        ? "guide persona lens must be a string (empty means no writing-style lens)"
+      guideCapable || o["id"] === GUIDE_PERSONA_ID
+        ? "guide persona lens must be a string (empty means no extra lens)"
         : "persona lens must be a non-empty string",
     );
   }

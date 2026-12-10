@@ -28,6 +28,7 @@ interface ReviewRow {
   repo_id: string;
   branch: string;
   pr_number: number | null;
+  guide_persona_id: string;
   current_version: number;
   created_at: number;
   kind: string;
@@ -132,7 +133,7 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
   try {
     rows = db
       .prepare(
-        `SELECT r.id, r.repo_id, r.branch, r.pr_number, r.current_version, r.created_at,
+        `SELECT r.id, r.repo_id, r.branch, r.pr_number, r.guide_persona_id, r.current_version, r.created_at,
                 r.kind, r.title, r.last_opened, r.ingest_status, r.ingest_step, r.ingest_error,
                 r.stale, r.total_hunks, r.reviewed_hunks, r.pending_comments,
                 r.guide_ready, r.has_cards, r.pipeline_error, r.pr_state, r.pr_review_decision,
@@ -180,6 +181,7 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
     const ingestStatus = row.ingest_status as ReviewSummary["ingestStatus"];
     out.push({
       id: row.id,
+      guidePersonaId: row.guide_persona_id,
       ...(row.kind === "web" ? { kind: "web" as const } : row.kind === "document" ? { kind: "document" as const } : {}),
       repoId: row.repo_id,
       repoOwner: row.owner ?? "local",

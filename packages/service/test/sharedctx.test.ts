@@ -761,7 +761,7 @@ describe("base growth observability (PRD §4.14, §9.3)", () => {
     try {
       const settings = setup.ctx.settings.get();
       const guideRev = guideRevisionForSnapshot(setup.ctx.reviews.getSnapshot(setup.reviewId)!);
-      const baseKey = `${setup.reviewId}|v1|${guideRev}|${guidePick(settings).provider}|${guidePick(settings).model}|${guidePick(settings).effort ?? ""}|lockdown`;
+      const baseKey = `${setup.reviewId}|v1|${guideRev}|${guidePick(settings).provider}|${guidePick(settings).model}|${guidePick(settings).effort ?? ""}|lockdown|guide`;
       await setup.ctx.sessions.getBase({
         key: {
           reviewId: setup.reviewId,
@@ -771,6 +771,7 @@ describe("base growth observability (PRD §4.14, §9.3)", () => {
           model: guidePick(settings).model,
           access: "lockdown",
           effort: guidePick(settings).effort ?? "",
+          guidePersona: "guide",
         },
         cwd: "/tmp",
         systemPrompt: "s",

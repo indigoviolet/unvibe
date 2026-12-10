@@ -40,6 +40,8 @@ export interface DerivedSummary {
   hasCards: boolean;
   prState?: PrState | undefined;
   reviewDecision?: PrReviewDecision | undefined;
+  /** Issue #468: the review's Guide persona id (stored from the snapshot on every write). */
+  guidePersonaId: string;
   webPageKey?: string | undefined;
   webHost?: string | undefined;
   webQuestions: number;
@@ -116,6 +118,7 @@ export function deriveReviewSummary(
     hasCards,
     ...(prState !== undefined ? { prState } : {}),
     ...(reviewDecision !== undefined ? { reviewDecision } : {}),
+    guidePersonaId: snapshot.review.guidePersonaId,
     ...(web ? { webPageKey: web.pageKey } : {}),
     ...(webHost !== undefined ? { webHost } : {}),
     webQuestions: web ? web.messages.filter((m) => m.role === "user").length : 0,
@@ -132,7 +135,8 @@ export function writeReviewSummary(
     `UPDATE reviews SET kind = ?, title = ?, ingest_status = ?, ingest_step = ?, ingest_error = ?,
        stale = ?, total_hunks = ?, reviewed_hunks = ?, pending_comments = ?,
        guide_ready = ?, pipeline_error = ?, has_cards = ?,
-       pr_state = ?, pr_review_decision = ?, web_page_key = ?, web_host = ?, web_questions = ?
+       pr_state = ?, pr_review_decision = ?, web_page_key = ?, web_host = ?, web_questions = ?,
+       guide_persona_id = ?
      WHERE id = ?`,
   ).run(
     summary.kind,
@@ -152,6 +156,7 @@ export function writeReviewSummary(
     summary.webPageKey ?? null,
     summary.webHost ?? null,
     summary.webQuestions,
+    summary.guidePersonaId,
     reviewId,
   );
 }

@@ -148,12 +148,15 @@ describe("GET /api/reviews/:id/shared-context", () => {
 });
 
 describe("debug markdown builders", () => {
-  it("parseBaseKey splits review|version|guide|provider|model", () => {
-    expect(parseBaseKey("rv_1|v2|guide-abc123|codex|gpt-5.4")).toEqual({
+  it("parseBaseKey splits review|version|guide|provider|model|effort|access|guidePersona", () => {
+    expect(parseBaseKey("rv_1|v2|guide-abc123|codex|gpt-5.4||lockdown|guide")).toEqual({
       version: "v2",
       guideRevision: "guide-abc123",
       provider: "codex",
       model: "gpt-5.4",
+      effort: "",
+      access: "lockdown",
+      guidePersona: "guide",
     });
   });
 

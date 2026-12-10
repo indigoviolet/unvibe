@@ -34,7 +34,7 @@ import { RealClock } from "../jobs/clock.js";
 import type { SessionStore } from "./store.js";
 
 /**
- * Base identity: (review, review version, guide revision, model, effort, access).
+ * Base identity: (review, review version, guide revision, model, effort, access, guide persona).
  * Per-model caches. The review id is part of the key: every new review
  * starts at `v1` with the same (empty) guide revision, so without it
  * reviews would share one base session.
@@ -44,6 +44,9 @@ import type { SessionStore } from "./store.js";
  * posture they started with until they close or rebuild.
  * Effort is part of the key (#172): a changed thinking level builds a
  * new base instead of reusing one that runs at another level.
+ * Issue #468: the review's Guide persona id is part of the key: a
+ * persona with a Focus must never share the default Guide's base
+ * session (its system prompt carries the Focus section).
  */
 export interface BaseKey {
   reviewId: string;
@@ -54,10 +57,12 @@ export interface BaseKey {
   access: AccessMode;
   /** Thinking level ("": adapter default). */
   effort: string;
+  /** Issue #468: the review's Guide persona id. */
+  guidePersona: string;
 }
 
 export function baseKeyString(key: BaseKey): string {
-  return [key.reviewId, key.reviewVersion, key.guideRevision, key.provider, key.model, key.effort, key.access].join("|");
+  return [key.reviewId, key.reviewVersion, key.guideRevision, key.provider, key.model, key.effort, key.access, key.guidePersona].join("|");
 }
 
 /**
@@ -239,9 +244,9 @@ export class SessionManager {
         this.store.remove(c.session?.id ?? "");
         continue;
       }
-      // Conversations keyed to a pre-#160/#172 base (fewer than 7 parts)
+      // Conversations keyed to a pre-#468 base (fewer than 8 parts)
       // belong to a dropped base: forget them, the next turn forks fresh.
-      if (c.baseKey.split("|").length < 7) {
+      if (c.baseKey.split("|").length < 8) {
         this.store.remove(c.session.id);
         continue;
       }
