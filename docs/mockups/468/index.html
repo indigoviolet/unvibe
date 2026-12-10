@@ -42,7 +42,7 @@
     padding: 6px 8px 4px; border-top: 1px solid var(--line); margin-top: 2px;
     white-space: normal; }
   .redowrap { position: relative; display: inline-block; }
-  .redowrap .fmenu { position: absolute; left: auto; right: 0; top: calc(100% + 4px); width: 300px; }
+  .redowrap .fmenu { position: absolute; left: 0; right: auto; top: calc(100% + 4px); width: 300px; }
   .ui-field textarea.ui-input { box-sizing: border-box; }
   .startbody { padding: 16px 20px 90px; max-width: 980px; }
   .startbody > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
@@ -108,11 +108,8 @@ function settingTabs() {
   return `<div class="tabs" role="tablist" aria-label="Settings">${tabs.map(t =>
     `<button class="tab" role="tab" aria-selected="${t === "Personas"}">${t}</button>`).join("")}</div>`;
 }
-function defaultGuidePicker() {
-  return `<div style="margin-bottom:8px"><div class="ui-field"><div class="ui-field-text"><label class="ui-field-label" for="default-guide">Default guide</label></div><div class="ui-field-control"><select class="ui-select" id="default-guide" style="width:360px;max-width:100%"><option selected>Guide</option><option>Guide (careful)</option><option>A very careful reader of network edge cases and retry storms</option></select></div></div></div>`;
-}
 function personaHint() {
-  return `<p class="hint">The Guide is the main agent: it writes the guide, explanations and answers on its model. Reviewer voices can take on a card. The colour is assigned automatically. A persona marked <b>Writes guides</b> can also write a whole guide: the Guide, its duplicates (Duplicate copies the provider, model, thinking level, writing style and focus under a new name), and older forks that hold their own reader instructions. Card personas stay card-only. New reviews and plain Re-do guide runs use the default guide below.</p>`;
+  return `<p className="hint">The Guide is the main agent: it writes the guide, explanations and answers on its model, in its writing style (empty means no extra style). Reviewer voices can take on a card. Each runs on its model — or on the Guide's model — with its lens; the colour is assigned automatically. Second opinion is built in — edit or delete it like any other persona. A persona marked Writes guides can also write a whole guide: use Duplicate to copy one under a new name.</p>`;
 }
 function personaRow(p, opts = {}) {
   const left = p.fixed ? slot : dot(p.color);
@@ -134,7 +131,7 @@ function guideEditor(p, { nameValue, nameSelected } = {}) {
     <div class="ui-field"><div class="ui-field-text"><label class="ui-field-label">Provider</label></div><div class="ui-field-control"><select class="ui-select" style="width:360px;max-width:100%"><option>claude</option></select></div></div>
     <div class="ui-field"><div class="ui-field-text"><label class="ui-field-label">Model</label></div><div class="ui-field-control"><select class="ui-select" style="width:360px;max-width:100%"><option>claude-opus-5-5</option></select></div></div>
     <div class="ui-field"><div class="ui-field-text"><label class="ui-field-label">Effort</label></div><div class="ui-field-control"><select class="ui-select" style="width:360px;max-width:100%"><option>Default</option></select></div></div>
-    <div class="ui-field" data-layout="stacked"><div class="ui-field-text"><label class="ui-field-label">Writing style</label><span class="ui-help">Tone and wording for everything the guide writes.</span></div><div class="ui-field-control"><textarea class="ui-input" style="padding:8px 12px" rows="3" placeholder="e.g. Short sentences. No jargon…">${esc(p.style)}</textarea></div></div>
+    <div class="ui-field" data-layout="stacked"><div class="ui-field-text"><label class="ui-field-label">Writing style (optional)</label><span class="ui-help">Tone and wording for everything the Guide writes (guide, cards, slower rewrites, Explain, Ask). Empty means no extra style. The task's own rules stay authoritative.</span></div><div class="ui-field-control"><textarea class="ui-input" style="padding:8px 12px" rows="3" placeholder="e.g. Short sentences. No jargon…">${esc(p.style)}</textarea></div></div>
     <div class="ui-field" data-layout="stacked"><div class="ui-field-text"><label class="ui-field-label">Focus</label><span class="ui-help">What this guide looks for and prioritises.</span></div><div class="ui-field-control"><textarea class="ui-input" style="padding:8px 12px" rows="3" placeholder="e.g. Error paths and retries…">${esc(p.focus)}</textarea></div></div>
     <div class="frow" style="gap:6px"><button class="ui-btn" data-variant="primary" data-size="sm" type="button">Save</button><button class="ui-btn" data-variant="secondary" data-size="sm" type="button">Cancel</button></div>
   </div>`;
@@ -142,7 +139,7 @@ function guideEditor(p, { nameValue, nameSelected } = {}) {
 
 /* ---------- frames ---------- */
 function framePersonas() {
-  return `${topbar(true)}${settingTabs()}<div class="setbody"><section aria-label="Personas">${personaHint()}${defaultGuidePicker()}
+  return `${topbar(true)}${settingTabs()}<div class="setbody"><section aria-label="Personas">${personaHint()}
     <div class="ui-list" style="display:flex;flex-direction:column;gap:8px">
       ${personaRow(PERSONAS[0])}
       ${personaRow(PERSONAS[1])}
@@ -153,7 +150,7 @@ function framePersonas() {
 function frameDuplicate() {
   const fresh = { id: "guide-careful-2", name: "Guide (careful 2)", guide: true, color: "#15803D",
     sub: "claude/claude-opus-5-5", focus: FOCUS_EXAMPLE, style: "" };
-  return `${topbar(true)}${settingTabs()}<div class="setbody"><section aria-label="Personas">${personaHint()}${defaultGuidePicker()}
+  return `${topbar(true)}${settingTabs()}<div class="setbody"><section aria-label="Personas">${personaHint()}
     <div class="ui-list" style="display:flex;flex-direction:column;gap:8px">
       ${personaRow(PERSONAS[0])}
       ${personaRow(PERSONAS[1])}
@@ -163,7 +160,7 @@ function frameDuplicate() {
     </div></section></div>`;
 }
 function frameEditor() {
-  return `${topbar(true)}${settingTabs()}<div class="setbody"><section aria-label="Personas">${personaHint()}${defaultGuidePicker()}
+  return `${topbar(true)}${settingTabs()}<div class="setbody"><section aria-label="Personas">${personaHint()}
     <div class="ui-list" style="display:flex;flex-direction:column;gap:8px">
       ${personaRow(PERSONAS[1], { editLabel: "Close", editor: guideEditor(PERSONAS[1]) })}
       ${personaRow({ ...PERSONAS[0], name: "Guide" }, { editLabel: "Close", editor: guideEditor(PERSONAS[0]) })}
@@ -178,16 +175,16 @@ function reviewBar(persona) {
     <a class="ui-btn" data-variant="secondary" data-size="sm" href="#" title="Open PR on GitHub">urllib3/urllib3#5020</a>${chip}
     <button class="ib" type="button" title="Pull new commits from GitHub" aria-label="Pull new commits from GitHub">${icon("pull")}</button>
     <a class="ib" href="#" aria-label="Debug" title="Debug">${icon("bug")}</a>
-    <span class="redowrap"><button class="ib" type="button" aria-label="Re-do guide" aria-haspopup="menu" aria-expanded="${frame === "redo"}" title="Re-do guide">${icon("redo")}</button>${frame === "redo" ? redoMenu() : ""}</span>
+    <span class="redowrap"><button class="ib" type="button" aria-label="Re-do guide" aria-haspopup="menu" aria-expanded="${frame === "redo" || frame === "redoalternate"}" title="Re-do guide">${icon("redo")}</button>${(frame === "redo" || frame === "redoalternate") ? redoMenu(frame === "redoalternate" ? "guide-careful" : null) : ""}</span>
   </div><span class="seg" role="group" aria-label="Panes"><button type="button" aria-pressed="true">Guide</button><button type="button" aria-pressed="true" id="toggleRight">Source</button></span>
   <span class="ra"><button class="ib" type="button" title="Open the Submit tab" aria-label="Open the Submit tab">${icon("comment")}</button></span></div>`;
 }
-function redoMenu() {
+function redoMenu(excludeId) {
+  const others = PERSONAS.filter(p => p.guide && p.id !== "guide" && p.id !== excludeId);
   return `<div class="fmenu" role="menu" style="position:absolute">
     <button type="button" role="menuitem"><span class="lbl">Re-do guide</span></button>
-    <button type="button" role="menuitem"><span class="lbl">Re-do with Guide (careful)</span></button>
-    <button type="button" role="menuitem"><span class="lbl">Re-do with A very careful reader of network edge cases and retry storms</span></button>
-    <div class="fnote">Re-do with … opens a separate review. This one stays as it is.</div>
+    ${others.map(p => `<button type="button" role="menuitem"><span class="lbl">Re-do with ${esc(p.name)}</span></button>`).join("")}
+    <div class="fnote">Re-do guide replaces this review's guide. Re-do with … opens a separate review instead.</div>
   </div>`;
 }
 function guideExcerpt() {
@@ -218,7 +215,8 @@ const FRAMES = {
   personas: { title: "Settings → Personas", app: framePersonas },
   duplicate: { title: "Just duplicated", app: frameDuplicate },
   editor: { title: "Guide persona editor", app: frameEditor },
-  redo: { title: "Re-do menu", app: () => `<div class="barwrap">${reviewBar(PERSONAS[1])}${guideExcerpt()}</div>` },
+  redo: { title: "Re-do menu", app: () => `<div class="barwrap">${reviewBar(null)}${guideExcerpt()}</div>` },
+  redoalternate: { title: "Re-do menu (alternate review)", app: () => `<div class="barwrap">${reviewBar(PERSONAS[1])}${guideExcerpt()}</div>` },
   start: { title: "Start page", app: frameStart },
   bar: { title: "Review bar (alternate)", app: () => `<div class="barwrap">${reviewBar(PERSONAS[1])}${guideExcerpt()}</div>` },
   bardefault: { title: "Review bar (default)", app: () => `<div class="barwrap">${reviewBar(null)}${guideExcerpt()}</div>` },
@@ -233,8 +231,9 @@ $("#notes").innerHTML = `
   <table><tr><th>File</th><th>Shows</th></tr>
   <tr><td>settings-personas.png</td><td>Personas list: Guide with Duplicate, the Guide (careful) duplicate with its #C2410C marker, a long-named guide persona, Second opinion with no Duplicate and no marker.</td></tr>
   <tr><td>settings-duplicate.png</td><td>The beat after Duplicate on Guide (careful): the new row's name selected for editing, focus/style/model copied.</td></tr>
-  <tr><td>settings-persona-editor.png</td><td>Guide editor with Writing style (tone and wording) and Focus (what it looks for and prioritises), one filled, the Guide's empty with placeholder. Card editors unchanged.</td></tr>
-  <tr><td>redo-menu.png</td><td>Open Re-do menu: plain Re-do guide plus Re-do with … rows; the caption says a with-review is separate and this one is untouched.</td></tr>
+  <tr><td>settings-persona-editor.png</td><td>Guide editor keeps the app's Writing style (optional) label, help text and placeholder verbatim, with the new Focus field beneath it (hint: what it looks for and prioritises) — one filled, the Guide's empty. Card editors unchanged.</td></tr>
+  <tr><td>redo-menu.png</td><td>Open Re-do menu on the default review: plain Re-do guide plus Re-do with … for the other guide personas (never the review's own); the caption says Re-do guide replaces this review while a with-review opens separately.</td></tr>
+  <tr><td>redo-menu-alternate.png</td><td>Same menu on the Guide (careful) review: Re-do guide re-runs with its own persona, and the with-list holds only the other non-default guide personas.</td></tr>
   <tr><td>start-page.png</td><td>Reviews list: default row with no name, Guide (careful) row with colour dot, long-name row truncated. The only way to an alternate review.</td></tr>
   <tr><td>review-bar.png / review-bar-default.png</td><td>Alternate bar carries the persona chip after the PR link; the default bar is byte-for-byte today's.</td></tr>
   <tr><td>start-page-960.png / review-bar-960.png</td><td>Same rows and bar at 960px: names ellipsise, nothing overlaps.</td></tr></table>

@@ -24,6 +24,7 @@ const wide = [
   ["settings-duplicate.png", "duplicate"],
   ["settings-persona-editor.png", "editor"],
   ["redo-menu.png", "redo"],
+  ["redo-menu-alternate.png", "redoalternate"],
   ["start-page.png", "start"],
   ["review-bar.png", "bar"],
   ["review-bar-default.png", "bardefault"],
