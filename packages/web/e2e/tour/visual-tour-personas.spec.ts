@@ -304,6 +304,15 @@ test.describe("J349 personas settings", () => {
       ],
     });
     expect(added.status).toBe(200);
+    // The file shares one service: drop earlier tests' careful reviews
+    // first, so this test's delete confirm always names exactly 1.
+    const prior = (await apiJson(svc, "GET", "/api/reviews")).json as {
+      reviews: { id: string; guidePersonaId: string }[];
+    };
+    for (const r of prior.reviews.filter((q) => q.guidePersonaId === "careful")) {
+      const dropped = await apiJson(svc, "DELETE", `/api/reviews/${r.id}`);
+      expect(dropped.status).toBe(200);
+    }
     // A scratch branch review plus its careful redo, as in the frames above.
     const repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour468-ghost-repo-"));
     repoDirs.push(repoDir);
