@@ -136,8 +136,8 @@ export function DataFormatNotice({ status }: { status: DataFormatStatusResponse 
           <h1>Reset needed</h1>
           <p style={{ color: "var(--muted)" }} data-testid="format-line">
             {status.stored === null
-              ? `Your data is from before data formats were stamped; this version reads format ${status.expected}.`
-              : `Your data is format ${status.stored}; this version reads format ${status.expected}.`}
+              ? `Your data is from before data formats were stamped; this version reads ${status.expected}.`
+              : `Your data is format ${status.stored}; this version reads ${status.expected}.`}
           </p>
           {drafts > 0 ? (
             <Card variant="raised" style={{ padding: "12px 16px" }}>
@@ -190,7 +190,7 @@ export function DataFormatNotice({ status }: { status: DataFormatStatusResponse 
                 data-testid="go-back-row"
                 style={{ gap: 8, alignItems: "center", minHeight: "var(--control-md)" }}
               >
-                <span className="hint">Or go back to {status.previousVersion ?? status.previousRef}</span>
+                <span className="hint">Or go back:</span>
                 <Button variant="secondary" type="button" onClick={() => void goBack()} disabled={goingBack || resetting}>
                   {goingBack ? "Going back…" : `Go back to ${status.previousVersion ?? status.previousRef}`}
                 </Button>

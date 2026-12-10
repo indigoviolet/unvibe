@@ -411,7 +411,7 @@ test.describe("L10 data-format notice (j311)", () => {
         // the "before data formats were stamped" shape).
         await expect.soft(notice.getByRole("heading", { name: "Reset needed" })).toBeVisible();
         await expect.soft(notice.getByTestId("format-line")).toHaveText(
-          `Your data is from before data formats were stamped; this version reads format ${DATA_FORMAT}.`,
+          `Your data is from before data formats were stamped; this version reads ${DATA_FORMAT}.`,
         );
         // #473: the reset button with its caption directly under it —
         // caption top at/below the button bottom, left edges aligned.
@@ -445,10 +445,13 @@ test.describe("L10 data-format notice (j311)", () => {
         expect.soft(page.url()).toBe(urlBefore);
 
         // Go back is offered with the recorded version (not clicked here):
-        // #473's known-variant row — "Or go back to <channel>" with the
-        // existing in-app button, same spot and footprint as the Copy row.
-        await expect.soft(notice.getByRole("button", { name: "Go back to 0.0.1-old" })).toBeVisible();
-        await expect.soft(notice.getByTestId("go-back-row")).toContainText("Or go back to 0.0.1-old");
+        // #473's known-variant row — the label matches the unknown
+        // variant ("Or go back:"); the channel name appears only once,
+        // on the existing in-app button in the same spot and footprint.
+        const goBackRow = notice.getByTestId("go-back-row");
+        await expect.soft(goBackRow).toContainText("Or go back:");
+        await expect.soft(goBackRow.getByRole("button", { name: "Go back to 0.0.1-old" })).toBeVisible();
+        await expect.soft(goBackRow).not.toContainText("Or go back to");
 
         // #473 geometry, one synchronous read (#363 B1): caption under
         // the button and left-aligned with it; record the go-back row
@@ -523,7 +526,7 @@ test.describe("L10 data-format notice (j311)", () => {
         // reset button + caption, and the removed sentences absent.
         await expect.soft(notice.getByRole("heading", { name: "Reset needed" })).toBeVisible();
         await expect.soft(notice.getByTestId("format-line")).toHaveText(
-          `Your data is from before data formats were stamped; this version reads format ${DATA_FORMAT}.`,
+          `Your data is from before data formats were stamped; this version reads ${DATA_FORMAT}.`,
         );
         await expect.soft(notice.getByRole("button", { name: "Reset and start fresh" })).toBeVisible();
         await expect.soft(notice.getByTestId("reset-caption")).toHaveText("Old data is moved aside, not deleted.");
