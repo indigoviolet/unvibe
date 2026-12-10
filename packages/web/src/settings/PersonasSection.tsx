@@ -465,15 +465,15 @@ function PersonaForm({
         id: initial?.id ?? "",
         name: name.trim(),
         emoji: emoji.trim(),
-        // The fixed Guide entry (issue #379) owns its model outright and
-        // takes no card instruction; it is never disabled. Guide
-        // duplicates (issue #468) keep their own copied fields.
-        followMain: fixed ? false : followMain,
+        // Guide personas own their model outright (issue #468: no
+        // follower) and the fixed Guide takes no card instruction and
+        // is never disabled. Duplicates keep their own copied fields.
+        followMain: guide ? false : followMain,
         // A main-following persona stores the Guide pick as its
         // last explicit one (the starting point if a model is pinned
         // later); it is not what runs.
-        provider: fixed ? provider : followMain ? mainPick.provider : provider,
-        model: fixed ? model : followMain ? mainPick.model : model,
+        provider: guide ? provider : followMain ? mainPick.provider : provider,
+        model: guide ? model : followMain ? mainPick.model : model,
         lens,
         focus: guide ? focus : "",
         cardInstruction: fixed ? "" : cardInstruction,
@@ -514,7 +514,7 @@ function PersonaForm({
           aria-label="Persona emoji"
         />
       </Field>
-      {fixed ? null : (
+      {guide ? null : (
       <Field label="Model source" htmlFor={`${testIdPrefix}-follow-main`}>
         <div className="frow" style={{ gap: 6, alignItems: "center" }}>
           <Checkbox
@@ -530,7 +530,7 @@ function PersonaForm({
         </div>
       </Field>
       )}
-      {followMain ? (
+      {followMain && !guide ? (
         <p className="hint" style={{ margin: 0 }}>
           Runs on the Guide&apos;s model at run time; pin a specific model below by turning this off.
         </p>

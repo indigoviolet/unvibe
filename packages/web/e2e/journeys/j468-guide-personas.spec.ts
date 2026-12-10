@@ -211,6 +211,10 @@ test.describe("J468 guide personas", () => {
     await editor.getByTestId("persona-guide-2-name").fill("Guide (careful)");
     await editor.getByTestId("persona-guide-2-focus").fill(FOCUS);
     await expect(editor.getByTestId("persona-guide-2-emoji")).toHaveValue("🦉");
+    // Guide duplicates own their model: no follow-main checkbox. Their
+    // card-instruction field stays (duplicates can still take cards).
+    await expect(editor.getByTestId("persona-guide-2-follow-main")).toHaveCount(0);
+    await expect(editor.getByTestId("persona-guide-2-card-instruction")).toBeVisible();
     await editor.getByTestId("persona-guide-2-save").click();
     await expect(editor.getByTestId("persona-guide-2-name")).toHaveCount(0, { timeout: 15_000 });
 
