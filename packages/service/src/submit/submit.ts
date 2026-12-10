@@ -200,7 +200,8 @@ export async function runSubmit(
       },
     };
   }
-  if (pending.length === 0 && !hasPendingDescription && boxText === "") {
+  const wantReview = pending.length > 0 || boxText !== "";
+  if (!wantReview && !hasPendingDescription) {
     const already = postedThreadIds(snapshot);
     // Nothing left to post: any lease is a leftover (its posted-mark
     // landed). Clear it so it never blocks a future submit.
@@ -246,10 +247,10 @@ export async function runSubmit(
   let reviewUrl: string | undefined;
   let postedCount = 0;
 
-  // Post the single review when anything is pending (threads, box text,
-  // or a description edit). Submit always posts ONE review — never a
+  // Post the single review when there is anything review-shaped to post
+  // (threads or box text). Submit always posts ONE review — never a
   // top-level conversation comment (issue #466).
-  if (pending.length > 0 || boxText !== "" || hasPendingDescription) {
+  if (wantReview) {
     const inline = pending.filter((p) => p.location.kind === "inline");
     const general = pending.filter((p) => p.location.kind !== "inline");
     const reviewBody = [boxText, ...general.map((p) => p.text)].filter((t) => t.trim() !== "").join("\n\n---\n\n");
