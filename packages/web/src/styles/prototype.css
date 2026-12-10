@@ -480,6 +480,10 @@ textarea { min-width: 120px; max-width: 100%; min-height: 40px; max-height: 320p
 /* Issue #353: the trailing fold/unfold pair wraps as a group, never split. */
 .dtool .foldpair { display: inline-flex; gap: 6px; flex: none; }
 .files { border-bottom: var(--border-width) solid var(--line); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+/* #470: local-vs-GitHub diff mismatch note — warning icon in the note
+   tone on the note-soft wash, directly above the files toolbar. */
+.diff-note { display: flex; gap: 8px; align-items: flex-start; background: var(--note-soft); border-bottom: var(--border-width) solid var(--line); padding: 8px 12px; font-size: 13.5px; line-height: 1.45; color: var(--ink); }
+.diff-note > svg { flex: none; margin-top: 1px; color: var(--note); }
 .frow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .files input[type="search"] { flex: 1 1 160px; min-width: 0; border: var(--border-width) solid var(--field-border); border-radius: var(--radius-6); padding: 3px 8px; font: 12.5px var(--sans); background: var(--field-surface); color: var(--ink); }
 /* Reviewed progress (issue #184): the pinned toolbar's bottom border is
