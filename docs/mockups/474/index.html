@@ -1,0 +1,237 @@
+<!doctype html>
+<!--
+  Mockup spec for #474: "Build guide" action on start-page PR rows without a review.
+
+  Demo content only: the bundled urllib3/urllib3 demo PRs (the same rows the
+  mock service answers in packages/web/src/mock/index.ts `repoChanges` —
+  #5020, #5011, #5019, #5018, #5017) and the neutral login `octo-dev`.
+  Nothing from any private repo.
+
+  Classes, CSS variables and components are the app's real ones, copied
+  from packages/web/src/styles/prototype.css (Default theme, light) and
+  packages/web/src/ui/ui.css:
+  - row rules: `.ci` / `.cj` / `.cw` / `.cj-open` / `.cx2` / `.hint` /
+    `.frow` / `.prtag` / `.subhead` / `.divider` / `.cnt` / `.prblock`;
+  - review rows: the one-line `[data-testid="row-progress"]` rule (#352),
+    `.pw` + `.bar` hunks line (#274), the `.jcount.live` job chip (#463),
+    `.dots` processing dots, `.err`;
+  - buttons: `.ui-btn` `[data-variant="quiet"|"secondary"]`
+    `[data-size="sm"]` from ui.css;
+  - hover/focus reveal: the session-row `.uic-idlehold` rule (#274).
+
+  PROPOSED (new, marked as such below): the same reveal rule extended to
+  PR rows (`change-*`), carrying the new "Build guide" quiet sm button;
+  and the quiet "Building…" hint text that replaces the action while the
+  opened review is still opening.
+
+  States (?state=): a = PR rows with the action revealed on one row;
+  b = right after starting two (two new Reviews rows + Building…);
+  c = one failed open with Retry, exactly like any failed open (#352).
+
+  Geometry contract for the journey assertions (first commit):
+  - the action lives in the row's right grid cell (`.ci` is
+    `minmax(0, 1fr) auto`), so revealing it never moves the title and a
+    long title truncates inside its own cell, never under the action;
+  - the Reviews progress line stays exactly one line (nowrap + ellipsis,
+    #352): chip and "Opening ·" text share it, nothing wraps;
+  - appearing/disappearing the chip or the action never moves the title.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#474 mockup: Build guide action on start-page PR rows</title>
+<style>
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --sunk: #eef0f3; --ink: #1b1f27; --muted: #5c6472; --line: #dde1e7;
+  --accent: #0b6e78; --accent-soft: #e2f1f2;
+  --add-ink: #1d6b34; --del-ink: #9b2c2c;
+  --sans: "Inter", -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --serif: Georgia, serif;
+  --border-width: 1px; --radius-pill: 99px; --radius-6: 6px; --radius-control: 6px;
+  --control-sm: 28px; --control-md: 34px;
+  --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --text-xs: 11px; --text-sm: 13px; --text-md: 14px; --text-hint: 12px;
+  --weight-medium: 500; --weight-button: 500;
+  --text-primary: var(--ink); --text-secondary: var(--muted);
+  --card-plain-border: var(--line);
+  color-scheme: light;
+}
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+h1.spec { font-size: 14px; margin: 24px 16px 4px; }
+p.spec { font-size: 12px; color: var(--muted); margin: 0 16px 12px; max-width: 960px; }
+p.spec code { font-family: var(--mono); font-size: 11.5px; }
+.col { max-width: 760px; margin: 0 auto; padding: 24px; }
+.repohead { font: 600 24px/1.2 var(--serif); margin: 0 0 4px; }
+.divider { font-size: 16px; font-weight: 600; color: var(--ink); letter-spacing: 0; text-transform: none; margin: 30px 0 4px; }
+.prblock .divider { margin-top: 14px; font-size: 14px; }
+.subhead { font-size: 13px; font-weight: 500; color: var(--muted); margin: 10px 0 2px; }
+.cnt { display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--muted); background: var(--sunk); border-radius: 99px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
+.hint { font-size: var(--text-hint); color: var(--muted); }
+.frow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.prtag { font-size: 10.5px; color: #9a6412; border: 1px solid #9a6412; border-radius: var(--radius-pill); padding: 0 6px; white-space: nowrap; }
+/* --- row rules, verbatim from prototype.css --- */
+.ci { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: start; padding: var(--space-3); border-top: var(--border-width) solid var(--line); }
+.ci:hover { background: var(--sunk); }
+.cj { border: 0; background: none; text-align: left; padding: 0; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cj .cw { font: 12.5px var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cw a { color: inherit; text-decoration: none; }
+.cw .a { color: var(--add-ink); } .cw .d { color: var(--del-ink); }
+.cj-open { border: 0; background: none; text-align: left; padding: 0; cursor: pointer; color: inherit; font: inherit; display: block; min-width: 0; }
+.cj .cx2 { font-size: var(--text-md); color: var(--text-primary); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* --- Reviews progress line, verbatim (#352, #274, #463) --- */
+.ci[data-testid^="session-"] .cj > [data-testid="row-progress"] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
+.ci[data-testid^="session-"] .cj > [data-testid="row-progress"] .pw { margin-top: 0; }
+.pw { display: inline-flex; align-items: center; gap: 10px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.bar { display: block; height: 4px; width: 160px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--add-ink); }
+.jcount { font-family: var(--mono); font-size: 12px; color: var(--muted); text-decoration: none; border: var(--border-width) solid var(--line); border-radius: var(--radius-pill); padding: 2px 10px; white-space: nowrap; background: var(--surface); }
+.jcount.live { position: relative; background: var(--surface); }
+.dots { display: inline-flex; gap: 3px; } .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: .35; }
+.err { color: #9b2c2c; }
+/* --- buttons, verbatim from ui.css --- */
+.ui-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: var(--control-md); padding: 0 var(--space-4); border-radius: var(--radius-control); font-size: var(--text-sm); font-weight: var(--weight-button); border: var(--border-width) solid transparent; cursor: pointer; white-space: nowrap; text-decoration: none; box-sizing: border-box; }
+.ui-btn[data-size="sm"] { height: var(--control-sm); padding: 0 var(--space-3); font-size: var(--text-xs); }
+.ui-btn[data-variant="secondary"] { background: var(--surface); color: var(--ink); border-color: var(--line); }
+.ui-btn[data-variant="quiet"] { background: none; color: var(--text-secondary); border-color: transparent; }
+.ui-btn[data-variant="quiet"]:hover { background: var(--sunk); color: var(--ink); }
+/* --- hover/focus reveal, verbatim for session rows (#274) --- */
+.ci[data-testid^="session-"] .uic-idlehold { opacity: 0; transition: opacity .15s; }
+.ci[data-testid^="session-"]:hover .uic-idlehold, .ci[data-testid^="session-"]:focus-within .uic-idlehold { opacity: 1; }
+/* --- PROPOSED for #474: the same reveal for PR rows, carrying the new
+   action. Touch (no hover) always shows it, per the issue spec. --- */
+.ci[data-testid^="change-"] .uic-idlehold { opacity: 0; transition: opacity .15s; }
+.ci[data-testid^="change-"]:hover .uic-idlehold, .ci[data-testid^="change-"]:focus-within .uic-idlehold { opacity: 1; }
+@media (hover: none) { .ci[data-testid^="change-"] .uic-idlehold { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ci[data-testid^="change-"] .uic-idlehold, .ci[data-testid^="session-"] .uic-idlehold { transition: none; } }
+/* --- cards --- */
+.ui-card { border: var(--border-width) solid var(--card-plain-border); border-radius: 8px; padding: var(--space-4); color: var(--text-primary); background: var(--surface); }
+.ui-card.prblock { padding: 2px 14px 12px; }
+.list { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.state { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 16px 16px 0; }
+</style>
+</head>
+<body>
+<h1 class="spec">#474 mockup: “Build guide” action on start-page PR rows (1440px / 960px light, Default theme)</h1>
+<p class="spec" id="notes">Demo content only (bundled urllib3/urllib3 demo PRs #5020, #5011, #5019,
+#5018, #5017; neutral login <code>octo-dev</code>). The <code>.ci</code> grid keeps the
+action in its own right cell, so a revealed action or a long title never collides.
+<code>?state=a</code>: PR rows, action revealed on one row (hover). <code>?state=b</code>:
+right after starting two. <code>?state=c</code>: a failed open with Retry.
+Touch shows the action always (<code>@media (hover: none)</code> above); screenshots
+exercise the real <code>:hover</code> reveal, so no force-show class is needed.</p>
+
+<div class="col" id="frame"></div>
+
+<script>
+const q = new URLSearchParams(location.search);
+const state = q.get("state") || "a";
+
+const repoHead = `<p class="repohead">urllib3/urllib3</p>`;
+const reviewsHead = `<h2 class="divider">Reviews</h2>`;
+
+// PR row. action: "build" (idle, hover-revealed) | "review" (has a review,
+// prtag, no button) | "building" (quiet text while opening).
+function prRow({ testid, meta, title, action, reviewTag }) {
+  let right = "";
+  if (action === "build") {
+    right = `<div class="frow" style="gap: 4px; align-items: center;">`
+      + `<span class="uic-idlehold"><button class="ui-btn" data-variant="quiet" data-size="sm" type="button">Build guide</button></span></div>`;
+  } else if (action === "building") {
+    right = `<div class="frow" style="gap: 4px; align-items: center;"><span class="hint">Building…</span></div>`;
+  } else if (reviewTag) {
+    right = `<div class="frow" style="gap: 4px; align-items: center;"><span class="prtag">review</span></div>`;
+  }
+  return `<div class="ci" data-testid="${testid}">`
+    + `<div class="cj"><span class="cw">${meta}</span>`
+    + `<button class="cj-open" type="button"><span class="cx2">${title}</span></button></div>`
+    + right + `</div>`;
+}
+
+const meta5020 = `<a href="#">#5020</a> · fix-obs-fold · octo-dev · 1h ago · <span class="a">+42</span> <span class="d">−18</span>`;
+const meta5011 = `<a href="#">#5011</a> · octo-dev · 2d ago · <span class="a">+120</span> <span class="d">−34</span>`;
+const meta5019 = `<a href="#">#5019</a> · docs-retry-words · octo-dev · 30m ago · <span class="a">+9</span> <span class="d">−2</span>`;
+const meta5018 = `<a href="#">#5018</a> · pool-redirect-reuse · octo-dev · 2h ago · <span class="a">+545</span> <span class="d">−280</span>`;
+const meta5017 = `<a href="#">#5017</a> · ci-pin-lint · octo-dev · 2d ago · <span class="a">+3</span> <span class="d">−3</span>`;
+
+function prBlock(rows) {
+  return `<section class="ui-card prblock" aria-label="PRs and branches">`
+    + `<div class="divider">Your PRs</div>` + rows.authoring
+    + `<div class="subhead">Requested of you</div>` + rows.requested
+    + `<div class="subhead">Requested of your team</div>` + rows.team
+    + `</section>`;
+}
+
+// Review row. progress: "opening" (Opening line + live chip) | "done" |
+// "failed" (error text + Retry + Remove, Retry hover-revealed like #352).
+function reviewRow({ testid, meta, title, progress }) {
+  let line = "";
+  if (progress === "opening") {
+    line = `<span class="hint" role="status" data-testid="row-progress">Opening · Fetching… `
+      + `<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> `
+      + `<a class="jcount live" href="#" aria-label="1 running, 0 queued" title="1 running, 0 queued">1 · 0</a></span>`;
+  } else if (progress === "done") {
+    line = `<span class="hint" role="status" data-testid="row-progress">`
+      + `<span class="pw">41/41 hunks reviewed<span class="bar" aria-hidden="true"><i style="width: 100%"></i></span></span></span>`;
+  } else if (progress === "failed") {
+    line = `<span class="hint" role="status" data-testid="row-progress">Couldn&apos;t open this review: the clone fetch timed out</span>`;
+  }
+  let right = "";
+  if (progress === "failed") {
+    right = `<div class="frow" style="gap: 4px; align-items: center;">`
+      + `<span class="uic-idlehold" data-testid="row-retry"><button class="ui-btn" data-variant="secondary" data-size="sm" type="button">Retry</button></span>`
+      + `<button class="ui-btn" data-variant="secondary" data-size="sm" type="button">Remove</button></div>`;
+  }
+  return `<div class="ci" data-testid="${testid}">`
+    + `<div class="cj"><span class="cw">${meta}</span>`
+    + `<button class="cj-open" type="button"><span class="cx2">${title}</span></button>${line}</div>`
+    + right + `</div>`;
+}
+
+const doneReview = reviewRow({
+  testid: "session-r5020", meta: `urllib3/urllib3 · <a href="#">#5020</a> · 3d ago`,
+  title: "Unfold obsolete folded response headers", progress: "done",
+});
+
+let html = repoHead;
+if (state === "a") {
+  // One row per shape: revealed action, hidden action, review tag, long title.
+  html += prBlock({
+    authoring:
+      prRow({ testid: "change-5020", meta: meta5020, title: "Unfold obsolete folded response headers", action: "build" })
+      + prRow({ testid: "change-5011", meta: meta5011, title: "Fix retry backoff on 429s", action: "review", reviewTag: true }),
+    requested:
+      prRow({ testid: "change-5019", meta: meta5019, title: "Docs: clarify retry wording", action: "build" })
+      + prRow({ testid: "change-5018", meta: meta5018, title: "Pool: reuse connections across redirects", action: "build" }),
+    team:
+      prRow({ testid: "change-5017", meta: meta5017, title: "CI: pin the lint action", action: "build" }),
+  });
+} else if (state === "b") {
+  html += reviewsHead
+    + `<div class="list">`
+    + reviewRow({ testid: "session-r5019", meta: `urllib3/urllib3 · <a href="#">#5019</a> · just now`, title: "Docs: clarify retry wording", progress: "opening" })
+    + reviewRow({ testid: "session-r5018", meta: `urllib3/urllib3 · <a href="#">#5018</a> · just now`, title: "Pool: reuse connections across redirects", progress: "opening" })
+    + doneReview
+    + `</div>`
+    + prBlock({
+      authoring:
+        prRow({ testid: "change-5020", meta: meta5020, title: "Unfold obsolete folded response headers", action: "build" })
+        + prRow({ testid: "change-5011", meta: meta5011, title: "Fix retry backoff on 429s", action: "review", reviewTag: true }),
+      requested:
+        prRow({ testid: "change-5019", meta: meta5019, title: "Docs: clarify retry wording", action: "building" })
+        + prRow({ testid: "change-5018", meta: meta5018, title: "Pool: reuse connections across redirects", action: "building" }),
+      team:
+        prRow({ testid: "change-5017", meta: meta5017, title: "CI: pin the lint action", action: "build" }),
+    });
+} else {
+  html += reviewsHead
+    + `<div class="list">`
+    + reviewRow({ testid: "session-r5019", meta: `urllib3/urllib3 · <a href="#">#5019</a> · 2m ago`, title: "Docs: clarify retry wording", progress: "failed" })
+    + doneReview
+    + `</div>`;
+}
+document.getElementById("frame").innerHTML = html;
+</script>
+</body>
+</html>
