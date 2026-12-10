@@ -1,3 +1,4 @@
+// covers: system frames — update banners, timeline menu, document bar, extension, static demo, settings (tour frame capture)
 /**
  * Tour: system (package D frames for the on-demand visual tour).
  *

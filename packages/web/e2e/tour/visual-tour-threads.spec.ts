@@ -1,3 +1,4 @@
+// covers: thread-state frames — ask/explain/reply/collapsed/expanded threads, reply chrome, failed states, thread polish (tour frame capture)
 /**
  * Tour: threads (package D re-adds the frames packages C removed
  * from the gate in #363).

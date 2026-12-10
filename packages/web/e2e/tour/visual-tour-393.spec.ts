@@ -1,3 +1,4 @@
+// covers: guide prompt fork states and drift frames (tour frame capture)
 /**
  * Tour: guide prompt forks (issue #393).
  *

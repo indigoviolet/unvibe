@@ -1,3 +1,4 @@
+// covers: personas frames — Settings, pickers, persona runs (tour frame capture)
 /**
  * Tour: personas (package D re-adds the frames packages C removed
  * from the gate in #363).

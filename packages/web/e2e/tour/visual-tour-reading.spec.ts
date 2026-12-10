@@ -1,3 +1,4 @@
+// covers: guide reading frames — glossary, copy-as-Markdown icons, reading scenes (tour frame capture)
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
