@@ -32,15 +32,44 @@ export async function registerSubmit(app: FastifyInstance, ctx?: ServiceContext)
     if (body.expectedCount !== undefined && !Number.isSafeInteger(body.expectedCount)) {
       return reply.code(400).send({ error: "expectedCount must be an integer" });
     }
+    if (body.event !== undefined && body.event !== "COMMENT" && body.event !== "APPROVE" && body.event !== "REQUEST_CHANGES") {
+      return reply.code(400).send({ error: "event must be COMMENT, APPROVE or REQUEST_CHANGES" });
+    }
+    if (body.body !== undefined && typeof body.body !== "string") {
+      return reply.code(400).send({ error: "body must be a string" });
+    }
     const out = await runSubmit(
       { runner: ctx.runner, db: ctx.db, repos: ctx.repos, reviews: ctx.reviews },
       id,
       {
         ...(body.dryRun !== undefined ? { dryRun: body.dryRun } : {}),
         ...(body.expectedCount !== undefined ? { expectedCount: body.expectedCount } : {}),
+        ...(body.event !== undefined ? { event: body.event } : {}),
+        ...(body.body !== undefined ? { body: body.body } : {}),
       },
     );
     return reply.code(out.status).send(out.body);
+  });
+
+  /**
+   * Issue #466: store the Submit tab's comment-box draft (the review
+   * body) server-side so it survives reloads. Posts carry the text, so
+   * this is only the draft.
+   */
+  app.put("/api/reviews/:id/submit-body", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const reqBody = (req.body ?? {}) as { body?: unknown };
+    if (typeof reqBody.body !== "string") {
+      return reply.code(400).send({ error: "body must be a string" });
+    }
+    const snapshot = ctx.reviews.getSnapshot(id);
+    if (!snapshot) return reply.code(404).send({ error: `unknown review ${id}` });
+    const refused = ingestRefusal(snapshot);
+    if (refused) return reply.code(409).send({ error: refused });
+    await ctx.reviews.mutate(id, (draft) => {
+      draft.submitBody = reqBody.body as string;
+    });
+    return { ok: true };
   });
 
   app.get("/api/reviews/:id/submit/preview", async (req, reply) => {

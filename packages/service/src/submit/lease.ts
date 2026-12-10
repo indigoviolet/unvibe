@@ -38,6 +38,10 @@ export interface SubmitLease {
   startedAt: number;
   commitId: string;
   body: string;
+  /** Issue #466: the box text posted (subset of body); clears submitBody on reconcile when unchanged. */
+  box?: string;
+  /** Issue #466: the review kind posted; reconcile only matches the same state. */
+  event?: "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
   comments: LeaseComment[];
 }
 
@@ -59,12 +63,14 @@ export function readSubmitLease(db: DatabaseSync, reviewId: string): SubmitLease
       .prepare("SELECT started_at, commit_id, payload FROM submit_leases WHERE review_id = ?")
       .get(reviewId) as { started_at: number; commit_id: string; payload: string } | undefined;
     if (!row) return null;
-    const payload = JSON.parse(row.payload) as { body?: string; comments?: LeaseComment[] };
+    const payload = JSON.parse(row.payload) as { body?: string; box?: string; event?: SubmitLease["event"]; comments?: LeaseComment[] };
     return {
       reviewId,
       startedAt: row.started_at,
       commitId: row.commit_id,
       body: payload.body ?? "",
+      ...(payload.box !== undefined ? { box: payload.box } : {}),
+      ...(payload.event !== undefined ? { event: payload.event } : {}),
       comments: payload.comments ?? [],
     };
   } catch {
@@ -83,7 +89,7 @@ export function writeSubmitLease(db: DatabaseSync, lease: SubmitLease): void {
     lease.reviewId,
     lease.startedAt,
     lease.commitId,
-    JSON.stringify({ body: lease.body, comments: lease.comments }),
+    JSON.stringify({ body: lease.body, box: lease.box, event: lease.event, comments: lease.comments }),
   );
 }
 
@@ -100,8 +106,16 @@ interface GhReview {
   id: number;
   commit_id?: string;
   body?: string | null;
+  state?: string;
   html_url?: string;
 }
+
+/** Issue #466: the lease event only reconciles against the same review state. */
+const EVENT_STATE: Record<NonNullable<SubmitLease["event"]>, string> = {
+  COMMENT: "COMMENTED",
+  APPROVE: "APPROVED",
+  REQUEST_CHANGES: "CHANGES_REQUESTED",
+};
 
 interface GhReviewComment {
   path?: string;
@@ -138,6 +152,7 @@ export async function findLeasedReviewOnGitHub(
   const candidates = reviews.filter((r) => r.commit_id === lease.commitId);
   for (const cand of candidates) {
     if ((cand.body ?? "") !== lease.body) continue;
+    if (lease.event !== undefined && cand.state !== undefined && cand.state !== EVENT_STATE[lease.event]) continue;
     const inline = lease.comments.filter((c) => c.path !== undefined);
     if (inline.length === 0) return { id: cand.id, ...(cand.html_url ? { url: cand.html_url } : {}) };
     const cArgs = ["api", `repos/${repo.owner}/${repo.name}/pulls/${prNumber}/reviews/${cand.id}/comments`];
