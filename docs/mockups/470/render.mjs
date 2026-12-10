@@ -20,16 +20,18 @@ if (gateBusy()) {
 }
 
 const shots = [
-  ["note-short.png", "case=short"],
-  ["note-long.png", "case=long"],
+  ["note-more.png", "case=more", 1440],
+  ["note-fewer.png", "case=fewer", 1440],
+  ["note-long-960.png", "case=long", 960],
 ];
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-for (const [file, qs] of shots) {
+for (const [file, qs, width] of shots) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
   await page.goto(`file://${process.cwd()}/index.html?${qs}`, { waitUntil: "networkidle" });
-  await page.addStyleTag({ content: "#notes{display:none}" });
+  await page.addStyleTag({ content: "#notes{display:none}#optbar{display:none}" });
   await page.screenshot({ path: file, fullPage: true });
+  await page.close();
   console.log("wrote", file);
 }
 await browser.close();
