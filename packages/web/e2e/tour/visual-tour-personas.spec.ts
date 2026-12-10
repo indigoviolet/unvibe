@@ -275,6 +275,87 @@ test.describe("J349 personas settings", () => {
     expect(restored.status).toBe(200);
   });
 
+  test("ghost rows, bar and delete confirm after a persona delete (issue #468)", async ({ page }) => {
+    if (!svc) throw new Error("service not running");
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Self-contained: the careful duplicate lives only for this test.
+    const seed = (await apiJson(svc, "GET", "/api/settings")).json as {
+      personas: Record<string, unknown>[];
+    };
+    const added = await apiJson(svc, "PUT", "/api/settings", {
+      personas: [
+        ...seed.personas,
+        {
+          id: "careful",
+          name: "Guide (careful)",
+          followMain: false,
+          provider: "claude",
+          model: "claude-opus-5-5",
+          lens: "",
+          cardInstruction: "",
+          enabled: true,
+          color: "#C2410C",
+          guideCapable: true,
+          focus: "",
+          emoji: "🦉",
+          effort: "",
+        },
+      ],
+    });
+    expect(added.status).toBe(200);
+    // A scratch branch review plus its careful redo, as in the frames above.
+    const repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour468-ghost-repo-"));
+    repoDirs.push(repoDir);
+    const scratch = await makeScratchRepo(repoDir);
+    const registered = await apiJson(svc, "POST", "/api/repos", { path: scratch.dir });
+    expect(registered.status).toBe(200);
+    const created = await apiJson(svc, "POST", "/api/reviews", { repoId: (await repoIdFor(svc, scratch.dir)), branch: "feature" });
+    expect([200, 201, 202]).toContain(created.status);
+    const defaultId = (created.json as { review: { id: string } }).review.id;
+    await waitReady(svc, defaultId);
+    const redo = await apiJson(svc, "POST", `/api/reviews/${defaultId}/redo`, { personaId: "careful" });
+    expect(redo.status).toBe(202);
+    const altId = (redo.json as { review: { id: string } }).review.id;
+    await waitReady(svc, altId);
+
+    // The delete confirm names the staying review before it is gone.
+    await gotoPersonas(page, svc);
+    const row = page.getByTestId("persona-careful");
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "Delete Guide (careful)" }).click();
+    await expect(row.getByText("Confirm delete the “Guide (careful)” persona")).toBeVisible();
+    await expect(row.getByText("Its 1 review stays; it'll use the Guide from now on.")).toBeVisible();
+    await page.mouse.move(720, 20);
+    await checkLayout(page, "personas-ghost-delete-confirm-1440-light");
+    await page.screenshot({ path: path.join(SHOTS, "personas-ghost-delete-confirm-1440-light.png") });
+    // Confirm: the row goes, the review stays as a ghost.
+    await row.getByRole("button", { name: "Confirm delete the “Guide (careful)” persona" }).click();
+    await expect(row).toHaveCount(0);
+
+    // Start page: the orphaned row stays, marked with the ghost.
+    await page.goto(`${svc.origin}/?token=${svc.token}`);
+    await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible({ timeout: 30_000 });
+    const altRow = page.getByTestId(`session-${altId}`);
+    await expect(altRow).toBeVisible({ timeout: 30_000 });
+    await expect(altRow.getByRole("img", { name: "by a deleted persona" })).toHaveText("👻");
+    await expect(page.getByTestId(`session-${defaultId}`).getByRole("img", { name: /by / })).toHaveCount(0);
+    await page.mouse.move(720, 20);
+    await checkLayout(page, "personas-ghost-start-1440-light");
+    await page.screenshot({ path: path.join(SHOTS, "personas-ghost-start-1440-light.png") });
+
+    // The ghost review bar carries the same mark.
+    await page.goto(`${svc.origin}/review/${altId}?token=${svc.token}`);
+    await expect(page.locator("#reviewbar")).toBeVisible({ timeout: 30_000 });
+    const mark = page.locator("#reviewbar").getByRole("img", { name: "by a deleted persona" });
+    await expect(mark).toHaveText("👻");
+    await page.mouse.move(1100, 300);
+    await checkLayout(page, "personas-ghost-bar-1440-light");
+    await page.screenshot({ path: path.join(SHOTS, "personas-ghost-bar-1440-light.png") });
+    const restoredGhost = await apiJson(svc, "PUT", "/api/settings", { personas: seed.personas });
+    expect(restoredGhost.status).toBe(200);
+  });
+
   test("edit form frame", async ({ page }) => {
     if (!svc) throw new Error("service not running");
     test.setTimeout(120_000);
