@@ -162,7 +162,8 @@ test.describe("L8 personas settings", () => {
       await expect.soft(row).toBeVisible();
       await expect.soft(row).toContainText("Second opinion");
       await expect.soft(row).toContainText("codex/gpt-6.1-sol");
-      await expect.soft(row.getByTestId("persona-second-opinion-swatch")).toBeVisible();
+      // No colour dots anywhere: the row's colour is its left border.
+      await expect.soft(row.getByTestId("persona-second-opinion-swatch")).toHaveCount(0);
       await expect.soft(page.getByTestId("persona-clarity")).toHaveCount(0);
       await expect.soft(page.getByTestId("persona-teach")).toHaveCount(0);
       await checkLayout(page, "personas-1440-light");
@@ -513,8 +514,8 @@ test.describe("L8 persona runs on cards", () => {
       const row = page.getByTestId("persona-guide");
       await expect.soft(row).toBeVisible({ timeout: 15_000 });
       await expect.soft(row).toContainText("Guide");
-      // The fixed entry is neutral (no colour dot) with no delete and
-      // no disable switch.
+      // The fixed entry is neutral (no colour dot, no tinted border)
+      // with no delete and no disable switch.
       await expect.soft(page.getByTestId("persona-guide-swatch")).toHaveCount(0);
       await expect.soft(row.getByRole("button", { name: /Delete/ })).toHaveCount(0);
       await row.getByTestId("persona-guide-edit").click();

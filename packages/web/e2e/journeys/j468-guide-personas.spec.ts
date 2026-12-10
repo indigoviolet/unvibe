@@ -1,4 +1,4 @@
-// covers: guide personas — duplicate with fresh emoji/colour, Focus in guide prompts, separate reviews per guide persona, emoji-only rows/bars, redo-with replacement, default-review routing, deleted-persona ghost (row + bar ghost mark, Ask runs as the Guide)
+// covers: guide personas — duplicate with fresh emoji/colour, Focus in guide prompts, separate reviews per guide persona, emoji-only rows/bars, redo-with replacement, default-review routing, deleted-persona ghost (row + bar ghost mark, Ask runs as the Guide), dotless rows with aligned action columns
 /**
  * J468 — Guide personas (#468).
  *
@@ -492,5 +492,62 @@ test.describe("J468 guide personas", () => {
     await expect(menu).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Re-do with Edge" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: /careful/ })).toHaveCount(0);
+  });
+
+  test("personas rows have no dots, kept borders and aligned action columns", async ({ page }) => {
+    const s = service();
+    // All three row kinds: the Guide, a card persona and a duplicated
+    // guide persona (guide-2 was deleted above; edge remains).
+    const kinds = [
+      { id: "guide", name: "Guide" },
+      { id: "second-opinion", name: "Second opinion" },
+      { id: "edge", name: "Edge" },
+    ];
+    const hexToRgb = (hex: string): string => {
+      const v = hex.replace("#", "");
+      const n = parseInt(v.length === 3 ? v.split("").map((c) => c + c).join("") : v, 16);
+      return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+    };
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoPersonas(page, s);
+    // No dot elements anywhere in the list (or the editor header).
+    await expect(page.getByTestId(/persona-.*-swatch/)).toHaveCount(0);
+    // The colour cue survives as the row's left border.
+    const settingsPersonas = await personas(s);
+    const stored = new Map(settingsPersonas.map((p) => [p.id, p.color] as const));
+    const emojiById = new Map(settingsPersonas.map((p) => [p.id, p.emoji] as const));
+    for (const { id } of kinds) {
+      if (id === "guide") continue;
+      const border = await page.getByTestId(`persona-${id}`).evaluate((el) => getComputedStyle(el).borderLeftColor);
+      expect(border).toBe(hexToRgb(stored.get(id) ?? ""));
+    }
+    // Geometry: every action sits in its own fixed column, and the
+    // emoji starts at the same x on all three rows (≤ 1px tolerance).
+    // (The name follows its row's emoji, whose glyph widths differ.)
+    const boxes = new Map<string, { x: number }>();
+    const box = async (locator: import("@playwright/test").Locator, key: string): Promise<void> => {
+      const b = await locator.boundingBox();
+      if (!b) throw new Error(`no box for ${key}`);
+      boxes.set(key, { x: b.x });
+    };
+    for (const { id, name } of kinds) {
+      const row = page.getByTestId(`persona-${id}`);
+      await expect(row).toBeVisible();
+      await box(row.getByTestId(`persona-${id}-edit`), `${id}:edit`);
+      if ((await row.getByTestId(`persona-${id}-duplicate`).count()) > 0) {
+        await box(row.getByTestId(`persona-${id}-duplicate`), `${id}:duplicate`);
+      }
+      if ((await row.getByRole("button", { name: `Delete ${name}` }).count()) > 0) {
+        await box(row.getByRole("button", { name: `Delete ${name}` }), `${id}:delete`);
+      }
+      await box(row.getByText(emojiById.get(id) ?? "", { exact: true }), `${id}:name`);
+    }
+    const xs = (suffix: string): number[] =>
+      kinds.map(({ id }) => boxes.get(`${id}:${suffix}`)?.x ?? NaN).filter((x) => !Number.isNaN(x));
+    for (const [suffix, want] of [["edit", 3], ["duplicate", 2], ["delete", 2], ["name", 3]] as const) {
+      const found = xs(suffix);
+      expect(found).toHaveLength(want);
+      for (const x of found) expect(Math.abs(x - found[0])).toBeLessThanOrEqual(1);
+    }
   });
 });
