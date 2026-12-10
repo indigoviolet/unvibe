@@ -23,6 +23,7 @@ import type { RunningService } from "../service-harness.js";
 interface SeedUtils {
   migrate(db: DatabaseSync): number[];
   saveVersionFiles(db: DatabaseSync, reviewId: string, n: number, files: ReviewFile[]): void;
+  loadVersionFiles(db: DatabaseSync, reviewId: string, n: number): ReviewFile[] | null;
   deriveReviewSummary(snapshot: ReviewSnapshot, storedTitle: string): Record<string, unknown>;
   writeReviewSummary(db: DatabaseSync, reviewId: string, summary: Record<string, unknown>): void;
 }
@@ -93,6 +94,59 @@ export function serviceSeedUtils(): SeedUtils {
     }
   }
   return seedUtils;
+}
+
+/**
+ * Files for a seeded review (issue #469): the stored snapshot row
+ * carries no `files` (#454 batch-B split); they live in
+ * `review_version_files` per version. Read them back through the
+ * service-owned loader — never raw SQL against the version-files
+ * table and never the row's (always empty) `files`.
+ */
+export function readSeedVersionFiles(dataDir: string, reviewId: string, n: number): ReviewFile[] {
+  const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
+  try {
+    const files = serviceSeedUtils().loadVersionFiles(db, reviewId, n);
+    if (!files) throw new Error(`no version files for ${reviewId} n=${n}`);
+    return files;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Tour-only synthetic second version (issue #469): the since-B and
+ * since-commit seeders backdate v1 to the recorded merge-base and crown
+ * v2 as the head, but production state lives split across tables
+ * (#454) — the versions table and per-version files — so mirror the
+ * row surgery there too. v2 keeps the recorded diff (its head is the
+ * recorded head); v1 gets an empty diff (its head is the merge-base);
+ * the versions table gets both rows and the reviews row moves to v2.
+ * Without this the served snapshot is version 2 with no files and the
+ * guide renders the empty-diff page.
+ */
+export function seedTourSecondVersion(opts: {
+  dataDir: string;
+  reviewId: string;
+  v1: { headSha: string; mergeBaseSha: string; baseRef: string; fetchedAt: number };
+  v2: { headSha: string; mergeBaseSha: string; baseRef: string; fetchedAt: number };
+  v2Files: ReviewFile[];
+}): void {
+  const seed = serviceSeedUtils();
+  const db = new DatabaseSync(path.join(opts.dataDir, "unvibe.db"));
+  try {
+    db.prepare("DELETE FROM versions WHERE review_id = ?").run(opts.reviewId);
+    const ins = db.prepare(
+      "INSERT INTO versions (review_id, n, head_sha, merge_base_sha, base_ref, fetched_at, id_mapping) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    ins.run(opts.reviewId, 1, opts.v1.headSha, opts.v1.mergeBaseSha, opts.v1.baseRef, opts.v1.fetchedAt, "{}");
+    ins.run(opts.reviewId, 2, opts.v2.headSha, opts.v2.mergeBaseSha, opts.v2.baseRef, opts.v2.fetchedAt, "{}");
+    seed.saveVersionFiles(db, opts.reviewId, 2, opts.v2Files);
+    seed.saveVersionFiles(db, opts.reviewId, 1, []);
+    db.prepare("UPDATE reviews SET current_version = 2 WHERE id = ?").run(opts.reviewId);
+  } finally {
+    db.close();
+  }
 }
 
 const exec = promisify(execFile);
