@@ -1326,12 +1326,14 @@ test.describe("visual tour passes", () => {
     );
     await expect(page.locator("#submit textarea")).toBeVisible({ timeout: 15_000 });
     await stepChecks(page, "submit-tab");
-    await shot(page, "submit-tab", suffix, "Submit 1");
+    await shot(page, "submit-tab", suffix, "Submit review");
 
     // Pending inline thread: write a fresh comment on a visible diff
     // line (deterministic: earlier steps close every thread they open,
     // and seeded threads may sit in folded hunks). Fresh comments start
     // in the Outbox, so the Submit tab lists it with a count.
+    // Back on the Diff tab: the Submit tab unmounts the diff.
+    await page.locator('#right [role="tab"]').getByText("Diff").click();
     const connLine = page.locator('[id="F-src-urllib3-connection.py"] td.n.new').first();
     await expect(connLine).toBeVisible({ timeout: 15_000 });
     await connLine.click();
@@ -2756,7 +2758,7 @@ test("visual tour document review (#222)", async ({ page }) => {
     // visible in place.
     await expect(page.getByRole("button", { name: "Open the Submit tab" })).toHaveCount(0);
     await expect(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveCount(0);
-    await expect(cited.first()).toContainText("Please expand this part.");
+    await expect(page.locator("#C-document .ithread", { hasText: "Please expand this part." }).first()).toBeVisible();
   } finally {
     rmSync(repoDir, { recursive: true, force: true });
     rmSync(repo2Dir, { recursive: true, force: true });
@@ -3173,6 +3175,7 @@ test.describe("visual tour file tab (#81)", () => {
         annotations: unknown[];
         pipeline?: { stages: Record<string, string> };
         ingest?: { status: string };
+        review: { prNumber: number | null };
       };
       // Mark the ingest ready and every stage done: a snapshot still
       // saying "loading" is re-ingested on boot, which would replace
@@ -3236,14 +3239,13 @@ test.describe("visual tour file tab (#81)", () => {
           post: true,
         },
       ];
+      // PR number for the Submit tab (see below).
+      snap.review.prNumber = 7;
       db.prepare("UPDATE review_snapshots SET rev = ?, snapshot = ? WHERE review_id = ?").run(
         row.rev + 1,
         JSON.stringify(snap),
         ftReview,
       );
-      // Give the review a PR number so the Submit preview lists the
-      // comments instead of the no-PR notice (preview is read-only;
-      // nothing posts).
       db.prepare("UPDATE reviews SET pr_number = 7 WHERE id = ?").run(ftReview);
       stampDataFormat(db);
     } finally {
@@ -3308,7 +3310,7 @@ test.describe("visual tour file tab (#81)", () => {
       await expect(page.locator("#submit .ob-item")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Submit review" })).toBeEnabled();
       await stepChecks(page, "file-submit");
-      await shot(page, "file-submit", suffix, "submit tab");
+      await shot(page, "file-submit", suffix, "Submit review");
     });
   }
 });
