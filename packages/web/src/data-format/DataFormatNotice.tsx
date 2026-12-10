@@ -1,8 +1,8 @@
 /**
- * Data-format notice (#311): replaces the start page's content inside
- * the normal app frame — same top bar (visible but disabled), disco
- * background art, content width and styling. The only actions are
- * Export (only when there are unposted drafts), Reset, and Go back.
+ * Data-format notice (#311, copy/layout #473): replaces the start page's
+ * content inside the normal app frame — same top bar (visible but
+ * disabled), disco-ball art, content width and styling. The only actions
+ * are Export (only when there are unposted drafts), Reset, and Go back.
  * Reset moves the data dir aside (never deletes it) on the service and
  * restarts it fresh; Go back switches to the previous build through
  * the update path and leaves the data untouched.
@@ -129,14 +129,15 @@ export function DataFormatNotice({ status }: { status: DataFormatStatusResponse 
       </div>
       <main className="col" style={{ padding: 24 }}>
         {/* 720px: the heading's single-line measure, so the wrapped
-            intro/hint text and the cards share one right edge (#311). */}
+            intro/hint text shares one right edge (#311). Flat #473
+            layout: heading, muted format line, reset button + caption,
+            thin rule, go-back row. */}
         <div className="doc" style={{ maxWidth: 720 }} data-testid="data-format-notice">
-          <h1>This version can&apos;t read your existing reviews</h1>
-          <p>
-            Your stored data is{" "}
-            {status.stored === null ? "from before data formats were stamped" : `format ${status.stored}`}, and this
-            version reads format {status.expected}. There is no conversion — reset to continue, or go back to the
-            version that wrote this data.
+          <h1>Reset needed</h1>
+          <p style={{ color: "var(--muted)" }} data-testid="format-line">
+            {status.stored === null
+              ? `Your data is from before data formats were stamped; this version reads format ${status.expected}.`
+              : `Your data is format ${status.stored}; this version reads format ${status.expected}.`}
           </p>
           {drafts > 0 ? (
             <Card variant="raised" style={{ padding: "12px 16px" }}>
@@ -156,15 +157,40 @@ export function DataFormatNotice({ status }: { status: DataFormatStatusResponse 
               </div>
             </Card>
           ) : null}
-          <Card variant="plain" style={{ padding: "12px 16px", marginTop: 12 }}>
-            <p style={{ marginTop: 0 }}>
-              <b>Go back instead.</b>{" "}
-              {status.previousRef
-                ? "Switch back to the previous version through the usual update path. Your data stays exactly as it is — nothing is moved or deleted."
-                : "The previous version isn't recorded on this install, so go back from a terminal instead. Your data stays exactly as it is — nothing is moved or deleted."}
+          {movedTo ? (
+            <p className="hint" role="status">
+              Your data was moved to {movedTo}. Restarting…
             </p>
+          ) : (
+            <div className="frow" style={{ gap: 8, alignItems: "center" }}>
+              {/* #346: the shared inline confirm (was Reset/Cancel buttons).
+                  The pill owns the running state; `movedTo` takes over after. */}
+              <InlineConfirm
+                action="Reset and start fresh"
+                confirmAction="reset and start fresh"
+                runningLabel="Resetting…"
+                variant="primary"
+                size="md"
+                danger
+                placement="stack"
+                disabled={goingBack}
+                onConfirm={reset}
+                formatError={friendlyError}
+                detail="Your reviews and settings in this data will no longer be shown."
+              />
+            </div>
+          )}
+          <div className="hint" data-testid="reset-caption" style={{ marginTop: 8 }}>
+            Old data is moved aside, not deleted.
+          </div>
+          <div style={{ borderTop: "1px solid var(--line)", marginTop: 22, paddingTop: 14 }}>
             {status.previousRef ? (
-              <div className="frow" style={{ gap: 8, alignItems: "center" }}>
+              <div
+                className="frow"
+                data-testid="go-back-row"
+                style={{ gap: 8, alignItems: "center", minHeight: "var(--control-md)" }}
+              >
+                <span className="hint">Or go back to {status.previousVersion ?? status.previousRef}</span>
                 <Button variant="secondary" type="button" onClick={() => void goBack()} disabled={goingBack || resetting}>
                   {goingBack ? "Going back…" : `Go back to ${status.previousVersion ?? status.previousRef}`}
                 </Button>
@@ -175,53 +201,24 @@ export function DataFormatNotice({ status }: { status: DataFormatStatusResponse 
                 ) : null}
               </div>
             ) : (
-              <div className="frow" style={{ gap: 8, alignItems: "center" }}>
+              <div
+                className="frow"
+                data-testid="go-back-row"
+                style={{ gap: 8, alignItems: "center", minHeight: "var(--control-md)" }}
+              >
+                <span className="hint">Or go back:</span>
                 <code data-testid="go-back-command">{status.goBackCommand}</code>
                 <Button variant="secondary" size="sm" type="button" onClick={() => void copyCommand()}>
                   {copied ? "Copied" : "Copy"}
                 </Button>
-                <span className="hint">Run it in a terminal, then run `unvibe start`.</span>
               </div>
             )}
-          </Card>
-          <Card variant="plain" style={{ padding: "12px 16px", marginTop: 12 }}>
-            <p style={{ marginTop: 0 }}>
-              <b>Reset</b> moves your whole data folder aside to a dated copy next to it. Nothing is deleted —
-              the copy stays on disk until you remove it by hand — and Unvibe then starts fresh and empty. Recorded performance traces are kept: they live next to the data folder and are not moved.
-            </p>
-            {movedTo ? (
-              <p className="hint" role="status">
-                Your data was moved to {movedTo}. Restarting…
-              </p>
-            ) : (
-              <div className="frow" style={{ gap: 8, alignItems: "center" }}>
-                {/* #346: the shared inline confirm (was Reset/Cancel buttons).
-                    The pill owns the running state; `movedTo` takes over after. */}
-                <InlineConfirm
-                  action="Reset and start fresh"
-                  confirmAction="reset and start fresh"
-                  runningLabel="Resetting…"
-                  variant="primary"
-                  size="md"
-                  danger
-                  placement="stack"
-                  disabled={goingBack}
-                  onConfirm={reset}
-                  formatError={friendlyError}
-                  detail="Your reviews and settings in this data will no longer be shown."
-                />
-              </div>
-            )}
-          </Card>
+          </div>
           {error ? (
             <p className="err" role="alert">
               {error}
             </p>
           ) : null}
-          <p className="hint">
-            Prefer a terminal? Run <code>unvibe stop</code>, then <code>unvibe reset-data</code>, then{" "}
-            <code>unvibe start</code> — the same move, nothing deleted.
-          </p>
         </div>
       </main>
     </div>
