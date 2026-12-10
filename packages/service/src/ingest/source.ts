@@ -490,6 +490,32 @@ async function defaultBranch(runner: CommandRunner, repoPath: string): Promise<s
   return ref || null;
 }
 
+/**
+ * #471: fetch the default branch into an explicit destination (the same
+ * `baseFetchRefspec` #470 uses for PR bases) so a branch review's
+ * merge-base reads the fresh tip. Branch ingest otherwise fetches only
+ * the branch itself, and a bare fetch never updates `origin/<default>`
+ * unless the clone's fetch refspec covers it — a narrowed clone leaves
+ * it missing or stale and the base falls back to a stale local default.
+ * `origin/HEAD` is absent in narrowed clones of a non-default branch,
+ * so fall back to the same `origin/main` / `origin/master` names the
+ * base candidates below try. Returns the detected default (if any) for
+ * the caller to seed its candidates. Best-effort: never throws, so
+ * remote-less fixtures keep working with local refs.
+ */
+async function fetchDefaultBranch(runner: CommandRunner, repoPath: string): Promise<string | null> {
+  const def = await defaultBranch(runner, repoPath);
+  const names = def ? [def] : ["origin/main", "origin/master"];
+  for (const name of names) {
+    try {
+      await runFetch(runner, repoPath, baseFetchRefspec(name));
+    } catch {
+      // Best effort only — the caller proceeds with whatever refs exist.
+    }
+  }
+  return def;
+}
+
 async function resolveBranchBase(
   runner: CommandRunner,
   repoPath: string,
@@ -499,7 +525,12 @@ async function resolveBranchBase(
   const candidates: string[] = [];
   const upstream = await runGit(runner, ["rev-parse", "--abbrev-ref", `${branch}@{upstream}`], repoPath);
   if (upstream.ok && upstream.stdout.trim()) candidates.push(upstream.stdout.trim());
-  const def = await defaultBranch(runner, repoPath);
+  // #471: the default branch is fetched into an explicit destination
+  // before the merge-base below (see `fetchDefaultBranch`): without it
+  // a narrowed clone (or a checkout that never pulls the default) reads
+  // a stale or missing `origin/<default>` and falls back to a stale
+  // local default, bloating the diff with the default's own drift.
+  const def = await fetchDefaultBranch(runner, repoPath);
   if (def) candidates.push(def);
   for (const fallback of ["origin/main", "origin/master", "main", "master"]) {
     if (!candidates.includes(fallback)) candidates.push(fallback);
@@ -794,6 +825,11 @@ export async function resolveHead(
   }
   const branch = opts.branch ?? "";
   await bestEffortFetch(runner, repoPath, branch);
+  // #471 (refresh half): the refresh merge-base in `versions/refresh.ts`
+  // reads the ingested base, so fetch the default branch here too —
+  // otherwise a stale or missing `origin/<default>` silently inflates
+  // the refreshed diff and commits. Best-effort, like the fetch above.
+  await fetchDefaultBranch(runner, repoPath);
   let head = await runGit(runner, ["rev-parse", branch], repoPath);
   if (!head.ok) head = await runGit(runner, ["rev-parse", `origin/${branch}`], repoPath);
   return { headSha: head.ok ? head.stdout.trim() : "", baseRef: branch };

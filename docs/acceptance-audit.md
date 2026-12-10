@@ -5329,3 +5329,30 @@ fetch failure itself was silent.
   `test-results/470-build/` (main-rc huge diff without note vs this
   branch identical diff with note — only the note differs in the
   Diff tab). Full gates not yet run.
+
+## Addendum: #471 — branch reviews fetch the default branch with an explicit destination (branch `fix/471-branch-base-fetch`)
+
+A branch review (no PR) could show the same bloated diff: branch
+ingest fetched only the branch name, and the refresh path fetched
+only the branch too, so in a narrowed clone (or a checkout that
+never pulls the default) `origin/<default>` stayed missing or stale
+and the merge-base fell back to a stale local default branch. Same
+mechanism as #470, no GitHub counts to check against, so fetch fix
+only — no mismatch check, no note, no UI change.
+
+- **Fix:** new `fetchDefaultBranch` helper in
+  `packages/service/src/ingest/source.ts` fetches the default into
+  `+refs/heads/<default>:refs/remotes/origin/<default>` (reusing
+  `baseFetchRefspec`, not duplicated) before the merge-base, on both
+  paths: `resolveBranchBase` (first open) and the branch half of
+  `resolveHead` (refresh; the refresh merge-base in
+  `versions/refresh.ts` then reads the fresh tip). `origin/HEAD` is
+  absent in narrowed clones of a non-default branch, so an unknown
+  default falls back to fetching `origin/main` / `origin/master`
+  (the same names the base candidates try). Best-effort throughout,
+  so remote-less fixtures keep working.
+- **Tests:** failing-first `branch-stale-base-471` (single-branch
+  clone, no upstream, no `origin/main`, stale local `main` →
+  branch-sized diff with the merge-base at the remote's default tip
+  after the fix; `resolveHead` updates `origin/main` on the refresh
+  path). Full gates not yet run.
