@@ -26,7 +26,7 @@ import { checkLayout } from "../layout-check.js";
 import { SERVICE_ENTRY, startService, type RunningService } from "../service-harness.js";
 import { tourCombos } from "../tour-matrix.js";
 import { fileKeyForPath } from "@unvibe/shared";
-import { apiJson, createDemoReview, createScratchReview, createSeededDemoReview, fakeServicePath, git, realGitPath, stampDataFormat, writeFakeShell } from "../journeys/journey-helpers.js";
+import { apiJson, createDemoReview, createScratchReview, createSeededDemoReview, fakeServicePath, git, readSeedVersionFiles, realGitPath, stampDataFormat, writeFakeShell } from "../journeys/journey-helpers.js";
 import { makeDriftedSeed, makeNarrowClone, writeFakeGh470, writeFakeGit470 } from "../journeys/j470-diff-fakes.js";
 
 const SHOTS = fileURLToPath(new URL("../../visual-tour", import.meta.url));
@@ -584,11 +584,14 @@ function seedScores(dataDir: string, reviewId: string): void {
   try {
     const row = db.prepare("SELECT snapshot FROM review_snapshots WHERE review_id = ?").get(reviewId) as { snapshot: string };
     const snap = JSON.parse(row.snapshot) as {
-      files: { path: string; hunks: { contentHash: string }[] }[];
+      version: { n: number };
       hunkStates: { contentHash: string; score?: string }[];
     };
+    // Issue #469: scores resolve through the version files (#454
+    // split) — the stored row's `files` is always empty.
+    const files = readSeedVersionFiles(dataDir, reviewId, snap.version.n);
     const byHash = new Map(snap.hunkStates.map((s) => [s.contentHash, s]));
-    for (const f of snap.files) {
+    for (const f of files) {
       f.hunks.forEach((h, i) => {
         const score = SCORES[`${f.path}:${i}`];
         const entry = byHash.get(h.contentHash) ?? { contentHash: h.contentHash };
