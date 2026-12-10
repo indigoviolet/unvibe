@@ -13,6 +13,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, useLocation } from "react-router";
 import { api } from "../api/client.js";
 import { resetMockState } from "../mock/index.js";
+import { GUIDE_PERSONA, SECOND_OPINION_PERSONA } from "@unvibe/shared";
 import { useReview } from "../state/store.js";
 import { ReviewBar } from "./ReviewBar.js";
 
@@ -366,6 +367,87 @@ describe("ReviewBar", () => {
     screen.getByRole("button", { name: "Source" }).click();
     expect(onToggleGuide).toHaveBeenCalledOnce();
     expect(onToggleSource).toHaveBeenCalledOnce();
+  });
+
+  describe("alternate persona mark (issue #468)", () => {
+    const TUTOR = {
+      id: "tutor",
+      name: "Tutor",
+      followMain: false,
+      provider: "codex",
+      model: "mock-second",
+      lens: "You are a tutor.",
+      cardInstruction: "",
+      enabled: true,
+      color: "#15803D",
+      guideCapable: true,
+      focus: "",
+      emoji: "🦉",
+    };
+
+    function seedTutorSettings(): void {
+      localStorage.setItem(
+        "unvibe.mock.settings",
+        JSON.stringify({ personas: [GUIDE_PERSONA, SECOND_OPINION_PERSONA, TUTOR] }),
+      );
+    }
+
+    async function seedAlternateReview(): Promise<void> {
+      const snap = await api.review("r-old");
+      const rest: Record<string, unknown> = { ...snap };
+      delete rest.identity;
+      useReview.getState().setSnapshot({
+        ...rest,
+        review: { ...snap.review, id: "r-alt", guidePersonaId: "tutor" },
+      } as typeof snap);
+      render(
+        <MemoryRouter initialEntries={["/review/r-alt"]}>
+          <ReviewBar reviewId="r-alt" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
+        </MemoryRouter>,
+      );
+      await screen.findByRole("button", { name: "Guide" });
+    }
+
+    it("shows only the emoji on an alternate bar, with title and aria-label", async () => {
+      seedTutorSettings();
+      await seedAlternateReview();
+      const mark = screen.getByRole("img", { name: "by Tutor" });
+      expect(mark).toHaveTextContent("🦉");
+      expect(mark).toHaveAttribute("title", "by Tutor");
+      // No name text anywhere on the bar.
+      expect(document.getElementById("reviewbar")).not.toHaveTextContent("Tutor");
+    });
+
+    it("shows nothing on the default review's bar", async () => {
+      seedTutorSettings();
+      await renderBar("r-old", "urllib3/urllib3#5011");
+      expect(screen.queryByRole("img", { name: /by / })).toBeNull();
+    });
+
+    it("never offers Re-do with Guide, and excludes the review's own persona", async () => {
+      seedTutorSettings();
+      localStorage.setItem(
+        "unvibe.mock.forks",
+        JSON.stringify({
+          forks: [
+            { personaId: "guide", name: "Guide", enabled: true, guideCapable: false, drifted: [] },
+            { personaId: "tutor", name: "Tutor", enabled: true, guideCapable: true, drifted: [] },
+            { personaId: "edge", name: "Edge", enabled: true, guideCapable: true, drifted: [] },
+          ],
+        }),
+      );
+      await seedAlternateReview();
+      fireEvent.click(screen.getByRole("button", { name: "Re-do guide" }));
+      const menu = await screen.findByTestId("redo-menu");
+      const items = within(menu);
+      expect(items.getByRole("menuitem", { name: "Re-do guide" })).toBeInTheDocument();
+      expect(items.getByRole("menuitem", { name: "Re-do with Edge" })).toBeInTheDocument();
+      expect(items.queryByRole("menuitem", { name: "Re-do with Guide" })).toBeNull();
+      expect(items.queryByRole("menuitem", { name: "Re-do with Tutor" })).toBeNull();
+      expect(menu).toHaveTextContent(
+        "Re-do with … opens that persona's own review of this PR (replacing its earlier one). This one stays as it is.",
+      );
+    });
   });
 
   describe("Re-do guide (#345)", () => {

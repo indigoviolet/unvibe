@@ -16,12 +16,20 @@
  */
 import { useEffect, useState } from "react";
 import type { ModelInfo, Persona, PromptForkStatus, Settings, ThinkingResponse } from "@unvibe/shared";
-import { getGuidePersona, nextPersonaColor, slugifyPersonaName, GUIDE_PERSONA_ID } from "@unvibe/shared";
+import { getGuidePersona, nextPersonaColor, nextPersonaEmoji, slugifyPersonaName, GUIDE_PERSONA_ID } from "@unvibe/shared";
 import { api, friendlyError } from "../api/client.js";
 import { Button, Card, Checkbox, Field, InlineConfirm, Input, Select } from "../ui/index.js";
 import { modelLabel } from "./ModelsSection.js";
 
 const FALLBACK_PROVIDERS = ["claude", "codex"];
+
+function nextDuplicateName(personas: Persona[], name: string): string {
+  const taken = new Set(personas.map((p) => p.name));
+  for (let n = 2; ; n++) {
+    const candidate = `${name} ${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
 
 function uniquePersonaId(personas: Persona[], name: string): string {
   const base = slugifyPersonaName(name);
@@ -109,6 +117,36 @@ export function PersonasSection({
     setRemoving(null);
   };
 
+  /**
+   * Issue #468: duplicate a guide persona — same provider, model,
+   * thinking level, writing style and focus, followMain off (its own
+   * fields), under a new name with the next colour and a fresh emoji.
+   * The new row's editor opens at once, name ready to rename.
+   */
+  const duplicate = async (persona: Persona): Promise<void> => {
+    const name = nextDuplicateName(personas, persona.name);
+    const id = uniquePersonaId(personas, name);
+    try {
+      await saveList([
+        ...personas,
+        {
+          ...structuredClone(persona),
+          id,
+          name,
+          followMain: false,
+          color: nextPersonaColor(personas),
+          emoji: nextPersonaEmoji(personas),
+          guideCapable: true,
+          enabled: true,
+        },
+      ]);
+    } catch (err) {
+      setError(friendlyError(err));
+      return;
+    }
+    setEditingId(id);
+  };
+
   return (
     <section aria-label="Personas" id="personas" style={{ scrollMarginTop: 12 }} data-testid="personas-section">
       <p className="hint">
@@ -118,14 +156,13 @@ export function PersonasSection({
         assigned automatically. Second opinion is built in — edit or delete
         it like any other persona. A persona whose fork holds reader instructions can also
         write a whole guide: use Re-do with that persona.
-        New reviews and plain Re-do guide runs use the default guide below.
+        A persona marked Writes guides can also write a whole guide: use Duplicate to copy one under a new name.
       </p>
       {error ? (
         <p className="err" role="alert">
           {error}
         </p>
       ) : null}
-      <DefaultGuidePicker settings={settings} forks={forks} onSaved={onSaved} onError={setError} />
       {personas.length === 0 ? <p className="hint">No personas yet. Add one below.</p> : null}
       <div className="ui-list" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {personas.map((p) => (
@@ -158,7 +195,13 @@ export function PersonasSection({
               )}
               <div style={{ minWidth: 0, flex: "1 1 auto" }}>
                 <div style={{ fontSize: 13 }}>
+                  <span aria-hidden="true" style={{ marginRight: 6 }}>{p.emoji}</span>
                   <b>{p.name}</b>
+                  {p.guideCapable ? (
+                    <span className="hint" style={{ marginLeft: 8 }}>
+                      Writes guides
+                    </span>
+                  ) : null}
                   {p.enabled ? null : (
                     <span className="hint" style={{ marginLeft: 8 }}>
                       Off
@@ -186,6 +229,23 @@ export function PersonasSection({
                     }}
                   >
                     {editingId === p.id ? "Close" : "Edit"}
+                  </Button>
+                )}
+                {/* Issue #468: Duplicate on every guide persona —
+                    copies provider, model, thinking level, writing
+                    style and focus under a new name with the next
+                    colour and a fresh emoji. Card personas stay
+                    card-only: no Duplicate. */}
+                {confirmRemove === p.id || !p.guideCapable ? null : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="quiet"
+                    data-testid={`persona-${p.id}-duplicate`}
+                    disabled={removing !== null}
+                    onClick={() => void duplicate(p)}
+                  >
+                    Duplicate
                   </Button>
                 )}
                 {p.id === GUIDE_PERSONA_ID ? null : (
@@ -258,8 +318,10 @@ export function PersonasSection({
             onSave={async (draft) => {
               const id = uniquePersonaId(personas, draft.name);
               const color = nextPersonaColor(personas);
+              // Issue #468: a fresh emoji when the field was left empty.
+              const emoji = draft.emoji.trim() === "" ? nextPersonaEmoji(personas) : draft.emoji;
               try {
-                await saveList([...personas, { ...draft, id, color }]);
+                await saveList([...personas, { ...draft, id, color, emoji }]);
               } catch (err) {
                 setError(friendlyError(err));
                 throw err;
@@ -287,79 +349,6 @@ export function PersonasSection({
   );
 }
 
-/**
- * Default guide picker (issue #401): which guide-capable persona writes
- * new reviews and plain Re-do guide runs. The built-in Guide is always
- * offered; every other choice is an enabled guide-capable persona (its
- * fork holds `reader.md`) from `GET /api/prompt-forks`. When the stored
- * default no longer qualifies (deleted, disabled, or de-forked) a
- * one-line notice says the Guide stands in — resolution is read-time,
- * so the stored value is left for the owner to change.
- */
-function DefaultGuidePicker({
-  settings,
-  forks,
-  onSaved,
-  onError,
-}: {
-  settings: Settings;
-  forks: PromptForkStatus[] | null;
-  onSaved: (next: Settings) => void;
-  onError: (message: string) => void;
-}): React.JSX.Element {
-  const [saving, setSaving] = useState(false);
-  const guide = getGuidePersona(settings.personas);
-  const forkChoices = (forks ?? []).filter((f) => f.enabled && f.guideCapable);
-  const stored = settings.defaultGuidePersonaId ?? GUIDE_PERSONA_ID;
-  const effective =
-    stored === GUIDE_PERSONA_ID || forkChoices.some((c) => c.personaId === stored)
-      ? stored
-      : GUIDE_PERSONA_ID;
-  const storedName =
-    settings.personas.find((p) => p.id === stored)?.name ??
-    (forks ?? []).find((f) => f.personaId === stored)?.name ??
-    stored;
-
-  const save = async (next: string): Promise<void> => {
-    setSaving(true);
-    try {
-      onSaved(await api.saveSettings({ defaultGuidePersonaId: next }));
-    } catch (err) {
-      onError(friendlyError(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div style={{ marginBottom: 8 }}>
-      <Field label="Default guide" htmlFor="default-guide">
-        {forks === null ? (
-          <span className="hint">Loading guide choices…</span>
-        ) : (
-          <Select
-            id="default-guide"
-            data-testid="default-guide"
-            value={effective}
-            disabled={saving}
-            onValueChange={(v) => void save(v)}
-            options={[
-              { value: GUIDE_PERSONA_ID, label: guide?.name ?? "Guide" },
-              ...forkChoices.map((f) => ({ value: f.personaId, label: f.name })),
-            ]}
-          />
-        )}
-      </Field>
-      {forks !== null && stored !== effective ? (
-        <p className="hint" data-testid="default-guide-fallback" style={{ margin: "4px 0 0" }}>
-          <span className="warnline" role="status">
-            {`“${storedName}” is gone or can’t write a guide — the Guide stands in until you pick another.`}
-          </span>
-        </p>
-      ) : null}
-    </div>
-  );
-}
 
 function PersonaForm({
   initial,
@@ -384,14 +373,21 @@ function PersonaForm({
   onSave: (draft: Persona) => Promise<void>;
 }): React.JSX.Element {
   const [name, setName] = useState(initial?.name ?? "");
+  const [emoji, setEmoji] = useState(initial?.emoji ?? "");
   const [followMain, setFollowMain] = useState(initial?.followMain ?? false);
   const [provider, setProvider] = useState(initial?.provider ?? providers[0] ?? "claude");
   const [model, setModel] = useState(initial?.model ?? "");
   const [lens, setLens] = useState(initial?.lens ?? "");
+  // Issue #468: what this guide looks for and prioritises (guide
+  // personas only — the field shows only for them).
+  const [focus, setFocus] = useState(initial?.focus ?? "");
   const [cardInstruction, setCardInstruction] = useState(initial?.cardInstruction ?? "");
   const [enabled, setEnabled] = useState(initial?.enabled ?? true);
-  // Issue #379 (effort picker, owner decision A): the fixed Guide keeps
-  // the main-model effort picker. Local state until Save, like the rest.
+  // A guide persona's editor (issue #468): the fixed Guide plus its
+  // duplicates (marker set at creation). Card personas get no Focus,
+  // no effort picker and no Duplicate action. Local state until Save,
+  // like the rest.
+  const guide = fixed || (initial?.guideCapable ?? false);
   const [effort, setEffort] = useState(initial?.effort ?? "");
   const [thinking, setThinking] = useState<ThinkingResponse | null>(null);
   const [thinkingError, setThinkingError] = useState<string | null>(null);
@@ -438,12 +434,12 @@ function PersonaForm({
   // Unknown offerings (still loading, fetch failed) keep the value;
   // the service skips validation then.
   useEffect(() => {
-    if (!fixed || effort === "" || thinkingError !== null || thinking === null) return;
+    if (!guide || effort === "" || thinkingError !== null || thinking === null) return;
     if (!thinking.options.some((o) => o.value === effort)) {
       setEffort("");
       setEffortReset(`"${effort}" isn't available for ${provider} — reset to Default.`);
     }
-  }, [fixed, effort, thinking, thinkingError, provider]);
+  }, [guide, effort, thinking, thinkingError, provider]);
 
   const submit = async (): Promise<void> => {
     if (name.trim() === "") {
@@ -454,7 +450,7 @@ function PersonaForm({
       setFormError("Pick a model for this persona.");
       return;
     }
-    if (!fixed && lens.trim() === "") {
+    if (!guide && lens.trim() === "") {
       setFormError("Lens is required — who the persona is and what it looks for.");
       return;
     }
@@ -464,8 +460,10 @@ function PersonaForm({
       await onSave({
         id: initial?.id ?? "",
         name: name.trim(),
+        emoji: emoji.trim(),
         // The fixed Guide entry (issue #379) owns its model outright and
-        // takes no card instruction; it is never disabled.
+        // takes no card instruction; it is never disabled. Guide
+        // duplicates (issue #468) keep their own copied fields.
         followMain: fixed ? false : followMain,
         // A main-following persona stores the Guide pick as its
         // last explicit one (the starting point if a model is pinned
@@ -473,10 +471,12 @@ function PersonaForm({
         provider: fixed ? provider : followMain ? mainPick.provider : provider,
         model: fixed ? model : followMain ? mainPick.model : model,
         lens,
+        focus: guide ? focus : "",
         cardInstruction: fixed ? "" : cardInstruction,
         enabled: fixed ? true : enabled,
         color: initial?.color ?? "",
-        ...(fixed ? { effort } : {}),
+        guideCapable: fixed ? true : (initial?.guideCapable ?? false),
+        ...(guide ? { effort } : {}),
       });
     } catch (err) {
       setFormError(err instanceof Error ? err.message : friendlyError(err));
@@ -496,6 +496,18 @@ function PersonaForm({
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Performance sceptic"
           style={{ width: 360, maxWidth: "100%" }}
+        />
+      </Field>
+      <Field label="Emoji" htmlFor={`${testIdPrefix}-emoji`}>
+        <Input
+          id={`${testIdPrefix}-emoji`}
+          data-testid={`${testIdPrefix}-emoji`}
+          value={emoji}
+          maxLength={24}
+          onChange={(e) => setEmoji(e.target.value)}
+          placeholder="🧭"
+          style={{ width: 90 }}
+          aria-label="Persona emoji"
         />
       </Field>
       {fixed ? null : (
@@ -555,7 +567,7 @@ function PersonaForm({
       </Field>
         </>
       )}
-      {fixed ? (
+      {guide ? (
       <Field label="Effort" htmlFor={`${testIdPrefix}-effort`}>
         <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
           {thinkingError ? (
@@ -622,6 +634,25 @@ function PersonaForm({
           placeholder={fixed ? "e.g. Short sentences. No jargon…" : "e.g. You are a performance sceptic…"}
         />
       </Field>
+      {guide ? (
+      <Field
+        label="Focus"
+        htmlFor={`${testIdPrefix}-focus`}
+        help="What this guide looks for and prioritises."
+        layout="stacked"
+      >
+        <textarea
+          id={`${testIdPrefix}-focus`}
+          data-testid={`${testIdPrefix}-focus`}
+          className="ui-input"
+          style={{ padding: "8px 12px" }}
+          rows={3}
+          value={focus}
+          onChange={(e) => setFocus(e.target.value)}
+          placeholder="e.g. Error paths and retries…"
+        />
+      </Field>
+      ) : null}
       {fixed ? null : (
       <Field
         label="Card instruction (optional)"

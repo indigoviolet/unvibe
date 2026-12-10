@@ -54,12 +54,14 @@ import { Link, useNavigate } from "react-router";
 import type {
   ContextRepoSource,
   CreateReviewRequest,
+  Persona,
   ReadinessCheck,
   Repo,
   RepoChange,
   RepoWorktree,
   ReviewSummary,
 } from "@unvibe/shared";
+import { GUIDE_PERSONA_ID } from "@unvibe/shared";
 import { CHANGES_DEFAULT_LIMIT, parseGitHubRepoInput } from "@unvibe/shared";
 import { decodeChangesCursor, encodeChangesCursor, type ChangesCursor } from "@unvibe/shared";
 import { changePrUrl, githubPrUrl } from "@unvibe/shared";
@@ -96,6 +98,7 @@ import {
   setKeptViewer,
 } from "./keptChanges.js";
 import { StackBadge } from "./StackBadge.js";
+import { usePersonas } from "../shell/usePersonas.js";
 import { clearKeptSnapshot } from "../review/keptSnapshot.js";
 import type { PrStackInfo } from "@unvibe/shared";
 
@@ -624,6 +627,8 @@ function AuthorCombobox({
 
 export function StartPage(): React.JSX.Element {
   const navigate = useNavigate();
+  // Issue #468: persona emoji for alternate-review rows (null while loading).
+  const personas = usePersonas();
   const [repos, setRepos] = useState<Repo[]>(() => getKeptRepos()?.repos ?? []);
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     try {
@@ -1718,6 +1723,7 @@ export function StartPage(): React.JSX.Element {
                   onOpen={() => navigate(`/review/${s.id}`)}
                   stackInfo={s.prNumber !== undefined ? stacks[s.prNumber] : undefined}
                   onOpenStackPr={openStackPr}
+                  personas={personas}
                 />
               ))}
               {demoSessions.map((s) => (
@@ -1732,6 +1738,7 @@ export function StartPage(): React.JSX.Element {
                   sessionRemoved={sessionRemoved}
                   retrySession={retrySession}
                   onOpen={() => navigate(`/review/${s.id}`)}
+                  personas={personas}
                 />
               ))}
               {visibleSessions.length === 0 && demoSessions.length === 0 && orphanSessions.length === 0 ? (
@@ -1788,6 +1795,7 @@ export function StartPage(): React.JSX.Element {
                       sessionRemoved={sessionRemoved}
                       retrySession={retrySession}
                       onOpen={() => navigate(`/review/${s.id}`)}
+                      personas={personas}
                     />
                   ))}
                 </div>
@@ -2173,6 +2181,7 @@ export function SessionRow({
   onOpen,
   stackInfo,
   onOpenStackPr,
+  personas,
 }: {
   s: ReviewSummary;
   opening: string | null;
@@ -2189,6 +2198,12 @@ export function SessionRow({
   onOpen: () => void;
   stackInfo?: PrStackInfo;
   onOpenStackPr?: (prNumber: number, title: string, branch: string) => void;
+  /**
+   * Issue #468: personas for the alternate-review emoji (looked up by
+   * the row's guide persona id). Absent while loading (or when the
+   * caller has none): alternate rows show no mark until it arrives.
+   */
+  personas?: Persona[] | null;
 }): React.JSX.Element {
   // #94: where the review names a GitHub PR, the number links to the PR
   // page (new tab). Branch-only reviews and the demo get no link. The
@@ -2199,6 +2214,13 @@ export function SessionRow({
       : null;
   const canOpen = opening === null && deleting === null;
   const faded = s.prState === "merged" || s.prState === "closed";
+  // Issue #468: an alternate review shows only its persona's emoji in
+  // the row (full name in the hover title and accessible name); the
+  // default review shows nothing.
+  const altPersona =
+    s.guidePersonaId !== GUIDE_PERSONA_ID
+      ? (personas ?? []).find((p) => p.id === s.guidePersonaId) ?? null
+      : null;
   // #352: failed rows offer Retry next to Remove (same hover/focus
   // reveal); it re-runs the failed ingest, then the row reads loading.
   const [retrying, setRetrying] = useState(false);
@@ -2223,6 +2245,19 @@ export function SessionRow({
             s.branch
           )}
           {s.currentVersion > 1 ? ` · v${s.currentVersion}` : ""}
+          {altPersona ? (
+            <>
+              {" · "}
+              <span
+                role="img"
+                aria-label={`by ${altPersona.name}`}
+                title={`by ${altPersona.name}`}
+                style={{ fontSize: 13 }}
+              >
+                {altPersona.emoji}
+              </span>
+            </>
+          ) : null}
           {" · "}
           {timeAgo(s.lastOpened)}
         </span>

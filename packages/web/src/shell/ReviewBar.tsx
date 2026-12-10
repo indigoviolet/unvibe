@@ -37,7 +37,7 @@
  */
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
-import { ingestStatusOf, isDocumentReview, jobCounts } from "@unvibe/shared";
+import { GUIDE_PERSONA_ID, ingestStatusOf, isDocumentReview, jobCounts } from "@unvibe/shared";
 import { Jcount } from "./Jcount.js";
 import { inlinePendingThreads } from "../comments/threads.js";
 import { Icon } from "../components/Icon.js";
@@ -52,6 +52,7 @@ import { useState } from "react";
 import { ExplainMenu } from "./ExplainMenu.js";
 import { RedoGuideButton } from "./RedoGuideButton.js";
 import { GuideCopyButton } from "../guide/GuideCopyButton.js";
+import { usePersonas } from "./usePersonas.js";
 import { useReviewIdentity } from "./reviewIdentity.js";
 import { STATIC_DEMO } from "../demo.js";
 
@@ -80,6 +81,14 @@ export function ReviewBar({
   const collapseAll = useReview((s) => s.collapseAll);
   const setCollapseAll = useReview((s) => s.setCollapseAll);
   const snapshot = useReview((s) => s.snapshot);
+  // Issue #468: an alternate review shows only its persona's emoji
+  // after the PR link (full name in the hover title and accessible
+  // name); the default review shows nothing.
+  const personas = usePersonas();
+  const altPersona =
+    snapshot && !isDocumentReview(snapshot) && snapshot.review.guidePersonaId !== GUIDE_PERSONA_ID
+      ? (personas ?? []).find((p) => p.id === snapshot.review.guidePersonaId) ?? null
+      : null;
   const ingestReady =
     (snapshot?.ingest.status ?? "ready") === "ready" && (snapshot?.version?.n ?? 0) >= 1;
   // #98: live job count for this review (running · queued). The open
@@ -206,6 +215,17 @@ export function ReviewBar({
             {stackBadge}
           </>
         )}
+        {/* Issue #468: alternate reviews show only the persona emoji. */}
+        {altPersona ? (
+          <span
+            role="img"
+            aria-label={`by ${altPersona.name}`}
+            title={`by ${altPersona.name}`}
+            style={{ fontSize: 15, lineHeight: 1 }}
+          >
+            {altPersona.emoji}
+          </span>
+        ) : null}
         {!isDocument && !STATIC_DEMO ? (
           <button
             className="ib"

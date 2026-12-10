@@ -22,8 +22,7 @@ function settingsWith(fullAccess: boolean): Settings {
   return {
     small: { provider: "claude", model: "mock-small", effort: "" },
     personas: [MOCK_GUIDE],
-    defaultGuidePersonaId: "guide",
-    sessionsPerProvider: 4,
+      sessionsPerProvider: 4,
     inlineBudgetTokens: 40000, promptSizeLimitTokens: 400000,
     rebuildSupersededRatio: 0.2,
     rebuildAppendedTokens: 10000,
