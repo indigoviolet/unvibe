@@ -108,32 +108,25 @@ test.describe("L15 top-bar visual pass", () => {
 
 
   for (const dark of [false, true] as const) {
-    test(`pressed segment is the quiet selected look, Submit stays solid (${dark ? "dark" : "light"})`, async ({
+    // Issue #466 removed the bar's primary Submit button (icon link
+    // only), so this asserts just the quiet selected look.
+    test(`pressed segment is the quiet selected look (${dark ? "dark" : "light"})`, async ({
       page,
     }) => {
       test.setTimeout(120_000);
       await openReview(page, dark);
       const pressed = page.locator('.seg button[aria-pressed="true"]').first();
       await expect(pressed).toBeVisible();
-      const submit = page.locator('.ra .ui-btn[data-variant="primary"]');
-      await expect(submit).toBeVisible();
       const colors = await page.evaluate(() => {
         const seg = document.querySelector('.seg button[aria-pressed="true"]')!;
-        const btn = document.querySelector('.ra .ui-btn[data-variant="primary"]')!;
         const cs = getComputedStyle(seg);
-        const bs = getComputedStyle(btn);
         return {
           segBg: cs.backgroundColor,
           segColor: cs.color,
           segWeight: cs.fontWeight,
-          submitBg: bs.backgroundColor,
           surfaceBg: getComputedStyle(document.body).backgroundColor,
         };
       });
-      // Not the solid ink fill: differs from Submit's background, and
-      // Submit's own fill is fully opaque.
-      expect(colors.segBg, "pressed segment matches Submit").not.toBe(colors.submitBg);
-      expect(colors.submitBg, "Submit not solid").toMatch(/^rgb\(/);
       // Not invisible either: a real (composited) fill over the surface.
       expect(colors.segBg, "pressed segment transparent").not.toBe("rgba(0, 0, 0, 0)");
       expect(colors.segBg, "pressed segment is the surface").not.toBe(colors.surfaceBg);
