@@ -18,7 +18,9 @@
  * `j354-remove-while-building`.
  *
  * Guards kept: #311 (framed notice, disabled bar, Export with count,
- * Reset moves aside, go-back command, traces kept); #203/#204 (pinned
+ * Reset moves aside, go-back command); #473 (short notice copy:
+ * "Reset needed" heading, format line, reset button with the caption
+ * directly under it, go-back row below the rule); #203/#204 (pinned
  * thread while writing, no toolbar/follow-up box mid-flight); #336
  * (toolbar hidden until hover); #346 (inline confirm + Confirmed flash).
  *
@@ -382,6 +384,9 @@ async function stopReplacementService(dataDir: string): Promise<void> {
 test.describe("L10 data-format notice (j311)", () => {
   test("with drafts, without drafts, and go back", async ({ page }) => {
     test.setTimeout(60_000);
+    // #473: the known/unknown go-back rows share one footprint — the
+    // known variant's row height is captured here, asserted there.
+    let knownGoBackRow: { width: number; height: number } | null = null;
 
     await test.step("with drafts: framed notice, disabled bar, Export with count, Reset moves data aside", async () => {
       const dataDir = await seedDataDir(true);
@@ -402,7 +407,25 @@ test.describe("L10 data-format notice (j311)", () => {
         await page.goto(`${svc.origin}/?token=${svc.token}`);
         const notice = page.getByTestId("data-format-notice");
         await expect.soft(notice).toBeVisible({ timeout: 30_000 });
-        await expect.soft(notice).toContainText("This version can't read your existing reviews");
+        // #473 copy: short heading, muted format line (unstamped seed:
+        // the "before data formats were stamped" shape).
+        await expect.soft(notice.getByRole("heading", { name: "Reset needed" })).toBeVisible();
+        await expect.soft(notice.getByTestId("format-line")).toHaveText(
+          `Your data is from before data formats were stamped; this version reads ${DATA_FORMAT}.`,
+        );
+        // #473: the reset button with its caption directly under it —
+        // caption top at/below the button bottom, left edges aligned.
+        await expect.soft(notice.getByRole("button", { name: "Reset and start fresh" })).toBeVisible();
+        await expect.soft(notice.getByTestId("reset-caption")).toHaveText("Old data is moved aside, not deleted.");
+        // #473: the removed sentences stay absent.
+        for (const gone of [
+          "This version can't read your existing reviews",
+          "There is no conversion",
+          "Recorded performance traces are kept",
+          "Prefer a terminal",
+        ]) {
+          await expect.soft(notice).not.toContainText(gone);
+        }
         // Inside the app frame: top bar and disco art are present.
         await expect.soft(page.locator("header.top")).toBeVisible();
         await expect.soft(page.locator(".start-watermark img")).toBeAttached();
@@ -421,34 +444,37 @@ test.describe("L10 data-format notice (j311)", () => {
         await expect.soft(notice).toBeVisible();
         expect.soft(page.url()).toBe(urlBefore);
 
-        // Go back is offered with the recorded version (not clicked here).
-        await expect.soft(notice.getByRole("button", { name: "Go back to 0.0.1-old" })).toBeVisible();
+        // Go back is offered with the recorded version (not clicked here):
+        // #473's known-variant row — the label matches the unknown
+        // variant ("Or go back:"); the channel name appears only once,
+        // on the existing in-app button in the same spot and footprint.
+        const goBackRow = notice.getByTestId("go-back-row");
+        await expect.soft(goBackRow).toContainText("Or go back:");
+        await expect.soft(goBackRow.getByRole("button", { name: "Go back to 0.0.1-old" })).toBeVisible();
+        await expect.soft(goBackRow).not.toContainText("Or go back to");
 
-        // #311 follow-up + #362 named keep (dataReset): the cards' outer
-        // edges line up with the text column (heading + intro paragraph)
-        // within 1px, wide and narrow (1440 and 960). One synchronous
-        // read per width (#363 B1).
-        for (const width of [1440, 960]) {
-          await page.setViewportSize({ width, height: 900 });
-          const edges = await page.evaluate(() => {
-            const box = (el: Element) => {
-              const r = el.getBoundingClientRect();
-              return { left: r.left, right: r.right };
-            };
-            const h1 = document.querySelector("#data-format-notice h1, [data-testid='data-format-notice'] h1");
-            const doc = document.querySelector("[data-testid='data-format-notice']");
-            if (!h1 || !doc) throw new Error("notice pieces missing");
-            const intro = doc.querySelector("p");
-            const cards = [...doc.querySelectorAll(".ui-card")];
-            if (!intro || cards.length === 0) throw new Error("notice pieces missing");
-            return { h1: box(h1), intro: box(intro), cards: cards.map(box) };
-          });
-          for (const card of [...edges.cards, edges.intro]) {
-            expect.soft(Math.abs(card.left - edges.h1.left)).toBeLessThanOrEqual(1);
-            expect.soft(Math.abs(card.right - edges.h1.right)).toBeLessThanOrEqual(1);
-          }
-        }
+        // #473 geometry, one synchronous read (#363 B1): caption under
+        // the button and left-aligned with it; record the go-back row
+        // footprint for the unknown variant below.
         await page.setViewportSize({ width: 1440, height: 900 });
+        const geom = await page.evaluate(() => {
+          const box = (el: Element) => {
+            const r = el.getBoundingClientRect();
+            return { top: r.top, bottom: r.bottom, left: r.left, width: r.width, height: r.height };
+          };
+          const root = document.querySelector("[data-testid='data-format-notice']");
+          if (!root) throw new Error("notice missing");
+          const btn = [...root.querySelectorAll("button")].find((b) =>
+            b.textContent?.includes("Reset and start fresh"),
+          );
+          const caption = root.querySelector("[data-testid='reset-caption']");
+          const row = root.querySelector("[data-testid='go-back-row']");
+          if (!btn || !caption || !row) throw new Error("notice pieces missing");
+          return { btn: box(btn), caption: box(caption), row: box(row) };
+        });
+        expect.soft(geom.caption.top).toBeGreaterThanOrEqual(geom.btn.bottom);
+        expect.soft(Math.abs(geom.caption.left - geom.btn.left)).toBeLessThanOrEqual(1);
+        knownGoBackRow = { width: geom.row.width, height: geom.row.height };
 
         // Export shows the draft count and downloads the drafts.
         const downloadPromise = page.waitForEvent("download", { timeout: 30_000 });
@@ -462,8 +488,9 @@ test.describe("L10 data-format notice (j311)", () => {
         expect.soft(md).toContain("src/app.py:2");
         await expect.soft(notice).toContainText("Exported 1 draft");
 
-        // Reset keeps the locally recorded performance traces (#356).
-        await expect.soft(notice).toContainText("Recorded performance traces are kept");
+        // Reset keeps no traces sentence anymore (#473); the move-aside
+        // caption under the button says it instead.
+        await expect.soft(notice.getByTestId("reset-caption")).toContainText("moved aside, not deleted");
 
         // Reset: confirm, then the same service comes back fresh.
         await notice.getByRole("button", { name: "Reset and start fresh" }).click();
@@ -495,12 +522,34 @@ test.describe("L10 data-format notice (j311)", () => {
         await page.goto(`${svc.origin}/review/rv_old?token=${svc.token}`);
         const notice = page.getByTestId("data-format-notice");
         await expect.soft(notice).toBeVisible({ timeout: 30_000 });
+        // #473 copy on the unknown variant: heading, format line,
+        // reset button + caption, and the removed sentences absent.
+        await expect.soft(notice.getByRole("heading", { name: "Reset needed" })).toBeVisible();
+        await expect.soft(notice.getByTestId("format-line")).toHaveText(
+          `Your data is from before data formats were stamped; this version reads ${DATA_FORMAT}.`,
+        );
+        await expect.soft(notice.getByRole("button", { name: "Reset and start fresh" })).toBeVisible();
+        await expect.soft(notice.getByTestId("reset-caption")).toHaveText("Old data is moved aside, not deleted.");
+        for (const gone of [
+          "This version can't read your existing reviews",
+          "There is no conversion",
+          "Recorded performance traces are kept",
+          "Prefer a terminal",
+        ]) {
+          await expect.soft(notice).not.toContainText(gone);
+        }
         await expect.soft(notice.getByRole("button", { name: /Export .*unposted draft/ })).toHaveCount(0);
         await expect.soft(notice).not.toContainText("Export your Outbox first");
-        await expect.soft(notice.getByRole("button", { name: "Reset and start fresh" })).toBeVisible();
         // Unknown previous build: the terminal install command shows
-        // (assert the shape, not the pinned version, #363 B3).
+        // (assert the shape, not the pinned version, #363 B3), prefixed
+        // by #473's "Or go back:" in the same footprint as the known
+        // variant's row above.
+        await expect.soft(notice.getByTestId("go-back-row")).toContainText("Or go back:");
         await expect.soft(notice.getByTestId("go-back-command")).toHaveText(/npm install -g github:indigoviolet\/unvibe#v\d+\.\d+\.\d+/);
+        const rowBox = await notice.getByTestId("go-back-row").boundingBox();
+        if (!knownGoBackRow || !rowBox) throw new Error("go-back footprint missing");
+        expect.soft(Math.abs(rowBox.height - knownGoBackRow.height)).toBeLessThanOrEqual(1);
+        expect.soft(Math.abs(rowBox.width - knownGoBackRow.width)).toBeLessThanOrEqual(1);
 
         await notice.getByRole("button", { name: "Reset and start fresh" }).click();
         await notice.getByRole("button", { name: "Confirm reset and start fresh" }).click();

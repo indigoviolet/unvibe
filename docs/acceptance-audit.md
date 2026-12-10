@@ -3823,6 +3823,26 @@ hunk coverage) is reported for a separate issue, not fixed here.
   scratch HOME/data dir/prefix with byte-identical data), tour
   frames `data-reset-notice-1440-{light,dark}.png` re-inspected.
   Full gates not yet run.
+- **Owner follow-up (#473, branch `fix/473-reset-notice`):** the
+  notice is shortened per the approved mockup
+  (`docs/mockups/473/mock.html` + `mock.png`): an h1 "Reset needed",
+  a muted "Your data is format X; this version reads format Y." line
+  (unstamped data keeps the "before data formats were stamped"
+  shape), the primary "Reset and start fresh" inline-confirm button
+  with small muted "Old data is moved aside, not deleted." directly
+  under it, a thin rule, then "Or go back:" with the copyable install
+  command and Copy button (previous channel unknown) or "Or go back to
+  <channel>" with the existing in-app go-back button in the same spot
+  and footprint (previous channel known). The "no conversion" sentence,
+  the traces sentence and the "Prefer a terminal?" footnote are gone;
+  Export, the reset move-aside and the go-back behaviour are unchanged,
+  in the app's real styles (no new CSS). Evidence: journey
+  `e2e/journeys/l10-recovery.spec.ts` (heading, format line, button
+  text, caption geometry under the button, copy command shape,
+  known-variant row, same-footprint rows, removed sentences absent),
+  side-by-side frames `test-results/473-build/side-{unknown,known}.png`
+  (inspected before any test suite ran), tour `data-reset-notice`
+  expected text updated to the new heading. Full gates not yet run.
 - **Owner follow-up (branch `fix/311-notice-card-width`):** the
   notice column is sized to the text's measure (720px, the heading's
   single-line width) instead of the 760px start column, so the

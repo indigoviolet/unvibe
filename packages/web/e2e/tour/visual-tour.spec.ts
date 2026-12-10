@@ -3754,7 +3754,7 @@ test.describe("data reset notice tour (#311)", () => {
       await expect(page.getByTestId("data-format-notice")).toBeVisible({ timeout: 30_000 });
       await page.evaluate(() => document.fonts.ready).catch(() => {});
       await checkLayout(page, "data-reset-notice");
-      await shot(page, "data-reset-notice", combo.name, "This version can't read your existing reviews");
+      await shot(page, "data-reset-notice", combo.name, "Reset needed");
     });
   }
 });
