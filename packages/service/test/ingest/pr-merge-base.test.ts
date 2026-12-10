@@ -187,7 +187,7 @@ describe("resolveHead (stubbed)", () => {
     // merge-base never runs against a stale origin/<base>.
     fake.enqueue({
       cmd: "git",
-      args: ["-c", "credential.https://github.com.helper=!gh auth git-credential", "fetch", "origin", "main"],
+      args: ["-c", "credential.https://github.com.helper=!gh auth git-credential", "fetch", "origin", "+refs/heads/main:refs/remotes/origin/main"],
       stdout: "",
       stderr: "",
       code: 0,
@@ -247,7 +247,7 @@ describe("resolveHead (stubbed)", () => {
     // #459: the current base tip fetch (best effort, swallowed here).
     fake.enqueue({
       cmd: "git",
-      args: ["-c", "credential.https://github.com.helper=!gh auth git-credential", "fetch", "origin", "main"],
+      args: ["-c", "credential.https://github.com.helper=!gh auth git-credential", "fetch", "origin", "+refs/heads/main:refs/remotes/origin/main"],
       stdout: "",
       stderr: "no remote",
       code: 128,
@@ -330,7 +330,7 @@ describe("ingestReview PR paths (fake gh + real git)", () => {
     // refs/pull/<n>/head (branch-name fallback only when that fails).
     // #139: every fetch carries the gh credential config ahead of the fetch.
     expect(seenFetches[0]).toBe(
-      "-c credential.https://github.com.helper=!gh auth git-credential fetch origin refs/pull/7/head main",
+      "-c credential.https://github.com.helper=!gh auth git-credential fetch origin refs/pull/7/head +refs/heads/main:refs/remotes/origin/main",
     );
   });
 

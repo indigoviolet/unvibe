@@ -273,7 +273,7 @@ describe("since-B step 2: the no-review-yet path", () => {
     const fake = new FakeCommandRunner();
     fake.enqueue({
       cmd: "gh",
-      args: ["pr", "view", "77", "--json", "title,body,author,state,isDraft,reviewDecision,reviewRequests,latestReviews,baseRefName,headRefName,headRefOid"],
+      args: ["pr", "view", "77", "--json", "title,body,author,state,isDraft,reviewDecision,reviewRequests,latestReviews,baseRefName,headRefName,headRefOid,changedFiles,additions,deletions"],
       stdout: JSON.stringify({
         title: "Feature PR",
         body: "",

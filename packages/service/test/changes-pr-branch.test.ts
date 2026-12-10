@@ -105,7 +105,7 @@ describe("repoChanges review markers (#149)", () => {
     // PR #77 ingest view (head = feature).
     fake.enqueue({
       cmd: "gh",
-      args: ["pr", "view", "77", "--json", "title,body,author,state,isDraft,reviewDecision,reviewRequests,latestReviews,baseRefName,headRefName,headRefOid"],
+      args: ["pr", "view", "77", "--json", "title,body,author,state,isDraft,reviewDecision,reviewRequests,latestReviews,baseRefName,headRefName,headRefOid,changedFiles,additions,deletions"],
       stdout: JSON.stringify({
         title: "Feature PR",
         body: "",

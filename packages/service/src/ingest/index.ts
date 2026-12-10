@@ -31,7 +31,7 @@ export { classifyFile, fileKeyForPath } from "./classify.js";
 export { uninterestingReason } from "./uninteresting.js";
 export { buildReviewFiles } from "@unvibe/shared";
 export { renderCommitMessages, renderMarkdownBlocks, renderInline } from "./description.js";
-export { baseRefCandidates, readCommitMessages, resolveHead, resolvePrMergeBase, resolveSource } from "./source.js";
+export { baseFetchRefspec, baseRefCandidates, diffCounts, isBigMismatch, mismatchForDiff, readCommitMessages, refetchBase, resolveHead, resolvePrMergeBase, resolveSource } from "./source.js";
 export { buildReviewCommits, readCommitDiffs, MAX_COMMIT_DIFFS } from "./commits.js";
 
 export interface IngestDeps {
@@ -173,6 +173,8 @@ export async function ingestReview(
     baseRef: resolved.baseRef,
     fetchedAt: now,
     idMapping: {},
+    // #470: persistent local-vs-GitHub disagreement, for the visible note.
+    ...(resolved.diffMismatch ? { diffMismatch: resolved.diffMismatch } : {}),
   };
   review.versions = [version];
 

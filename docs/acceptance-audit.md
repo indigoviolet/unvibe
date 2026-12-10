@@ -5286,3 +5286,46 @@ muse-spark-1.3-contributor plus the prompt hash of the shipped prompts.
   one); with no reviews the confirm is unchanged. The Re-do with menu
   on a ghost lists the remaining non-default guide personas (the
   deleted one can't appear).
+
+## Addendum: #470 — PR base fetched with an explicit destination; diff checked against GitHub's counts (branch `fix/470-pr-base-diff`)
+
+Opening a PR could show a diff far bigger than the PR: ingest fetched
+`refs/pull/<n>/head <base>` with no destination, which only updates
+`origin/<base>` through git's opportunistic remote-tracking update —
+a single-branch or narrowed clone (or a stacked PR whose base isn't
+the default branch) left `origin/<base>` missing or stale, and the
+fallback to a stale local `<base>` produced the huge diff. The base
+fetch failure itself was silent.
+
+- **Fix:** bases fetch as `+refs/heads/<base>:refs/remotes/origin/<base>`
+  (ingest `fetchPrHeadAndBase` and the #459 refresh fetch in
+  `resolveHead`), so `origin/<base>` is fresh whatever the clone's
+  fetch refspec covers. All entry paths (start page, extension open,
+  `/open` confirm) share this ingest path, first open included.
+- **Accurate by construction:** `fetchPrInfo` also reads
+  `changedFiles/additions/deletions`; after building the diff the
+  counts are compared, on a big mismatch the base is re-fetched
+  explicitly and retried once, and a persistent disagreement is kept
+  as `Version.diffMismatch` (snapshot JSON; pre-#470 snapshots lack
+  it, so no note) for the visible note. Big = file count differs AND
+  line churn differs by more than `max(20 lines, 10% of gh total)` —
+  either signal alone is recount noise (binary/rename miscounts).
+  The check is skipped when `gh` omits the counts. Refresh runs the
+  same check with one explicit re-fetch + rebuild.
+- **Note UI** (mockup `docs/mockups/470/`, approved): warning icon on
+  the note-soft wash at the top of the Diff tab, directly above the
+  files toolbar — "This diff doesn't match GitHub's: 3 files here,
+  1 on GitHub. It may include changes that aren't part of this PR."
+  (fewer-here variant: "…1 file here, 3 on GitHub. It may be missing
+  changes from this PR."). No pill, no implementation words; full
+  pane width, wraps at 960.
+- **Tests:** failing-first `pr-stale-base-470` (single-branch clone,
+  stale local base → PR-sized diff after fix); `pr-diff-check-470`
+  (threshold unit tests incl. binary/rename noise, ingest retry +
+  persistent note, refresh note on rebased head); journey
+  `j470-diff-check` ((a) clean open with no note, (b) forced stale
+  base shows the note with full-width/no-overlap/960-wrap geometry);
+  tour frame `j470-mismatch-1440-light`; side-by-side
+  `test-results/470-build/` (main-rc huge diff without note vs this
+  branch identical diff with note — only the note differs in the
+  Diff tab). Full gates not yet run.
