@@ -16,6 +16,7 @@
  * `git diff HEAD` as the new diff.
  */
 import type {
+  DiffMismatch,
   Hunk,
   PinnedCode,
   ReviewFile,
@@ -33,9 +34,11 @@ import {
   classifyFile,
   fileKeyForPath,
   hashHunkLines,
+  isBigMismatch,
   parseUnifiedDiff,
   readCommitDiffs,
   readCommitMessages,
+  refetchBase,
   resolveHead,
   resolvePrMergeBase,
 } from "../ingest/index.js";
@@ -409,28 +412,69 @@ async function refreshReviewInner(
   // (fetched above in `resolveHead`), not the stored base the PR may no
   // longer target. Branch reviews keep the ingested base.
   const currentBaseRef = row.prNumber !== null && head.baseRef ? head.baseRef : oldVersion.baseRef;
-  const base = await resolveNewBase(deps.runner, repoPath, currentBaseRef, oldVersion.baseRef, head.headSha);
-  // PR reviews track the PR's base branch; branch reviews keep the ingested base.
-  const newBaseRef = row.prNumber !== null && head.baseRef ? head.baseRef : base.baseRef;
-  let newBaseSha = base.mergeBaseSha;
-  if (row.prNumber !== null && head.baseRef && !sameBaseRef(head.baseRef, base.baseRef)) {
-    // #93: same origin-first merge-base as ingest, through the shared helper.
-    try {
-      const resolved = await resolvePrMergeBase(deps.runner, repoPath, head.baseRef, head.headSha);
-      newBaseSha = resolved.mergeBaseSha;
-    } catch {
-      // Keep the resolveNewBase fallback: refresh still produces a diff
-      // against the best base found above rather than failing the refresh.
+  // Fresh base → diff → files, rebuilt once more below when the #470
+  // check trips (stale base the explicit fetch did not cure).
+  const buildFresh = async (): Promise<{ newBaseSha: string; newBaseRef: string; newFiles: ReviewFile[] }> => {
+    const base = await resolveNewBase(deps.runner, repoPath, currentBaseRef, oldVersion.baseRef, head.headSha);
+    // PR reviews track the PR's base branch; branch reviews keep the ingested base.
+    const freshBaseRef = row.prNumber !== null && head.baseRef ? head.baseRef : base.baseRef;
+    let freshBaseSha = base.mergeBaseSha;
+    if (row.prNumber !== null && head.baseRef && !sameBaseRef(head.baseRef, base.baseRef)) {
+      // #93: same origin-first merge-base as ingest, through the shared helper.
+      try {
+        const resolved = await resolvePrMergeBase(deps.runner, repoPath, head.baseRef, head.headSha);
+        freshBaseSha = resolved.mergeBaseSha;
+      } catch {
+        // Keep the resolveNewBase fallback: refresh still produces a diff
+        // against the best base found above rather than failing the refresh.
+      }
+    }
+    const diff = await runGit(
+      deps.runner,
+      ["diff", "-U3", "-M", "--no-color", "--no-ext-diff", freshBaseSha, head.headSha, "--"],
+      repoPath,
+    );
+    if (!diff.ok) throw new Error(`git diff failed for ${head.headSha}`);
+    return {
+      newBaseSha: freshBaseSha,
+      newBaseRef: freshBaseRef,
+      newFiles: await buildFiles(deps.runner, repoPath, head.headSha, diff.stdout),
+    };
+  };
+  let { newBaseSha, newBaseRef, newFiles } = await buildFresh();
+  // #470 accurate by construction (PR reviews with gh counts): compare
+  // the fresh diff against GitHub's counts; on a big mismatch, re-fetch
+  // the base explicitly and rebuild once. A persistent disagreement is
+  // kept on the new version for the visible note.
+  let newDiffMismatch: DiffMismatch | undefined;
+  if (
+    row.prNumber !== null &&
+    head.ghFiles !== undefined &&
+    head.ghAdditions !== undefined &&
+    head.ghDeletions !== undefined
+  ) {
+    const gh = { files: head.ghFiles, additions: head.ghAdditions, deletions: head.ghDeletions };
+    const localCounts = (files: ReviewFile[]): { files: number; additions: number; deletions: number } => ({
+      files: files.length,
+      additions: files.reduce((a, f) => a + f.hunks.reduce((x, h) => x + h.added, 0), 0),
+      deletions: files.reduce((a, f) => a + f.hunks.reduce((x, h) => x + h.removed, 0), 0),
+    });
+    if (isBigMismatch(localCounts(newFiles), gh)) {
+      await refetchBase(deps.runner, repoPath, currentBaseRef);
+      ({ newBaseSha, newBaseRef, newFiles } = await buildFresh());
+      const local = localCounts(newFiles);
+      if (isBigMismatch(local, gh)) {
+        newDiffMismatch = {
+          localFiles: local.files,
+          ghFiles: gh.files,
+          localAdditions: local.additions,
+          localDeletions: local.deletions,
+          ghAdditions: gh.additions,
+          ghDeletions: gh.deletions,
+        };
+      }
     }
   }
-
-  const diff = await runGit(
-    deps.runner,
-    ["diff", "-U3", "-M", "--no-color", "--no-ext-diff", newBaseSha, head.headSha, "--"],
-    repoPath,
-  );
-  if (!diff.ok) throw new Error(`git diff failed for ${head.headSha}`);
-  const newFiles = await buildFiles(deps.runner, repoPath, head.headSha, diff.stdout);
   // Issue #193: refresh the commit evidence for the new range.
   const newCommitMessages = await readCommitMessages(deps.runner, repoPath, newBaseSha, head.headSha);
   const newCommits = buildReviewCommits(
@@ -460,6 +504,8 @@ async function refreshReviewInner(
     baseRef: newBaseRef,
     fetchedAt: now,
     idMapping,
+    // #470: persistent local-vs-GitHub disagreement, for the visible note.
+    ...(newDiffMismatch ? { diffMismatch: newDiffMismatch } : {}),
   };
   const summary = summarizeComparison(comparison);
   // #179: the new diff is empty — say so in the banner instead of

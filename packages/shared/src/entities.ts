@@ -119,6 +119,28 @@ export interface Version {
    * (anchors remapped by content match, PRD §8).
    */
   idMapping: Record<string, string>;
+  /**
+   * #470: the built diff disagreed with GitHub's counts even after a
+   * base re-fetch + retry. The UI notes this on the review instead of
+   * silently showing the wrong diff. Absent when the check agreed (or
+   * predates it — pre-#470 snapshots never ran the check, so no note).
+   */
+  diffMismatch?: DiffMismatch;
+}
+
+/**
+ * #470: local diff counts vs `gh pr view` counts, kept when they
+ * disagree after a base re-fetch and one retry. Both sides count every
+ * file entry in the diff (binary included, renames as one); line churn
+ * sums hunk added/removed lines.
+ */
+export interface DiffMismatch {
+  localFiles: number;
+  ghFiles: number;
+  localAdditions: number;
+  localDeletions: number;
+  ghAdditions: number;
+  ghDeletions: number;
 }
 
 export type FileCategory = "source" | "tests" | "docs" | "config" | "generated";
