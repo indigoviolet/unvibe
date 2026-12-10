@@ -320,6 +320,25 @@ test.describe("L17 Submit tab empty state, stable Guide toggle, geometry", () =>
         expect.soft(btn.y).toBeGreaterThanOrEqual(top - 1);
       }
     });
+
+    await test.step("the right pane and divider fill the viewport height", async () => {
+      // Issue #466: CSS-only fill on every tab, even with short content
+      // (this empty Submit tab is the shortest). Bottoms equal the
+      // viewport bottom, never beyond it.
+      const vh = await page.evaluate(() => window.innerHeight);
+      const rb = await page.locator("#right").boundingBox();
+      expect.soft(rb).not.toBeNull();
+      if (rb) {
+        expect.soft(rb.y + rb.height).toBeGreaterThanOrEqual(vh - 1);
+        expect.soft(rb.y + rb.height).toBeLessThanOrEqual(vh + 1);
+      }
+      const hb = await page.locator("#handle").boundingBox();
+      expect.soft(hb).not.toBeNull();
+      if (hb) {
+        expect.soft(hb.y + hb.height).toBeGreaterThanOrEqual(vh - 1);
+        expect.soft(hb.y + hb.height).toBeLessThanOrEqual(vh + 1);
+      }
+    });
   });
 });
 
@@ -379,3 +398,4 @@ test.describe("L17 kind menu items are reachable on a short tab", () => {
     await expect(page.getByRole("menu")).toHaveCount(0);
   });
 });
+

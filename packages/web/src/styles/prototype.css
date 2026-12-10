@@ -389,6 +389,18 @@ code { font-family: var(--mono); font-size: .86em; }
    banner when present (issue #341) — three rows; the empty banner row
    collapses to zero on non-demo reviews. */
 .app.with-reviewbar { grid-template-rows: auto auto minmax(0, 1fr); }
+/* Issue #466: the panes and the divider fill the viewport height on
+   every tab, even with short content. Viewport units (not %) because
+   #root has no height of its own; scoped to the review shell so the
+   start page keeps page scrolling. Overlay columns are fixed-position
+   and unaffected. */
+.app.with-reviewbar { min-height: 100vh; }
+/* The grid template reserves a row for the demo banner, but the
+   banner only renders on demo reviews — without it `.cols` would land
+   in an `auto` row and the empty `1fr` row would collapse (short
+   columns). Pin `.cols` to the fill row in both cases. */
+.app.with-reviewbar > .cols { grid-row: 2 / span 2; }
+.app.with-reviewbar:has(> .demo-banner) > .cols { grid-row: 3; }
 .demo-banner { min-height: 0; }
 /* The narrow-window overlay floats below the review bar (and the demo
    banner when one is showing). */
