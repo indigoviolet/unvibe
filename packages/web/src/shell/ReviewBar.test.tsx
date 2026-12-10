@@ -442,8 +442,8 @@ describe("ReviewBar", () => {
       const items = within(menu);
       expect(items.getByRole("menuitem", { name: "Re-do guide" })).toBeInTheDocument();
       expect(items.getByRole("menuitem", { name: "Re-do with Edge" })).toBeInTheDocument();
-      expect(items.queryByRole("menuitem", { name: "Re-do with Guide" })).toBeNull();
-      expect(items.queryByRole("menuitem", { name: "Re-do with Tutor" })).toBeNull();
+      expect(items.queryByRole("menuitem", { name: "Re-do with Guide", exact: true })).toBeNull();
+      expect(items.queryByRole("menuitem", { name: "Re-do with Tutor", exact: true })).toBeNull();
       expect(menu).toHaveTextContent(
         "Re-do with … opens that persona's own review of this PR (replacing its earlier one). This one stays as it is.",
       );

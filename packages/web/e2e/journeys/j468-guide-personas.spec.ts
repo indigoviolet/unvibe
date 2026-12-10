@@ -390,8 +390,8 @@ test.describe("J468 guide personas", () => {
     await expect(menu).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Re-do guide" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Re-do with Edge" })).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: "Re-do with Guide" })).toHaveCount(0);
-    await expect(menu.getByRole("menuitem", { name: "Re-do with Guide (careful)" })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "Re-do with Guide", exact: true })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "Re-do with Guide (careful)", exact: true })).toHaveCount(0);
     await expect(menu).toContainText(
       "Re-do with … opens that persona's own review of this PR (replacing its earlier one). This one stays as it is.",
     );

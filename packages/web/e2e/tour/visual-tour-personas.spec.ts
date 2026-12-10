@@ -176,12 +176,14 @@ test.describe("J349 personas settings", () => {
     });
     expect(added.status).toBe(200);
     await gotoPersonas(page, svc);
-    // Duplicate the duplicate: fresh emoji + colour, copied fields.
+    // Duplicating the duplicate: fresh emoji + colour, copied fields.
+    // 🦉 is taken by the source, so the fresh one is 🐢.
     await page.getByTestId("persona-guide-careful-duplicate").click();
     const row = page.getByTestId("persona-guide-careful-2");
     await expect(row.getByTestId("persona-guide-careful-2-name")).toBeVisible({ timeout: 15_000 });
     await expect(row.getByTestId("persona-guide-careful-2-focus")).toHaveValue(FOCUS);
-    await expect(row.getByTestId("persona-guide-careful-2-emoji")).toHaveValue("🦊");
+    // 🦉 is taken by the source, so the fresh one is 🐢.
+    await expect(row.getByTestId("persona-guide-careful-2-emoji")).toHaveValue("🐢");
     await expect(row.getByText("Writes guides")).toBeVisible();
     await page.mouse.move(720, 20);
     await checkLayout(page, "personas-duplicate-editor-1440-light");
@@ -226,6 +228,8 @@ test.describe("J349 personas settings", () => {
     const repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour468-repo-"));
     repoDirs.push(repoDir);
     const scratch = await makeScratchRepo(repoDir);
+    const registered = await apiJson(svc, "POST", "/api/repos", { path: scratch.dir });
+    expect(registered.status).toBe(200);
     const created = await apiJson(svc, "POST", "/api/reviews", { repoId: (await repoIdFor(svc, scratch.dir)), branch: "feature" });
     expect([200, 201, 202]).toContain(created.status);
     const defaultId = (created.json as { review: { id: string } }).review.id;
@@ -242,7 +246,7 @@ test.describe("J349 personas settings", () => {
     const menu = page.getByTestId("redo-menu");
     await expect(menu).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Re-do with Guide (careful)" })).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: "Re-do with Guide" })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "Re-do with Guide", exact: true })).toHaveCount(0);
     await page.mouse.move(1100, 300);
     await checkLayout(page, "personas-redo-menu-1440-light");
     await page.screenshot({ path: path.join(SHOTS, "personas-redo-menu-1440-light.png") });
