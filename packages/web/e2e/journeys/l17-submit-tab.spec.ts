@@ -350,3 +350,32 @@ test.describe("L17 opening the kind menu does not move the box", () => {
     await expect(page.getByRole("menu")).toHaveCount(0);
   });
 });
+
+test.describe("L17 kind menu items are reachable on a short tab", () => {
+  let s: Scratch;
+  test.beforeAll(async () => {
+    s = await bootScratch(false);
+  });
+  test.afterAll(() => dropScratch(s));
+
+  test("all three kinds visible and hit-test to themselves, box only", async ({ page }) => {
+    await openReview(page, s);
+    await openSubmitTab(page);
+    // No inline rows: the shortest tab. The box alone enables Submit.
+    await page.locator("#submit textarea").fill("Overall this looks right.");
+    await page.getByRole("button", { name: "Submit review" }).click();
+    for (const name of ["Comment", "Approve", "Request changes"]) {
+      const item = page.getByRole("menuitem", { name });
+      await expect.soft(item).toBeVisible();
+      const hit = await item.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) return false;
+        const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return !!t && (t === el || el.contains(t));
+      });
+      expect.soft(hit, `${name} hit-tests to itself`).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  });
+});

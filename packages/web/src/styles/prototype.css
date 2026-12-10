@@ -1588,7 +1588,9 @@ pre.code .a { color: var(--add-ink); } pre.code .d { color: var(--del-ink); }
 .submitbox .ob-item .txt { font-size: 13.5px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .submitbox .ob-item .ib { flex: none; }
 .submitbox .dropwrap { position: relative; display: inline-block; }
-.submitbox .inlinenote { margin: 6px 0 0; }
+.submitbox .inlinenote { margin: 6px 0 0; font-size: var(--text-hint); color: var(--muted); }
+.submitbox .banner a.extlink { color: var(--accent); text-decoration: none; white-space: nowrap; }
+.submitbox .banner a.extlink:hover { text-decoration: underline; }
 /* Review bar Submit link (issue #466): icon + pending count, fixed width
    so Guide|Source never shifts when the count appears or disappears. */
 .rbar .racount { width: 56px; height: var(--control-sm); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 1px solid transparent; background: none; border-radius: var(--radius-6); color: var(--accent); padding: 0; font-size: var(--text-sm); }

@@ -19,6 +19,7 @@
  *   Failed shows the plain banner with Retry as the same dropdown.
  */
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import type { NavigateFunction } from "react-router";
 import type { Thread } from "@unvibe/shared";
@@ -62,11 +63,13 @@ export function SubmitTab({
   const snapshot = useReview((s) => s.snapshot);
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const [busy, setBusy] = useState<Kind | null>(null);
   const [done, setDone] = useState<{ commentCount: number; kind: Kind; reviewUrl?: string } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
-  const menuRef = useRef<HTMLSpanElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   // Box draft: local state survives re-renders; saves debounce to the
   // server (the box posts, so the draft MUST be server-side, like the
@@ -131,7 +134,8 @@ export function SubmitTab({
       if (e.key === "Escape") setMenuOpen(false);
     };
     const onPointer = (e: PointerEvent): void => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+      const t = e.target as Node;
+      if (!btnRef.current?.contains(t) && !menuRef.current?.contains(t)) setMenuOpen(false);
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer, true);
@@ -251,8 +255,8 @@ export function SubmitTab({
               <b>Review posted.</b> Your text and {done.commentCount} inline comment{done.commentCount === 1 ? "" : "s"}{" "}
               reached GitHub as {kindWord} review.{" "}
               {done.reviewUrl ? (
-                <a href={done.reviewUrl} target="_blank" rel="noreferrer noopener">
-                  View on GitHub
+                <a className="extlink" href={done.reviewUrl} target="_blank" rel="noreferrer noopener">
+                  View on GitHub <Icon name="open" />
                 </a>
               ) : null}
             </span>
@@ -324,9 +328,10 @@ export function SubmitTab({
           <p className="inlinenote">Nothing pending. Inline comments you add to the review collect here and post with it.</p>
         ) : null}
         {pendingRows(disabled)}
-        <div className="frow" style={{ justifyContent: "flex-end", marginTop: 10, position: "relative" }}>
-          <span className="dropwrap" ref={menuRef}>
+        <div className="frow" style={{ justifyContent: "flex-end", marginTop: 10 }}>
+          <span className="dropwrap">
             <Button
+              ref={btnRef}
               variant="primary"
               size="sm"
               type="button"
@@ -339,27 +344,54 @@ export function SubmitTab({
                   ? "Nothing to post yet — write a comment or add an inline comment"
                   : "Submit as a review"
               }
-              onClick={() => (failed ? doSubmitMenu() : setMenuOpen((v) => !v))}
+              onClick={() => (failed ? doSubmitMenu() : menuOpen ? setMenuOpen(false) : openMenu())}
             >
               {busy ? BUSY_LABEL[busy] : failed ? "Retry" : "Submit review"} <Icon name="down" />
             </Button>
-            {menuOpen && !disabled ? (
-              <span className="fmenu" role="menu" aria-label="Submit as">
+          </span>
+        </div>
+        {menuOpen && !disabled
+          ? createPortal(
+              <div
+                className="fmenu"
+                role="menu"
+                aria-label="Submit as"
+                ref={menuRef}
+                style={
+                  menuPos
+                    ? { position: "fixed", top: menuPos.top, left: menuPos.left, width: menuPos.width }
+                    : { position: "fixed", top: 0, left: 0, visibility: "hidden" }
+                }
+              >
                 {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
                   <button key={k} type="button" role="menuitem" data-kind={k} onClick={() => doSubmit(k)}>
                     <span className="lbl">{KIND_LABEL[k]}</span>
                   </button>
                 ))}
-              </span>
-            ) : null}
-          </span>
-        </div>
+              </div>,
+              document.body,
+            )
+          : null}
       </div>
   );
 
   // Retry is the same dropdown: reopen the menu so the kind is re-picked.
   function doSubmitMenu(): void {
     setFailed(null);
+    openMenu();
+  }
+
+  // Portal menu placement (like the other `.fmenu` menus): fixed under
+  // the button, flipping above it when there is no room below, so no
+  // ancestor's overflow can clip it (issue #466).
+  function openMenu(): void {
+    const r = btnRef.current?.getBoundingClientRect();
+    const width = 240;
+    const estH = 140;
+    const below = (r?.bottom ?? 0) + 4;
+    const top = below + estH > window.innerHeight - 8 ? Math.max(8, (r?.top ?? 0) - 4 - estH) : below;
+    const left = r ? Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8)) : 8;
+    setMenuPos({ top, left, width });
     setMenuOpen(true);
   }
 }
