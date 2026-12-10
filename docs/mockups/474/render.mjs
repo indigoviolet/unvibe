@@ -29,6 +29,21 @@ if (gateBusy()) {
 const RESULTS = "/home/venky/dev/unvibe/test-results/474-mockup";
 
 const browser = await chromium.launch();
+// The built bundle's families (see --sans/--serif/--mono in the copied
+// CSS): "Inter"/"Literata" alone would test system fonts, not the app.
+async function assertFonts(page, where) {
+  await page.evaluate(() => document.fonts.ready);
+  const got = await page.evaluate(() => ({
+    inter: document.fonts.check('16px "Inter Variable"'),
+    literata: document.fonts.check('600 24px "Literata Variable"'),
+    mono: document.fonts.check('12px "JetBrains Mono Variable"'),
+  }));
+  console.log(where, "fonts:", JSON.stringify(got));
+  if (!got.inter || !got.literata || !got.mono) {
+    console.error(`FONTS NOT LOADED in ${where} — refusing to screenshot`);
+    process.exit(4);
+  }
+}
 // Reference: the real built start page, screenshotted in the same run so
 // relative-time strings ("10m ago") match the mockup shots below.
 for (const width of [1440, 960]) {
@@ -36,6 +51,7 @@ for (const width of [1440, 960]) {
   await page.goto("http://127.0.0.1:5948/", { waitUntil: "networkidle" });
   await page.getByRole("heading", { name: "Reviews" }).waitFor({ timeout: 30000 });
   await page.getByText("Requested of you", { exact: true }).waitFor({ timeout: 30000 });
+  await assertFonts(page, `ref-${width}`);
   await page.addStyleTag({ content: "main.col{overflow:visible !important;} .app.start{height:auto !important;}" });
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${RESULTS}/ref-${width}.png`, fullPage: true });
@@ -54,6 +70,7 @@ for (const width of [1440, 960]) {
     // is position:fixed (unaffected) and the centered 760px column does
     // not rewrap from the freed scrollbar gutter.
     await page.addStyleTag({ content: "main.col{overflow:visible !important;} .app.start{height:auto !important;}" });
+    await assertFonts(page, `${state}-${width}`);
     await page.waitForTimeout(500);
     // Real :hover via CDP forced pseudo-state (no mouse movement, no
     // scrolling): the :hover rules match exactly as with a pointer, but

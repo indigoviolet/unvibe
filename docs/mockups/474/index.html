@@ -109,8 +109,8 @@ function doneRow(num, ago, title) {
     + " &middot; " + ago;
   el.querySelector(".cx2").textContent = title;
   el.querySelector(".cj-open").setAttribute("title", title);
-  el.querySelector('[data-testid="row-progress"]').innerHTML = '<span class="pw">41/41 hunks reviewed'
-    + '<span class="bar" aria-hidden="true"><i style="width: 100%;"></i></span></span>';
+  el.querySelector('[data-testid="row-progress"]').innerHTML = '<span class="pw">0/41 hunks reviewed'
+    + '<span class="bar" aria-hidden="true"><i style="width: 0%;"></i></span></span>';
   return el;
 }
 function failedRow(num, ago, title, err) {
