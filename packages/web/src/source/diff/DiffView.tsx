@@ -759,6 +759,17 @@ export function DiffView({ reviewId, lineSlots, commentedLines, onLineClick, loo
 
   return (
     <div>
+      {snapshot.version.diffMismatch ? (
+        <div className="diff-note" role="note" data-testid="diff-mismatch-note">
+          <Icon name="warn" />
+          <span>
+            This diff doesn&rsquo;t match GitHub&rsquo;s: <b>{fileCount(snapshot.version.diffMismatch.localFiles)} here, {bareCount(snapshot.version.diffMismatch.ghFiles)} on GitHub</b>.{" "}
+            {snapshot.version.diffMismatch.localFiles > snapshot.version.diffMismatch.ghFiles
+              ? "It may include changes that aren\u2019t part of this PR."
+              : "It may be missing changes from this PR."}
+          </span>
+        </div>
+      ) : null}
       <div className="dtool">
         {plotFilter.plotline !== undefined ? (
           <span className="fchip" data-filterchip="plotline">
@@ -899,17 +910,6 @@ export function DiffView({ reviewId, lineSlots, commentedLines, onLineClick, loo
           >
             {morePending || moreBatchRunning || autoBatchRunning ? "Summarizing…" : "Summarize more"}
           </Button>
-        </div>
-      ) : null}
-      {snapshot.version.diffMismatch ? (
-        <div className="diff-note" role="note" data-testid="diff-mismatch-note">
-          <Icon name="warn" />
-          <span>
-            This diff doesn&rsquo;t match GitHub&rsquo;s: <b>{fileCount(snapshot.version.diffMismatch.localFiles)} here, {bareCount(snapshot.version.diffMismatch.ghFiles)} on GitHub</b>.{" "}
-            {snapshot.version.diffMismatch.localFiles > snapshot.version.diffMismatch.ghFiles
-              ? "It may include changes that aren\u2019t part of this PR."
-              : "It may be missing changes from this PR."}
-          </span>
         </div>
       ) : null}
       {prefs.filesOpen ? (

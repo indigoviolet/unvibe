@@ -149,17 +149,21 @@ test.describe("J470 diff-mismatch note", () => {
     await expect(note).toBeVisible({ timeout: 30_000 });
     await expect(note).toHaveText(NOTE_MORE);
 
-    // The Files list opens below the note (full-width bar above it).
-    await page.locator("#right .dtool").getByRole("button", { name: /file list/i }).click();
-    const files = page.locator("#right .files");
-    await expect(files).toBeVisible();
+    // The note sits directly above the Files/filter toolbar: full pane
+    // width, no overlap, and it wraps cleanly at 960.
+    const toolBox = (await page.locator("#right .dtool").first().boundingBox())!;
     const noteBox = (await note.boundingBox())!;
-    const filesBox = (await files.boundingBox())!;
-    const toolBox = (await page.locator("#right .dtool").boundingBox())!;
-    // Full pane width: same width as the toolbar, same left edge.
+    // Full pane width: same width and left edge as the toolbar.
     expect(Math.abs(noteBox.width - toolBox.width)).toBeLessThanOrEqual(4);
     expect(Math.abs(noteBox.x - toolBox.x)).toBeLessThanOrEqual(2);
     // No overlap: the note ends where the toolbar begins (1px shared border).
+    expect(noteBox.y + noteBox.height).toBeLessThanOrEqual(toolBox.y + 1);
+
+    // The Files list opens below the toolbar, under the note.
+    await page.locator("#right .dtool").getByRole("button", { name: /file list/i }).click();
+    const files = page.locator("#right .files");
+    await expect(files).toBeVisible();
+    const filesBox = (await files.boundingBox())!;
     expect(noteBox.y + noteBox.height).toBeLessThanOrEqual(filesBox.y + 1);
 
     // 960: the note wraps inside the narrower pane instead of overflowing.
