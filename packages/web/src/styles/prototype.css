@@ -1577,7 +1577,7 @@ pre.code .a { color: var(--add-ink); } pre.code .d { color: var(--del-ink); }
 /* Submit tab (issue #466): one comment box (the review body) over the
    compact pending-inline list, then the dropdown action. No nested
    section title — the tab *is* the section. */
-.submitbox { background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius-8); padding: 14px 16px; }
+.submitbox { background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius-8); padding: 14px 16px; margin: 14px 16px; }
 .submitbox textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; background: var(--field-surface); color: var(--ink); border: 1px solid var(--field-border); border-radius: var(--radius-6); padding: 8px 10px; min-height: 88px; resize: vertical; }
 .submitbox .banner { border-radius: var(--radius-6); padding: 10px 12px; font-size: 13.5px; display: flex; gap: 8px; align-items: flex-start; margin: 0 0 14px; }
 .submitbox .banner.ok { background: var(--add); color: var(--add-ink); }

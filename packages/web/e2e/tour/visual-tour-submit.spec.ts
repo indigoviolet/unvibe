@@ -741,7 +741,13 @@ test.describe("Submit tab frames (#466)", () => {
 
       await page.getByRole("button", { name: "Submit review" }).click();
       await expect(page.getByRole("menu")).toBeVisible();
-      await hoverFresh(page, page.getByRole("menuitem", { name: "Approve" }));
+      // Hover without scrolling: hoverFresh's scrollIntoViewIfNeeded
+      // shifts this short pane (the menu is already fully visible, so a
+      // real pointer never scrolls here). boundingBox + mouse.move stay put.
+      const approveBox = await page.getByRole("menuitem", { name: "Approve" }).boundingBox();
+      expect(approveBox).not.toBeNull();
+      await page.mouse.move(approveBox!.x + approveBox!.width / 2, approveBox!.y + approveBox!.height / 2);
+      await expect(page.getByRole("menuitem", { name: "Approve" })).toBeVisible();
       await checkLayout(page, "submit-menu");
       await shot(page, "submit-menu", "1440-light");
 
@@ -781,6 +787,12 @@ test.describe("Submit tab frames (#466)", () => {
       const reviewId = await createScratchReview(svc, repoDir, { pr: 1 });
       await openSubmit466(page, svc, reviewId);
       await page.locator("#submit textarea").fill("Overall this looks right.");
+      // Seed the two pending rows first: the failed frame shows the
+      // nothing-lost state (box text + rows still listed).
+      await page.locator('#right [role="tab"]').getByText("Diff").click();
+      await addInline466(page, 2, "Why 2 and not 3?");
+      await addInline466(page, 5, "Helper looks good.");
+      await openSubmit466(page, svc, reviewId);
       await page.getByRole("button", { name: "Submit review" }).click();
       await page.getByRole("menuitem", { name: "Comment" }).click();
       await expect(page.locator("#submit")).toContainText("Couldn't submit", { timeout: 30_000 });

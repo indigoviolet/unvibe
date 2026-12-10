@@ -27,6 +27,7 @@
  */
 import type { JSX } from "react";
 import {
+  IconAlertTriangle,
   IconAlignLeft,
   IconArrowBackUp,
   IconArrowUp,
@@ -79,6 +80,8 @@ import {
 } from "@tabler/icons-react";
 
 const COMPONENTS = {
+  // Issue #466: the Submit tab's failure banner.
+  warn: IconAlertTriangle,
   down: IconChevronDown,
   right: IconChevronRight,
   check: IconCircleCheck,

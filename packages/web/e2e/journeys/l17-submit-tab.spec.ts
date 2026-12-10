@@ -322,3 +322,31 @@ test.describe("L17 Submit tab empty state, stable Guide toggle, geometry", () =>
     });
   });
 });
+
+
+test.describe("L17 opening the kind menu does not move the box", () => {
+  let s: Scratch;
+  test.beforeAll(async () => {
+    s = await bootScratch(false);
+  });
+  test.afterAll(() => dropScratch(s));
+
+  test("textarea y is identical with the menu closed and open", async ({ page }) => {
+    await openReview(page, s);
+    await addInlineComment(page, 2, "Why 2 and not 3?");
+    await openSubmitTab(page);
+    await page.locator("#submit textarea").fill("Overall this looks right.");
+    const yOf = (sel: string): Promise<number | null> =>
+      page.evaluate((s2) => {
+        const el = document.querySelector(s2);
+        if (!el) return null;
+        return Math.round(el.getBoundingClientRect().y);
+      }, sel);
+    const before = await yOf("#submit textarea");
+    await page.getByRole("button", { name: "Submit review" }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    expect(await yOf("#submit textarea")).toBe(before);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  });
+});

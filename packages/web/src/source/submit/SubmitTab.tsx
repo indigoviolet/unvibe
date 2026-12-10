@@ -270,9 +270,14 @@ export function SubmitTab({
   return (
     <div className="submitbox" id="submit">
         {failed ? (
-          <div className="banner err">
+          <div
+            className="banner err"
+            title={failed}
+          >
+            <Icon name="warn" />
             <span>
-              <b>Couldn't submit.</b> {failed}
+              <b>Couldn't submit.</b> GitHub didn't accept the review. Nothing was posted; your comment and inline
+              comments are kept.
             </span>
           </div>
         ) : null}
