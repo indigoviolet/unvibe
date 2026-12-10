@@ -361,7 +361,7 @@ test.describe("L11 document review", () => {
     // visible in place.
     await expect(page.getByRole("button", { name: "Open the Submit tab" })).toHaveCount(0);
     await expect(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveCount(0);
-    await expect(cited.first()).toContainText("Please expand this part.");
+    await expect(page.locator("#C-document .ithread", { hasText: "Please expand this part." }).first()).toBeVisible();
   });
 });
 

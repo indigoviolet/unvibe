@@ -1423,7 +1423,7 @@ test.describe("L1 start page PR lists (service)", () => {
       });
     }
 
-    await test.step("one bar, home, comments with source closed, guide toggle, fits at 960 (#141 #83)", async () => {
+    await test.step("one bar, home, submit link with source closed, guide toggle, fits at 960 (#141 #83)", async () => {
       if (!svc) throw new Error("no service");
       const barId = await apiJson(svc, "POST", "/api/reviews", { repoId: barRepo, pr: 7502 }).then(
         (r) => (r.json as { review: { id: string } }).review.id,

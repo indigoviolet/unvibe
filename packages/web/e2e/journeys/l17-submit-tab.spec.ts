@@ -1,5 +1,6 @@
+// covers: Submit tab — comment box plus pending inline list, one APPROVE review per submit, failure path, empty disabled state, stable Guide toggle, Submit geometry
 /**
- * L7 — Submit tab (issue #466): one comment box (the review body) over
+ * L17 — Submit tab (issue #466): one comment box (the review body) over
  * the compact pending-inline list, then the Submit dropdown.
  *
  * Against the real service with the counting fake `gh` (submit
@@ -158,7 +159,7 @@ async function openSubmitTab(page: Page): Promise<void> {
   );
 }
 
-test.describe("L7 Submit tab posts one approving review", () => {
+test.describe("L17 Submit tab posts one approving review", () => {
   let s: Scratch;
   test.beforeAll(async () => {
     s = await bootScratch(false);
@@ -229,7 +230,7 @@ test.describe("L7 Submit tab posts one approving review", () => {
   });
 });
 
-test.describe("L7 Submit tab failure path", () => {
+test.describe("L17 Submit tab failure path", () => {
   let s: Scratch;
   test.beforeAll(async () => {
     s = await bootScratch(true);
@@ -265,7 +266,7 @@ test.describe("L7 Submit tab failure path", () => {
   });
 });
 
-test.describe("L7 Submit tab empty state, stable Guide toggle, geometry", () => {
+test.describe("L17 Submit tab empty state, stable Guide toggle, geometry", () => {
   let s: Scratch;
   test.beforeAll(async () => {
     s = await bootScratch(false);
@@ -280,7 +281,7 @@ test.describe("L7 Submit tab empty state, stable Guide toggle, geometry", () => 
     const go = page.getByRole("button", { name: "Submit review" });
     await expect.soft(go).toBeDisabled();
     await expect.soft(go).toHaveAttribute("title", /Nothing to post yet/);
-    await expect.soft(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).not.toContainText("Submit ");
+    await expect.soft(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveText("Submit");
     // Two pending inline comments: the count appears, Guide doesn't move.
     await page.locator('#right [role="tab"]', { hasText: "Diff" }).click();
     await addInlineComment(page, 2, "Why 2 and not 3?");

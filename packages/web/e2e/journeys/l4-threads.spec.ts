@@ -1661,6 +1661,8 @@ test.describe("L4 threads on the demo (fast replay)", () => {
       await expect.soft(page.locator("#submit .ob-item", { hasText: "Edited suggestion for the PR." })).toBeVisible({
         timeout: 10_000,
       });
+      // Back on the Diff tab: the Submit tab unmounts the diff threads.
+      await page.locator('#right [role="tab"]').getByText("Diff").click();
       // Dismiss: delete this suggestion (others may remain); it stays gone.
       await expect.soft(thread).toBeVisible({ timeout: 10_000 });
       const threadId = await thread.getAttribute("data-thread");

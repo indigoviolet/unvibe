@@ -1504,7 +1504,7 @@ test.describe("L3 demo guide reading", () => {
     });
   });
 
-  test("description reads like a guide card; comments-menu jump works (#263)", async ({ page }) => {
+  test("description reads like a guide card; submit-list jump works (#263)", async ({ page }) => {
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -1579,7 +1579,7 @@ test.describe("L3 demo guide reading", () => {
       expect.soft(parseFloat(box.olPad ?? "0")).toBeGreaterThanOrEqual(22);
     });
 
-    await test.step("comments-menu jump keeps working", async () => {
+    await test.step("submit-list jump keeps working", async () => {
       // One guide-anchored thread, seeded like J9.
       const snapRes = await apiJson(s, "GET", `/api/reviews/${commentReview}`);
       const snap = snapRes.json as {

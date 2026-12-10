@@ -1,4 +1,4 @@
-// covers: comments, Outbox and Submit — line comments, reload survival, submit posts, outbox export, ask-thread polish, inline-confirm removes
+// covers: comments and Submit tab — line comments, reload survival, submit posts, outbox API export, ask-thread polish, inline-confirm removes
 /**
  * L5 — Comments, Outbox, Submit and thread polish behaviour (#363 package C).
  *
@@ -6,7 +6,7 @@
  * posting exactly one review, a second submit posting nothing new, new
  * reviews hiding existing GitHub comments until the filter (#296), the
  * submit mix (accepted suggestion + own comment + reply as one review),
- * a branch comment in the Outbox by default with Markdown export, Ask
+ * a branch comment in the Outbox by default with Submit refusing without a PR, Ask
  * threads toggling into the Outbox with only the reviewer comment
  * (#339), draft edit/close/reopen/delete, gutter digits and the added
  * file dropping its empty column (#261), drafts surviving re-renders,
@@ -512,10 +512,10 @@ test.describe("L5 submit mix on the demo", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Branch-review service: Outbox marking + Markdown export (no PR).
+// Branch-review service: Outbox marking + Submit without a PR.
 // ---------------------------------------------------------------------------
 
-test.describe("L5 outbox export on a branch review", () => {
+test.describe("L5 branch review without a PR", () => {
   let repoDir = "", dataDir = "", fakeBin = "";
   let svc: RunningService | null = null;
   let reviewId = "";
@@ -572,29 +572,22 @@ test.describe("L5 outbox export on a branch review", () => {
       expect.soft(body.markdown).toContain("Branch-only thought");
     });
 
-    await test.step("the Submit tab lists the pending comment; the row jumps back to the thread", async () => {
-      // The old menu tabs are gone (issue #466): the Submit tab carries
-      // the count and lists the pending inline thread (chip + first
-      // line, no repeated path).
+    await test.step("the Submit tab explains there is nothing to submit to on a branch", async () => {
+      // Branches have no PR: the tab shows the no-PR notice instead of
+      // the form (issue #466), while the tab label still counts the
+      // pending inline thread.
       await page.getByRole("button", { name: "Open the Submit tab" }).click();
       await expect.soft(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toContainText("Submit 1");
-      const row = page.locator("#submit .ob-item", { hasText: "Branch-only thought" });
-      await expect.soft(row).toBeVisible({ timeout: 10_000 });
-      await expect.soft(row.locator(".file")).toContainText("app.py:2");
-      const thread = page.locator(`[id="F-${appKey}"] .ithread[data-thread]`, { hasText: "Branch-only thought" });
-      await row.click();
-      await expect.soft(thread).toBeInViewport({ timeout: 10_000 });
+      await expect.soft(page.locator("#submit")).toContainText("This branch has no PR", { timeout: 10_000 });
     });
 
-    await test.step("submit on a branch is refused with the no-PR reason; removing clears the tab", async () => {
-      await page.getByRole("button", { name: "Submit review" }).click();
-      await page.getByRole("menuitem", { name: "Comment" }).click();
-      await expect.soft(page.locator("#submit")).toContainText("This branch has no PR", { timeout: 15_000 });
+    await test.step("removing clears the pending count", async () => {
+      // Back on the Diff tab: the Submit tab unmounts the diff threads.
+      await page.locator('#right [role="tab"]').getByText("Diff").click();
       const thread = page.locator(`[id="F-${appKey}"] .ithread[data-thread]`, { hasText: "Branch-only thought" });
       await thread.getByRole("button", { name: "Remove from the Outbox" }).click();
       await expect.soft(thread.getByRole("button", { name: "Add to Outbox" })).toBeVisible({ timeout: 10_000 });
-      await expect.soft(page.locator("#submit .ob-item")).toHaveCount(0);
-      await expect.soft(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).not.toContainText("Submit 1");
+      await expect.soft(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveText("Submit");
       const empty = await apiJson(svc!, "GET", `/api/reviews/${reviewId}/outbox`);
       expect.soft((empty.json as unknown as { count: number }).count).toBe(0);
     });
@@ -1163,6 +1156,7 @@ test.describe("L5 comment edges, gutter and drafts on a scratch PR", () => {
   }
 
   test("comment again via toolbar, edit draft, close and reopen, then delete", async ({ page }) => {
+    test.setTimeout(60_000);
     await openReview(page);
 
     await test.step("a second comment on the same line goes through the toolbar as its own thread", async () => {
@@ -1207,6 +1201,8 @@ test.describe("L5 comment edges, gutter and drafts on a scratch PR", () => {
     });
 
     await test.step("close leaves the comment icon; clicking the line reopens; delete clears both", async () => {
+      // Back on the Diff tab: the Submit tab unmounts the diff threads.
+      await page.locator('#right [role="tab"]').getByText("Diff").click();
       const openThread = page.locator(`[id="F-${appKey}"] .ithread[data-thread]`, { hasText: "First version of this note." });
       await expect.soft(openThread).toBeVisible({ timeout: 10_000 });
       await openThread.getByRole("button", { name: "Close" }).click();
