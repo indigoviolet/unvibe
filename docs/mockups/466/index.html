@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=1440">
-<title>Issue #466 mockup r2 — one comment box, one action section</title>
+<title>Issue #466 mockup r3 — Submit tab, dropdown kind</title>
 <link rel="stylesheet" href="../../../packages/web/src/styles/prototype.css">
 <link rel="stylesheet" href="../../../packages/web/src/ui/ui.css">
 <style>
@@ -48,10 +48,12 @@
   .ob-item .txt { font-size: 13.5px; flex: 1; min-width: 0; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; }
   .ob-item .ib { flex: none; }
-  .kindseg { display: inline-flex; margin: 4px 0 10px; }
+  .kindseg { display: none; }
+  .dropwrap { position: relative; display: inline-block; }
+  .fmenu button.hov { background: var(--sunk); }
   .inlinenote { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; }
   .banner { border-radius: var(--radius-6); padding: 10px 12px; font-size: 13.5px;
-    display: flex; gap: 8px; align-items: flex-start; margin-bottom: 10px; }
+    display: flex; gap: 8px; align-items: flex-start; margin-bottom: 14px; }
   .banner.ok { background: var(--add); color: var(--add-ink); }
   .banner.err { background: var(--del); color: var(--del-ink); }
   .banner .ic { flex: none; margin-top: 1px; }
@@ -91,13 +93,12 @@
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const q = new URLSearchParams(location.search);
-const option = q.get("option") || "a2";           // a2 | b2
-const state = q.get("state") || "pending";        // empty | pending | approve | submitting | submitted | failed
+const state = q.get("state") || "pending";        // empty | pending | menu | submitting | submitted | failed
 const justPosted = state === "submitted";
 const hasItems = state !== "empty" && !justPosted;
 const hasInline = hasItems; // both pending inline comments exist in every non-empty, non-posted state
 const inlineN = hasInline ? 2 : 0;
-const FAILED_MSG = "GitHub didn't accept the post (502): review pull request failed. Nothing was posted — your text and inline comments are intact.";
+const FAILED_MSG = "GitHub didn't accept the review. Nothing was posted; your comment and inline comments are kept.";
 const BODY_TEXT = "Overall this looks right — unfolding matches RFC 9112 and the message stays in sync for cookie consumers.";
 
 /* Tabler-style outline icons (same set the app's Icon component serves). */
@@ -107,6 +108,7 @@ const P = {
   alert: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   chev: '<path d="m9 18 6-6-6-6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>',
   open: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/>',
   pull: '<path d="M18 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M6 21v-2a4 4 0 0 1 4-4h4"/><path d="M6 3v6a3 3 0 0 0 3 3"/>',
@@ -125,7 +127,7 @@ $("#reviewbar").innerHTML = `
   </div>
   <span class="seg" role="group" aria-label="Panes"><button type="button" aria-pressed="true">Guide</button><button type="button" aria-pressed="true" id="toggleRight">Source</button></span>
   <span class="ra">
-    <a class="jump" href="#submit" title="Jump to Submit">${icon("comment")} Submit${inlineN ? ` ${inlineN}` : ""} ${icon("chev")}</a>
+    <a class="jump" href="#submit" title="Open the Submit tab">${icon("comment")}${inlineN ? ` ${inlineN}` : ""}</a>
   </span>`;
 
 /* ---------- guide pane: static rendering of the demo guide's first cards ---------- */
@@ -141,33 +143,15 @@ $("#guidepane").innerHTML = `
     <div class="blk"><p class="prose">The cleaning step scans each value for a line break surrounded by spaces and tabs and substitutes one space for the whole run. Values without a line break take an early return and pass through untouched…</p></div>
   </section>`;
 
-/* ---------- shared fragments ---------- */
-const DESC_HTML = `<div class="desc">
-  <h3>Unfold obsolete folded response headers</h3>
-  <p class="para" id="d-p1">Addresses the original obs-fold response-header case discussed in #1362. Python's <code>http.client</code> preserves obsolete folded response header lines in <code>HTTPMessage</code> values. This change replaces each RFC 9112 <code>OWS CRLF RWS</code> sequence with a single space before urllib3 or downstream consumers interpret the value.</p>
-  <h3>The normalization</h3>
-  <ul class="para" id="d-p2"><li>keeps urllib3's <code>HTTPHeaderDict</code> and the original <code>HTTPMessage</code> synchronized, preventing cookie consumers such as Requests from re-emitting raw CRLF;</li><li>preserves header names, ordering, duplicate fields, and parser state;</li><li>uses a common-case fast path and a linear-time pattern for long field values.</li></ul>
-  <h3>Tests</h3>
-  <p class="para" id="d-p3">The socket regression covers the original folded <code>Set-Cookie</code>, duplicate cookies, every SP/HTAB combination around CRLF, mixed and repeated whitespace, multiple folds, and ordinary headers.</p>
-  <p class="para" id="d-p4">This intentionally does not address the separate whitespace-before-colon/header name validation scope discussed on #1362.</p></div>`;
-
-function descSection() {
-  return `<div class="msec"><h2>PR description</h2><div class="card">
-    <div class="dbar"><span class="hint">by the author · open</span><span class="sp"></span><span class="hint">read-only — you're reviewing someone else's PR</span></div>
-    ${DESC_HTML}</div></div>`;
-}
-
 /* ONE action section: the comment box IS the review body; pending inline
-   comments list compactly under it; one split choice posts it by itself
-   or as a review. */
+   comments list compactly under it; the dropdown posts it as a review. */
 function inlineRow(file, text) {
   return `<div class="ob-item" role="button" tabindex="0" title="Jump to this comment">
     <span class="file">${esc(file)}</span><span class="txt">${esc(text)}</span>
     <button class="ib" type="button" title="Delete" aria-label="Delete comment">${icon("trash")}</button></div>`;
 }
 function actionSection() {
-  const n = inlineN;
-  const head = `<div class="msec" id="submit"><h2>Submit${n ? ` <span class="count">${n}</span>` : ""}</h2>`;
+  const head = `<div class="msec" id="submit">`;
   const dis = (state === "submitting") ? "disabled" : "";
   if (state === "submitted") {
     return `${head}<div class="abox">
@@ -179,36 +163,36 @@ function actionSection() {
   if (state === "failed") {
     return `${head}<div class="abox">
       <div class="banner err">${icon("alert")}<span><b>Couldn't submit.</b> ${esc(FAILED_MSG)}</span></div>
-      ${draftBlock(true)}
-      ${actionForm(true, "Approve", true, `<button class="ui-btn" data-variant="secondary" data-size="sm" type="button">Cancel</button>
-      <button class="ui-btn" data-variant="primary" data-size="sm" type="button">${icon("refresh")} Retry</button>`)}
+      ${draftBlock(false)}
+      ${footRight(dropBtn({label: "Retry", disabled: false, expanded: false, busy: false}))}
     </div></div>`;
   }
   if (state === "submitting") {
     return `${head}<div class="abox">
       <div class="banner"><span class="spin" aria-hidden="true"></span><span><b>Posting…</b> your text and 2 inline comments as an approving review. Closing this tab is safe.</span></div>
       ${draftBlock(true)}
-      ${actionForm(true, "Approve", true)}
+      ${footRight(dropBtn({label: "Approving…", disabled: true, expanded: false, busy: true}))}
     </div></div>`;
   }
   if (state === "empty") {
     return `${head}<div class="abox">
       <textarea placeholder="Write a comment… (optional review body)" aria-label="Comment text"></textarea>
       <p class="inlinenote">Nothing pending. Inline comments you add to the review collect here and post with it.</p>
-      ${actionForm(false, "Comment", false)}
+      <div class="frow" style="justify-content:space-between;margin-top:10px;position:relative"><span class="hint">Nothing to post yet</span><span class="dropwrap">${dropBtn({label: "Submit review", disabled: true, expanded: false, busy: false, title: "Nothing to post yet — write a comment or add an inline comment"})}</span></div>
     </div></div>`;
   }
   if (state === "pending") {
     return `${head}<div class="abox">
       ${draftBlock(false)}
-      ${actionForm(false, "Comment", true)}
+      ${footRight(dropBtn({label: "Submit review", disabled: false, expanded: false, busy: false}))}
     </div></div>`;
   }
-  // approve
-  return `${head}<div class="abox">
-    ${draftBlock(false)}
-    ${actionForm(false, "Approve", true)}
-  </div></div>`;
+  if (state === "menu") {
+    return `${head}<div class="abox">
+      ${draftBlock(false)}
+      ${footRight(`${dropBtn({label: "Submit review", disabled: false, expanded: true, busy: false})}${kindMenu("Approve")}`)}
+    </div></div>`;
+  }
 }
 function draftBlock(disabled) {
   const d = disabled ? "disabled" : "";
@@ -217,50 +201,42 @@ function draftBlock(disabled) {
     ${inlineRow("test_connection.py:214", "Parametrized SP/HTAB cases cover the fold shapes well; adjacent-fold case is my favourite.")}`;
 }
 /* Submit ALWAYS posts one review: the box text (optional) as the review
-   body plus every pending inline comment. The only choice is the review
-   kind: Comment / Approve / Request changes. */
-function actionForm(disabled, kind, hasContent, footer) {
+   body plus every pending inline comment. The only action is the dropdown:
+   "Submit review" opens Comment / Approve / Request changes, and picking
+   one posts the review with that kind. There is no Cancel: nothing is
+   selectable, so there is nothing to back out of — the text stays a draft
+   until posted, and inline rows delete themselves. */
+function dropBtn({label, disabled, expanded, busy, title}) {
   const d = disabled ? "disabled" : "";
-  const goDisabled = (!hasContent || disabled) ? "disabled" : "";
-  const goLabel = state === "submitting" ? "Posting…" : hasContent ? "Post review" : "Nothing to post";
-  const foot = footer ?? `<button class="ui-btn" data-variant="secondary" data-size="sm" type="button" ${d}>Cancel</button>
-      <button class="ui-btn" data-variant="primary" data-size="sm" type="button" ${goDisabled}>${goLabel}</button>`;
-  return `
-    <div class="kindseg seg" role="group" aria-label="Review kind">
-      ${["Comment", "Approve", "Request changes"].map(k =>
-        `<button type="button" aria-pressed="${k === kind}" ${d}>${k}</button>`).join("")}</div>
-    <div class="frow" style="justify-content:space-between;margin-top:10px">
-      <span class="hint">${inlineN ? `${inlineN} inline comments pending` : "nothing pending yet"}</span>
-      <span style="display:flex;gap:8px">${foot}</span></div>`;
+  const t = title ? `title="${esc(title)}"` : "";
+  return `<button class="ui-btn" data-variant="primary" data-size="sm" type="button" aria-haspopup="menu" aria-expanded="${expanded ? "true" : "false"}" ${d} ${t}>${busy ? '<span class="spin" aria-hidden="true"></span>' : ""}${esc(label)} ${icon("down")}</button>`;
+}
+function kindMenu(hover) {
+  return `<div class="fmenu" role="menu">${["Comment", "Approve", "Request changes"].map(k =>
+    `<button type="button" role="menuitem" class="${k === hover ? "hov" : ""}"><span class="lbl">${k}</span></button>`).join("")}</div>`;
+}
+function footRight(inner) {
+  return `<div class="frow" style="justify-content:flex-end;margin-top:10px;position:relative"><span class="dropwrap">${inner}</span></div>`;
 }
 
-/* ---------- options ---------- */
-const tabs = [["desc", "PR description"], ["diff", "Diff"]];
-if (option === "b2") tabs.push(["submit", `Submit${inlineN ? ` ${inlineN}` : ""}`]);
+/* ---------- Submit tab (option B3, picked) ---------- */
+const tabs = [["desc", "PR description"], ["diff", "Diff"], ["submit", `Submit${inlineN ? ` ${inlineN}` : ""}`]];
 $("#maintabs").innerHTML = tabs.map(([k, l]) =>
-  `<button class="tab" role="tab" aria-selected="${(option === "b2" && k === "submit") || (option === "a2" && k === "desc")}">${l}</button>`).join("");
-const body = $("#tabbody");
-if (option === "a2") {
-  body.innerHTML = `<div class="tabwrap">${actionSection()}${descSection()}</div>`;
-} else {
-  body.innerHTML = `<div class="tabwrap">${actionSection()}</div>`;
-}
+  `<button class="tab" role="tab" aria-selected="${k === "submit"}">${l}</button>`).join("");
+$("#tabbody").innerHTML = `<div class="tabwrap">${actionSection()}</div>`;
 
 /* ---------- header strip + notes ---------- */
-const NAMES = { a2: "A2 — section above the description", b2: "B2 — Submit tab" };
-const STATES = { empty: "empty", pending: "text + 2 inline pending", approve: "Review chosen with Approve",
+const STATES = { empty: "empty", pending: "text + 2 inline pending", menu: "menu open, hovering Approve",
   submitting: "submitting", submitted: "submitted", failed: "failed" };
-$("#optbar").innerHTML = `<b>Mockup · issue #466 r2</b><span>Option ${NAMES[option]}</span><span>·</span><span>state: ${STATES[state]}</span>
+$("#optbar").innerHTML = `<b>Mockup · issue #466 r3</b><span>Submit tab (B3, picked)</span><span>·</span><span>state: ${STATES[state]}</span>
   <span class="sp" style="flex:1"></span><span class="hint">urllib3/urllib3#5020 demo data · neutral logins only · light Default theme · 1440px</span>`;
 $("#notes").innerHTML = `
-  <h2>The model (both options)</h2>
-  <p>There is <b>one comment box, and it is the review body</b> (optional) — no list of PR-level drafts. Under it, one merged section lists the pending inline comments (chip + first line, click jumps, trash deletes). <b>Submit always posts one review</b>: the box text as the review body plus every pending inline comment. The only choice is the review kind — Comment / Approve / Request changes.</p>
+  <h2>The model</h2>
+  <p>There is <b>one comment box, and it is the review body</b> (optional) — no list of PR-level drafts. Under it, the pending inline comments (chip + first line, click jumps, trash deletes). <b>Submit always posts one review</b>: the box text as the review body plus every pending inline comment — never a top-level comment. The only action is the dropdown: <b>“Submit review”</b> opens Comment / Approve / Request changes, and picking one posts the review with that kind. There is no Cancel: nothing is selectable, so there is nothing to back out of.</p>
   <h2>What replaces the review-bar buttons</h2>
-  <p>One link — <b>“Submit N ›”</b>, N = pending inline comments — jumps to the section (A2) or the Submit tab (B2). Nothing posts from the bar.</p>
-  <h2>Trade-offs</h2>
-  <table><tr><th>Option</th><th>Good</th><th>Cost</th></tr>
-  <tr><td><b>A2 — section above the description</b></td><td>Zero navigation: the thing you do on this tab sits on this tab, above the text it discusses; the count lives next to the work.</td><td>The description is pushed down; the tab gets long (box + inline + choice before any PR text).</td></tr>
-  <tr><td><b>B2 — Submit tab</b></td><td>The PR description tab stays exactly the description; the action has a roomy home with the count in the tab strip.</td><td>The comment box sits one tab away from the description it discusses; a text-only comment needs opening the third tab.</td></tr></table>
+  <p>One link — comment icon + count of pending inline comments — jumps to the Submit tab. Nothing posts from the bar; the tab label carries the same count.</p>
+  <h2>Why this shape (B3, picked)</h2>
+  <p>The PR description tab stays exactly the description; the action lives one tab over with room and the count in the tab strip. The dropdown keeps the single action visible while the kind choice stays one click away; the failure copy states what happened and what is kept, and Retry is the same dropdown so the kind can be re-picked.</p>
   <p class="hint">People/logins are neutral — only demo PR title, description, file and guide content appear. Geometry matches the app at 1440px: ~782px guide pane + splitter + ~650px source pane. UI copy avoids implementation terms.</p>`;
 </script>
 </body>

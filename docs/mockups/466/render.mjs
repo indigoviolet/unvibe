@@ -1,4 +1,4 @@
-// Render PNGs for docs/mockups/466 round 2 (issue #466).
+// Render PNGs for docs/mockups/466 round 3 (issue #466, Submit tab B3).
 // Usage: node render.mjs  (run from docs/mockups/466/)
 // One Playwright process only — check `pgrep -f "node .*/.bin/playwright"`
 // before running; if a full gate is on, wait and poll every 60 s.
@@ -18,10 +18,9 @@ if (gateBusy()) {
   process.exit(3);
 }
 
-const states = ["empty", "pending", "approve", "submitting", "submitted", "failed"];
-const shots = [];
-for (const s of states) shots.push([`a2-${s}.png`, `option=a2&state=${s}`]);
-for (const s of states) shots.push([`b2-${s}.png`, `option=b2&state=${s}`]);
+const states = ["empty", "pending", "menu", "submitting", "submitted", "failed"];
+const names = { empty: "b3-empty", pending: "b3-pending", menu: "b3-menu-open", submitting: "b3-submitting", submitted: "b3-submitted", failed: "b3-failed" };
+const shots = states.map((s) => [`${names[s]}.png`, `option=b3&state=${s}`]);
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
