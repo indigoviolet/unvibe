@@ -61,7 +61,7 @@ for (const width of [1440, 960]) {
 // Mockup states.
 for (const width of [1440, 960]) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
-  for (const state of ["a", "b", "c"]) {
+  for (const state of ["a", "b", "c", "d", "e", "f", "g"]) {
     await page.goto(`file://${process.cwd()}/index.html?state=${state}`, { waitUntil: "networkidle" });
     await page.addStyleTag({ content: "h1.spec,#mocknotes{display:none}" });
     // The start page scrolls inside main.col (the document itself fits
@@ -72,6 +72,23 @@ for (const width of [1440, 960]) {
     await page.addStyleTag({ content: "main.col{overflow:visible !important;} .app.start{height:auto !important;}" });
     await assertFonts(page, `${state}-${width}`);
     await page.waitForTimeout(500);
+    // Journey-style geometry (960px, split states): the split must stay
+    // tight in the row's right action cell — caret right edge within the
+    // cell, title box not intersecting the caret box. Logged for the report.
+    if (["d", "e", "f", "g"].includes(state) && width === 960) {
+      const g = await page.evaluate(() => {
+        const row = document.querySelector('[data-hover="1"]');
+        const cell = row.querySelector(":scope > .frow");
+        const btns = [...cell.querySelectorAll('button[aria-haspopup="menu"]')];
+        const title = row.querySelector(".cx2");
+        const r = (el) => { const b = el.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }; };
+        const cb = r(cell), tb = r(title), caret = r(btns[btns.length - 1]);
+        return { cellRight: cb.x + cb.w, caretRight: caret.x + caret.w,
+          caretWithinCell: caret.x + caret.w <= cb.x + cb.w,
+          titleIntersectsCaret: !(tb.x + tb.w <= caret.x || caret.x + caret.w <= tb.x || tb.y + tb.h <= caret.y || caret.y + caret.h <= tb.y) };
+      });
+      console.log(`geometry ${state}-${width}:`, JSON.stringify(g));
+    }
     // Real :hover via CDP forced pseudo-state (no mouse movement, no
     // scrolling): the :hover rules match exactly as with a pointer, but
     // the inner scroll container keeps scrollTop 0 so the full-page
