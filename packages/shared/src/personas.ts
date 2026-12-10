@@ -12,6 +12,13 @@
  * Second opinion below is only the seed value. No per-task overrides
  * for Explain, Ask or slower rewrites in v1; the shape stays open for them.
  *
+ * Issue #468: personas that can write a whole guide carry an explicit
+ * `guideCapable` marker (the Guide, its duplicates, and older forks
+ * holding `reader.md`); card personas stay card-only. Guide personas
+ * also carry `focus` (what the guide looks for and prioritises, empty
+ * by default) and every persona carries an `emoji` (auto-assigned from
+ * `PERSONA_EMOJIS`, editable afterwards).
+ *
  * Pure TypeScript: no Node or DOM APIs.
  */
 
@@ -37,9 +44,9 @@ export const PERSONA_COLORS = [
  * explicit pick: the seed for a fresh persona, the display fallback,
  * and the starting point if the owner pins a specific model.
  *
- * `effort` (issue #379) exists only on the Guide: the thinking level
- * for the main model, "" = the adapter default. Other personas never
- * carry it (validated).
+ * `effort` (issue #379, extended #468) exists on guide personas: the
+ * thinking level for the run, "" = the adapter default. Card personas
+ * never carry it (rejected by validation).
  */
 export interface Persona {
   /** Stable id: slug of the name at creation (`second-opinion` for the built-in). */
@@ -71,14 +78,49 @@ export interface Persona {
   /** Off means the persona is hidden from the run choices (kept, not deleted). */
   enabled: boolean;
   /**
-   * Thinking level for the main model (issue #379) — Guide only.
-   * "" = Default (the adapter's own setting stands). Absent on every
-   * other persona (rejected by validation).
+   * Thinking level for the run (issue #379, extended #468 to guide
+   * personas) — "" = Default (the adapter's own setting stands).
+   * Absent on card personas (rejected by validation).
    */
   effort?: string;
   /** Auto-assigned from `PERSONA_COLORS` at creation; read-only in the UI. */
   color: string;
+  /**
+   * Issue #468: true = this persona can write a whole guide (the
+   * Guide, its duplicates, and older forks holding `reader.md`).
+   * Card personas carry false.
+   */
+  guideCapable: boolean;
+  /**
+   * Issue #468: what this guide looks for and prioritises. Guide
+   * personas only (card personas keep "", enforced by validation);
+   * empty by default and then every prompt stays byte-identical.
+   */
+  focus: string;
+  /**
+   * Issue #468: the persona's mark, shown wherever the persona is
+   * named (alone on alternate review rows and bars). Auto-assigned
+   * from `PERSONA_EMOJIS` at creation (first one not in use, like
+   * colours); editable afterwards as a small text field.
+   */
+  emoji: string;
 }
+
+/** Fixed emoji sequence (issue #468): auto-assigned at creation —
+ * the first one not already in use, like colours — and editable
+ * afterwards. Seeds: Guide 🧭, Second opinion 🔍. */
+export const PERSONA_EMOJIS = [
+  "🧭",
+  "🔍",
+  "🦉",
+  "🐢",
+  "🦊",
+  "🐙",
+  "🦋",
+  "🌵",
+  "🍀",
+  "🌙",
+] as const;
 
 /** Id of the built-in Second opinion persona. */
 export const BUILT_IN_PERSONA_ID = "second-opinion";
@@ -110,6 +152,9 @@ export const SECOND_OPINION_PERSONA: Persona = {
     "Respond to the card: check its claims against the code, push back where it's wrong, add what's missing, don't rewrite it.",
   enabled: true,
   color: PERSONA_COLORS[0],
+  guideCapable: false,
+  focus: "",
+  emoji: "🔍",
 };
 
 /**
@@ -138,6 +183,9 @@ export const GUIDE_PERSONA: Persona = {
   enabled: true,
   color: PERSONA_COLORS[2],
   effort: "",
+  guideCapable: true,
+  focus: "",
+  emoji: "🧭",
 };
 
 /** Fresh seed list for new settings (never share the mutable array). */
@@ -168,7 +216,22 @@ export function nextPersonaColor(personas: Pick<Persona, "color">[]): string {
   return PERSONA_COLORS[0];
 }
 
-/** True when the colour belongs to the fixed sequence. Pure. */
+/** True when the emoji belongs to the fixed sequence. Pure. */
+export function isPersonaEmoji(emoji: unknown): emoji is string {
+  return typeof emoji === "string" && (PERSONA_EMOJIS as readonly string[]).includes(emoji);
+}
+
+/**
+ * Emoji for a new persona: the first sequence emoji not already in
+ * use (creation order); wraps to the start when all are taken. Pure.
+ */
+export function nextPersonaEmoji(personas: Pick<Persona, "emoji">[]): string {
+  const used = new Set(personas.map((p) => p.emoji));
+  for (const emoji of PERSONA_EMOJIS) {
+    if (!used.has(emoji)) return emoji;
+  }
+  return PERSONA_EMOJIS[0];
+}
 export function isPersonaColor(color: unknown): color is string {
   return typeof color === "string" && (PERSONA_COLORS as readonly string[]).includes(color);
 }
@@ -210,12 +273,16 @@ export function validatePersona(p: unknown): string[] {
   if (typeof o["model"] !== "string" || (o["model"] as string).trim() === "") {
     errors.push("persona model must be a non-empty string");
   }
+  const guideCapable = o["guideCapable"] === true;
   if (o["id"] === GUIDE_PERSONA_ID) {
+    if (!guideCapable) {
+      errors.push("the Guide persona is always guide-capable");
+    }
     if (typeof o["effort"] !== "string") {
       errors.push('guide persona effort must be a string ("" = Default)');
     }
-  } else if (o["effort"] !== undefined) {
-    errors.push("only the Guide persona carries an effort");
+  } else if (o["effort"] !== undefined && !guideCapable) {
+    errors.push("only guide-capable personas carry an effort");
   }
   if (typeof o["lens"] !== "string" || ((o["lens"] as string).trim() === "" && o["id"] !== GUIDE_PERSONA_ID)) {
     errors.push(
@@ -232,6 +299,19 @@ export function validatePersona(p: unknown): string[] {
   }
   if (!isPersonaColor(o["color"])) {
     errors.push(`persona color must be one of the persona colours (${PERSONA_COLORS.join(", ")})`);
+  }
+  if (typeof o["guideCapable"] !== "boolean") {
+    errors.push("persona guideCapable must be a boolean (true = can write a whole guide)");
+  }
+  if (typeof o["focus"] !== "string") {
+    errors.push("persona focus must be a string (empty means no extra focus)");
+  } else if ((o["focus"] as string).trim() !== "" && o["guideCapable"] !== true) {
+    errors.push("only guide-capable personas carry a focus");
+  }
+  if (typeof o["emoji"] !== "string" || (o["emoji"] as string).trim() === "") {
+    errors.push("persona emoji must be a non-empty string");
+  } else if ((o["emoji"] as string).length > 24) {
+    errors.push("persona emoji must be at most 24 characters");
   }
   return errors;
 }

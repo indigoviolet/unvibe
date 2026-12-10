@@ -51,8 +51,14 @@
  *   in the `versions` table, `sharedctx_cursors` gains `review_id`, and
  *   the `files`/`hunks`/`pages`/`contributions`/`log_entries` tables are
  *   gone; stored data needs a reset.
+ * - 14: guide personas (#468): `Persona` gains required `guideCapable`
+ *   (who can write a whole guide), `focus` (guide-only, empty by
+ *   default) and `emoji` (every persona, auto-assigned, editable);
+ *   `Settings` loses `defaultGuidePersonaId` (the default review is
+ *   always the Guide); reviews grow a `guide_persona_id` summary
+ *   column; stored data needs a reset.
  */
-export const DATA_FORMAT = 13;
+export const DATA_FORMAT = 14;
 
 /** Stored format of a data dir: `null` when no stamp is present. */
 export type DataFormatState = "none" | "match" | "mismatch";

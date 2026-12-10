@@ -792,10 +792,12 @@ export type ReviewResponse = ReviewSnapshot;
 export type CreateReviewResponse = ReviewSnapshot & { reused?: boolean };
 
 /**
- * Issue #393: `POST /api/reviews/:id/redo` body. Absent (or the built-in
- * Guide id) re-does the guide exactly as before; a guide-capable
- * persona id re-does it with that persona (same confirm/delete/create
- * semantics, same refusals), and the new review records it.
+ * Issue #468: `POST /api/reviews/:id/redo` body. Absent (or this
+ * review's own persona id) replaces this review's guide with its own
+ * persona. Any other guide-capable persona id creates (or replaces)
+ * that persona's own review of the same PR, pinned to this review's
+ * commit — this review stays untouched. At most one review per
+ * persona per PR.
  */
 export interface RedoReviewRequest {
   personaId?: string;
@@ -861,6 +863,12 @@ export interface ReviewSummary {
   /** Guide generation state (reader/base/critic pipeline). */
   guideStatus: "ready" | "running" | "error" | "idle" | "disabled";
   guideDetail?: string;
+  /**
+   * Issue #468: which Guide persona wrote this review (`guide` for the
+   * default review). The start page shows an alternate review's emoji
+   * (looked up in settings) and nothing for the default review.
+   */
+  guidePersonaId: string;
   /**
    * Issue #463: live job counts for the review (running · queued),
    * computed from the same job-queue source as the review bar's chip.
@@ -1628,15 +1636,6 @@ export interface Settings {
    * auto-assigned at creation.
    */
   personas: Persona[];
-  /**
-   * Default Guide persona (issue #401): which guide-capable persona
-   * writes new reviews and plain Re-do guide runs. A persona id;
-   * `"guide"` (the built-in Guide) when unset. Managed through
-   * Settings → Personas; must name an enabled guide-capable persona
-   * (its fork holds `reader.md`) at save time, and resolves back to
-   * `"guide"` at read time when it no longer does.
-   */
-  defaultGuidePersonaId: string;
   /** Max concurrent sessions per provider (default 16, PRD §12). */
   sessionsPerProvider: number;
   /**
