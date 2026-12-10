@@ -1316,21 +1316,21 @@ test.describe("visual tour passes", () => {
     await stepChecks(page, "file-tree");
     await shot(page, "file-tree", suffix, "connection.py");
 
-    // Comments menu, Comments tab: This review and On GitHub (#226, #236).
-    await page.getByRole("button", { name: /Comments/ }).first().click();
-    await expect(page.locator('.cmenu [data-cmtab="comments"]')).toBeVisible();
-    await expect(page.locator('.cmenu [data-cmsec="review"]')).toContainText("This review");
-    await expect(page.locator('.cmenu [data-cmsec="github"]')).toContainText("On GitHub");
-    await expect(page.locator('.cmenu [data-cmsec="outbox"]')).toHaveCount(0);
-    await stepChecks(page, "menu-comments");
-    await shot(page, "menu-comments", suffix, "On GitHub");
-    await page.keyboard.press("Escape");
+    // Submit tab (#466, replacing the old Comments menu + Outbox):
+    // box, then the compact pending-inline list.
+    await page.getByRole("button", { name: "Open the Submit tab" }).click();
+    await expect(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.locator("#submit textarea")).toBeVisible({ timeout: 15_000 });
+    await stepChecks(page, "submit-tab");
+    await shot(page, "submit-tab", suffix, "Submit 1");
 
-    // Outbox section with the Markdown export box (#223): write a fresh
-    // comment on a visible diff line (deterministic: earlier steps close
-    // every thread they open, and seeded threads may sit in folded
-    // hunks), mark it, then open the menu — This review, Outbox (with
-    // drafts + Copy box) and On GitHub all populated.
+    // Pending inline thread: write a fresh comment on a visible diff
+    // line (deterministic: earlier steps close every thread they open,
+    // and seeded threads may sit in folded hunks). Fresh comments start
+    // in the Outbox, so the Submit tab lists it with a count.
     const connLine = page.locator('[id="F-src-urllib3-connection.py"] td.n.new').first();
     await expect(connLine).toBeVisible({ timeout: 15_000 });
     await connLine.click();
@@ -1342,15 +1342,12 @@ test.describe("visual tour passes", () => {
     await expect(outboxThread).toBeVisible({ timeout: 30_000 });
     const inOutbox = outboxThread.getByRole("button", { name: "Remove from the Outbox" });
     await expect(inOutbox, "fresh comment threads start in the Outbox").toBeVisible({ timeout: 15_000 });
-    await page.getByRole("button", { name: /Comments/ }).first().click();
-    await page.locator('.cmenu [data-cmtab="outbox"]').click();
-    await expect(page.locator(".cmenu [data-outbox-md]")).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator('.cmenu [data-cmsec="outbox"]')).not.toContainText("Nothing in the Outbox yet.");
-    await expect(page.locator('.cmenu [data-cmsec="review"]')).toHaveCount(0);
-    await expect(page.locator('.cmenu [data-cmsec="github"]')).toHaveCount(0);
-    await stepChecks(page, "menu-outbox");
-    await shot(page, "menu-outbox", suffix, "Copy");
-    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Open the Submit tab" }).click();
+    const submitRow = page.locator("#submit .ob-item", { hasText: "Tour outbox probe." });
+    await expect(submitRow).toBeVisible({ timeout: 10_000 });
+    await expect(submitRow.locator(".file")).toContainText("connection.py:");
+    await stepChecks(page, "submit-list");
+    await shot(page, "submit-list", suffix, "connection.py");
 
     // Debug page (#194): job timings in local time with durations.
     await page.goto(`${svc!.origin}/review/${reviewId}/debug?token=${svc.token}`);
@@ -2752,16 +2749,13 @@ test("visual tour document review (#222)", async ({ page }) => {
     await checkLayout(page, "document-citation");
     await shot(page, "document-citation", "1440-light", "second repo");
 
-    // The document comment on the Outbox tab (#223, #226, #236), with
-    // its export box — and no GitHub side on a document, either tab.
-    await page.getByRole("button", { name: /Comments/ }).first().click();
-    await expect(page.locator('.cmenu [data-cmsec="github"]')).toHaveCount(0);
-    await page.locator('.cmenu [data-cmtab="outbox"]').click();
-    await expect(page.locator('.cmenu [data-cmsec="github"]')).toHaveCount(0);
-    await expect(page.locator("[data-outbox-md]")).toContainText("## Design note › p5", { timeout: 15_000 });
-    await stepChecks(page, "document-outbox");
-    await shot(page, "document-outbox", "1440-light", "Please expand this part.");
-    await page.keyboard.press("Escape");
+    // Document reviews carry no Submit UI (issue #466 removed the old
+    // Comments menu and its Outbox tab with the export box): no Submit
+    // link in the bar, no Submit tab in the pane. The comment stays
+    // visible in place.
+    await expect(page.getByRole("button", { name: "Open the Submit tab" })).toHaveCount(0);
+    await expect(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveCount(0);
+    await expect(cited.first()).toContainText("Please expand this part.");
   } finally {
     rmSync(repoDir, { recursive: true, force: true });
     rmSync(repo2Dir, { recursive: true, force: true });
@@ -3302,18 +3296,18 @@ test.describe("visual tour file tab (#81)", () => {
       await stepChecks(page, "file-tabs");
       await shot(page, "file-tabs", suffix, "other.py");
 
-      // Submit preview: the file-tab comment sits in the review body
-      // with its permalink.
-      await page.locator("[data-submit]").click();
-      const panel = page.locator(".submit");
-      await expect(panel).toBeVisible({ timeout: 30_000 });
-      await expect(panel).toContainText("goes in the review body", { timeout: 30_000 });
-      await expect(panel).toContainText("github.com/local/", { timeout: 30_000 });
-      await expect(panel).toContainText("beta = 2", { timeout: 30_000 });
-      await expect(panel).toContainText("Is beta still the right default?", { timeout: 30_000 });
-      await expect(panel).toContainText("Submit as author", { timeout: 30_000 });
+      // Submit tab (#466): the file-tab comment is general, so it
+      // posts in the review body unseen — the inline list stays empty,
+      // but the pending thread still enables Submit.
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      await expect(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(page.locator("#submit .ob-item")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Submit review" })).toBeEnabled();
       await stepChecks(page, "file-submit");
-      await shot(page, "file-submit", suffix, "review body");
+      await shot(page, "file-submit", suffix, "submit tab");
     });
   }
 });

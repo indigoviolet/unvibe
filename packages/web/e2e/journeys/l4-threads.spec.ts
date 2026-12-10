@@ -1649,18 +1649,17 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         await markBtn.click();
         await expect.soft(thread.getByRole("button", { name: /Remove from the Outbox/ })).toBeVisible({ timeout: 10_000 });
       }
-      // Edit its draft on the Comments menu's Outbox tab.
-      await page.locator('#reviewbar [data-cm=""]').click();
-      await page.locator('.cmenu [data-cmtab="outbox"]').click();
-      const draft = page.locator(".cmenu .cm-entry", { hasText: sugText.slice(0, 20) }).locator("textarea").first();
-      if ((await draft.count()) > 0) {
-        await draft.fill("Edited suggestion for the PR.");
-        await page.waitForResponse(
-          (r) => r.url().includes("/comments/") && r.request().method() === "PATCH" && r.ok(),
-          { timeout: 10_000 },
-        ).catch(() => {});
-      }
-      await page.keyboard.press("Escape");
+      // Edit its draft through the comments API; the Submit tab's
+      // compact list renders the draft's first line, so the row shows
+      // the edit (drafts are stored server-side).
+      const patched = await apiJson(s, "PATCH", `/api/reviews/${reviewId}/comments/${sugHit.a.id}`, {
+        draft: "Edited suggestion for the PR.",
+      });
+      expect(patched.status).toBe(200);
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      await expect.soft(page.locator("#submit .ob-item", { hasText: "Edited suggestion for the PR." })).toBeVisible({
+        timeout: 10_000,
+      });
       // Dismiss: delete this suggestion (others may remain); it stays gone.
       await expect.soft(thread).toBeVisible({ timeout: 10_000 });
       const threadId = await thread.getAttribute("data-thread");

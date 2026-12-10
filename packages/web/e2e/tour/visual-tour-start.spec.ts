@@ -1012,8 +1012,7 @@ test.describe("J245 PR review bar frames (boxed link, icon inside)", () => {
           ["history", '#reviewbar [data-testid="explain-menu-button"]'],
           ["debug", 'a[aria-label="Debug"]'],
           ["panes", ".seg"],
-          ["comments", '[data-cm=""]'],
-          ["submit", ".ra .ui-btn[data-variant='primary']"],
+          ["submit", "[data-submitlink]"],
         ];
         return sels.flatMap(([name, sel]) => {
           const n = el.querySelector(sel);
@@ -1022,7 +1021,7 @@ test.describe("J245 PR review bar frames (boxed link, icon inside)", () => {
           return r.height > 0 ? [{ name, height: r.height, mid: r.top + r.height / 2 }] : [];
         });
       });
-      expect(boxes.map((b) => b.name)).toEqual(expect.arrayContaining(["home", "github", "refresh", "panes", "comments", "submit"]));
+      expect(boxes.map((b) => b.name)).toEqual(expect.arrayContaining(["home", "github", "refresh", "panes", "submit"]));
       const h = boxes[0].height;
       for (const b of boxes) expect(Math.abs(b.height - h), `${b.name} height ${b.height} vs ${h}`).toBeLessThanOrEqual(1);
       const mids = boxes.map((b) => b.mid);

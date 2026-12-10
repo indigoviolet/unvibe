@@ -250,13 +250,16 @@ test("hunk summaries come from the recordings", async ({ page }) => {
   expect(violations).toEqual([]);
 });
 
-test("submit is visibly disabled with the reason in its tooltip", async ({ page }) => {
+test("submit is visibly disabled with the reason", async ({ page }) => {
   const violations = await sameOriginOnly(page);
   await gotoDemo(page);
-  const submit = page.locator("#submitSlot [data-submit]");
-  await expect(submit).toBeDisabled({ timeout: 10_000 });
-  await expect(submit).toHaveAttribute(
-    "title",
+  await page.getByRole("button", { name: "Open the Submit tab" }).click();
+  await expect(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.locator("#submit textarea")).toBeDisabled({ timeout: 10_000 });
+  await expect(page.locator("#submit")).toContainText(
     "The static demo can't post to GitHub — install Unvibe to submit your own reviews.",
   );
   expect(violations).toEqual([]);

@@ -1593,21 +1593,22 @@ test.describe("L3 demo guide reading", () => {
         text: "J263 guide note",
       });
       expect.soft(made.status).toBe(201);
-      const threadId = (made.json as { id: string }).id;
-
       await openReview(page, commentReview);
-      // Comments-menu row jumps to the guide thread (opens + scrolls to it).
-      await page.locator("#page").evaluate((el) => {
-        el.scrollTop = el.scrollHeight;
+      // A pending inline thread is listed on the Submit tab; its row
+      // jumps to the thread (opens + scrolls to it). Seed a diff-line
+      // comment through the API so the row exists.
+      const inline = await apiJson(s, "POST", `/api/reviews/${commentReview}/comments`, {
+        anchor: { where: "diff-line", fileKey: "src-urllib3-connection.py", line: 88 },
+        quote: "",
+        text: "J263 inline note",
       });
-      await page.locator('#reviewbar [data-cm=""]').click();
-      await expect.soft(page.locator(".cmenu")).toBeVisible({ timeout: 15_000 });
-      // New comments land in the Outbox by default: the seeded guide note
-      // rides the Outbox tab.
-      await page.locator('.cmenu [data-cmtab="outbox"]').click();
-      await expect.soft(page.locator(`[data-cjump="${threadId}"]`)).toBeVisible({ timeout: 15_000 });
-      await page.locator(`[data-cjump="${threadId}"]`).click();
-      const thread = page.locator(`.ithread[data-thread="${threadId}"]`);
+      expect.soft(inline.status).toBe(201);
+      const inlineId = (inline.json as { id: string }).id;
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      const row = page.locator("#submit .ob-item", { hasText: "J263 inline note" });
+      await expect.soft(row).toBeVisible({ timeout: 15_000 });
+      await row.click();
+      const thread = page.locator(`.ithread[data-thread="${inlineId}"]`);
       await expect.soft(thread).toBeVisible({ timeout: 15_000 });
       await expect.soft(thread).toBeInViewport({ timeout: 15_000 });
     });

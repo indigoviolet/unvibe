@@ -289,8 +289,6 @@ test.describe("tour document review bar", () => {
           ["doc", ".docid"],
           ["debug", 'a[aria-label="Debug"]'],
           ["panes", ".seg"],
-          ["comments", '[data-cm=""]'],
-          ["submit", ".ra .ui-btn[data-variant='primary']"],
         ];
         return sels.flatMap(([name, sel]) => {
           const n = el.querySelector(sel);
@@ -300,7 +298,7 @@ test.describe("tour document review bar", () => {
         });
       });
       expect(boxes.map((b) => b.name)).toEqual(
-        expect.arrayContaining(["home", "doc", "panes", "comments", "submit"]),
+        expect.arrayContaining(["home", "doc", "panes"]),
       );
       const h = boxes[0].height;
       for (const b of boxes) expect(Math.abs(b.height - h), `${b.name} height ${b.height} vs ${h}`).toBeLessThanOrEqual(1);
