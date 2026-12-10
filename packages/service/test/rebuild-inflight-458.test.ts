@@ -75,6 +75,7 @@ const KEY = {
   model: "m",
   access: "lockdown" as const,
   effort: "",
+  guidePersona: "guide",
 };
 
 function build(pack: string): BaseBuild {

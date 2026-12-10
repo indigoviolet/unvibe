@@ -383,7 +383,7 @@ describe("batch append vs change list: forks before/after a batch", () => {
       { match: "", events: [{ type: "done", stopReason: "end_turn" }] },
     ]);
     const mgr = new SessionManager({ runner: agents, clock: new ManualClock(1000) });
-    const key = { reviewId: "r1", reviewVersion: "v1", guideRevision: "g1", provider: "p", model: "m", access: "lockdown" as const, effort: "" };
+    const key = { reviewId: "r1", reviewVersion: "v1", guideRevision: "g1", provider: "p", model: "m", access: "lockdown" as const, effort: "", guidePersona: "guide" };
     const base = await mgr.getBase({ key, cwd: "/r", systemPrompt: "s", readOnly: true, mcpServers: [], pack: "BASE PACK" });
 
     const forkBefore = await mgr.forkConversation(base.key, "hello");

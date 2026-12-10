@@ -32,7 +32,7 @@ import { JobQueue } from "../src/jobs/queue.js";
 import { createFakeState, fakeTransportFactory } from "./fake-acp.js";
 import { setupReview, HEAD_SHA } from "./m6-helpers.js";
 import { FakeAgentRunner } from "../src/agent/fake.js";
-import { SessionManager } from "../src/sessions/manager.js";
+import { SessionManager, type BaseKey } from "../src/sessions/manager.js";
 import { SessionStore } from "../src/sessions/store.js";
 import { createApp } from "../src/server.js";
 import { StaticModelCatalog } from "../src/settings/index.js";
@@ -670,21 +670,14 @@ describe("pipeline posture (fake runner)", () => {
   });
 });
 
-describe("restart across the shape change", () => {  it("pre-#160 session rows (no access posture) are dropped and rebuild", () => {
+describe("restart across the shape change", () => { it("pre-#468 session rows (no guide persona) are dropped and rebuild", () => {
     const db = openDatabase(":memory:");
     migrate(db);
     const store = new SessionStore(db);
-    // A base persisted before the posture existed: 5-part key, no readOnly.
+    // A base persisted before the persona key existed: 7-part key,
+    // no guide persona (dropped on restore, like earlier shapes).
     store.saveBase({
-      key: { reviewId: "r1", reviewVersion: "v1", guideRevision: "g1", provider: "claude", model: "m" } as unknown as {
-        reviewId: string;
-        reviewVersion: string;
-        guideRevision: string;
-        provider: string;
-        model: string;
-        access: "lockdown";
-        effort: string;
-      },
+      key: { reviewId: "r1", reviewVersion: "v1", guideRevision: "g1", provider: "claude", model: "m", access: "lockdown", effort: "" } as unknown as BaseKey,
       session: { id: "old-base", provider: "claude", model: "m" },
       build: { cwd: "/", systemPrompt: "s", mcpServers: [] } as unknown as {
         cwd: string;

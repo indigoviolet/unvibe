@@ -305,6 +305,9 @@ The central paragraph.
           cardInstruction: "",
           enabled: true,
           color: PERSONA_COLORS[1],
+        guideCapable: false,
+        focus: "",
+        emoji: "🦉",
         };
         const seed = (ctx.settings.get().personas ?? []) as Persona[];
         const res = await app.inject({

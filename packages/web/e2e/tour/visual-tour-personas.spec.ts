@@ -20,7 +20,7 @@ import { expect, test } from "../network-guard.js";
 import { cpuThrottleFromEnv } from "../cpu-throttle.js";
 import { selectText } from "../select-text.js";
 import { SERVICE_ENTRY, startService, type RunningService } from "../service-harness.js";
-import { apiJson, createScratchReview, createSeededDemoReview, makeScratchRepo } from "../journeys/journey-helpers.js";
+import { apiJson, createSeededDemoReview, makeScratchRepo } from "../journeys/journey-helpers.js";
 import { checkLayout } from "../layout-check.js";
 
 test.skip(!existsSync(SERVICE_ENTRY), "needs `mise run build` first");

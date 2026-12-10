@@ -20,7 +20,6 @@
  */
 import type { FastifyInstance } from "fastify";
 import type { Persona, Settings, ThinkingResponse } from "@unvibe/shared";
-import { GUIDE_PERSONA_ID } from "@unvibe/shared";
 import { resolveEffectiveSettings, validateSettings } from "../settings/index.js";
 import type { RouteDeps } from "./deps.js";
 

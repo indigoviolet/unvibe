@@ -48,11 +48,14 @@ describe("withGuideFocus", () => {
 
   it("leaves every guide stage prompt byte-identical when Focus is empty", () => {
     for (const { template, prompt } of stageTemplates()) {
-      // The writing-style path (unchanged behaviour) plus Focus.
-      const styled = withGuideStyleForReview(template, prompt, "");
-      expect(styled).toBe(prompt);
-      expect(withGuideFocus(styled, "")).toBe(prompt);
-      expect(withGuideFocus(styled, "  \n ")).toBe(prompt);
+      // The writing-style path (unchanged behaviour) plus Focus, on both
+      // the built-in and fork placements.
+      for (const forkGuide of [false, true]) {
+        const styled = withGuideStyleForReview(template, prompt, "", forkGuide);
+        expect(styled).toBe(prompt);
+        expect(withGuideFocus(styled, "")).toBe(prompt);
+        expect(withGuideFocus(styled, "  \n ")).toBe(prompt);
+      }
     }
   });
 

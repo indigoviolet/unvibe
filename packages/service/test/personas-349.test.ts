@@ -42,6 +42,9 @@ const CUSTOM: Persona = {
   cardInstruction: "",
   enabled: true,
   color: PERSONA_COLORS[1],
+  guideCapable: false,
+  focus: "",
+  emoji: "🦉",
 };
 
 describe("persona prompt composition (L0 + lens + task)", () => {

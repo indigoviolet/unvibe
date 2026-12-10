@@ -244,9 +244,11 @@ export class SessionManager {
         this.store.remove(c.session?.id ?? "");
         continue;
       }
-      // Conversations keyed to a pre-#468 base (fewer than 8 parts)
-      // belong to a dropped base: forget them, the next turn forks fresh.
-      if (c.baseKey.split("|").length < 8) {
+      // Conversations keyed to a pre-#468 base (fewer than 8 parts,
+      // or an empty persona part) belong to a dropped base: forget
+      // them, the next turn forks fresh.
+      const parts = c.baseKey.split("|");
+      if (parts.length < 8 || parts[parts.length - 1] === "") {
         this.store.remove(c.session.id);
         continue;
       }

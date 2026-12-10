@@ -254,6 +254,9 @@ const TUTOR: Persona = {
   cardInstruction: "",
   enabled: true,
   color: "#0E7C86",
+  guideCapable: false,
+  focus: "",
+  emoji: "🦉",
 };
 
 const HUNK_SUMMARY = `{"hunk": {"summary": "Adds the new flag.", "hiddenReason": null}}`;
