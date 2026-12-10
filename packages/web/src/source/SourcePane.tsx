@@ -150,7 +150,10 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
       </div>
     );
   }
-  if (ingestStatus === "failed" || ingestStatus === "empty") {
+  // An emptied or failed diff keeps the Submit tab reachable so pending
+  // work is never stranded (issue #466); every other tab keeps its
+  // placeholder.
+  if ((ingestStatus === "failed" || ingestStatus === "empty") && tab !== "submit") {
     return (
       <div className="doc">
         <p className="hint">

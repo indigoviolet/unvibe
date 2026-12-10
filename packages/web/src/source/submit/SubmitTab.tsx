@@ -118,6 +118,10 @@ export function SubmitTab({
 
   const pending = inlinePendingThreads(snapshot);
   const allPending = outboxThreads(snapshot).length;
+  const pendingRows = (disabled: boolean): React.JSX.Element[] =>
+    pending.map((t) => (
+      <InlineRow key={t.id} reviewId={reviewId} thread={t} disabled={disabled} navigate={navigate} />
+    ));
   const canPost = value.trim() !== "" || allPending > 0;
   const ingestStatus = snapshot?.ingest.status ?? "ready";
 
@@ -199,7 +203,10 @@ export function SubmitTab({
       });
   };
 
-  if (ingestStatus !== "ready") {
+  // Pending work is submittable even when the diff came back empty
+  // (issue #466: an emptied diff must not strand it); only a missing
+  // or failed open blocks the tab.
+  if (ingestStatus === "loading" || ingestStatus === "failed") {
     return (
       <p className="hint" style={{ padding: 16 }}>
         {ingestStatus === "loading" ? "Loading…" : "No submit — the review couldn't be opened."}
@@ -228,6 +235,7 @@ export function SubmitTab({
     return (
       <div className="submitbox" id="submit">
         <p className="hint">This branch has no PR, so there is nothing to submit to.</p>
+        {pendingRows(false)}
       </div>
     );
   }
@@ -310,9 +318,7 @@ export function SubmitTab({
         {pending.length === 0 && value.trim() === "" ? (
           <p className="inlinenote">Nothing pending. Inline comments you add to the review collect here and post with it.</p>
         ) : null}
-        {pending.map((t) => (
-          <InlineRow key={t.id} reviewId={reviewId} thread={t} disabled={disabled} navigate={navigate} />
-        ))}
+        {pendingRows(disabled)}
         <div className="frow" style={{ justifyContent: "flex-end", marginTop: 10, position: "relative" }}>
           <span className="dropwrap" ref={menuRef}>
             <Button
