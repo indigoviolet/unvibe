@@ -184,6 +184,9 @@ test.describe("L8 personas settings", () => {
         cardInstruction: "",
         enabled: true,
         color: "#C2410C",
+        guideCapable: false,
+        focus: "",
+        emoji: "🦉",
       };
       const seed = await personas(s);
       const added = await apiJson(s, "PUT", "/api/settings", { personas: [...seed, custom] });
