@@ -24,7 +24,7 @@ import type {
   ReviewSnapshot,
   SharedContextBaseStats,
 } from "@unvibe/shared";
-import { postureFor } from "@unvibe/shared";
+import { GUIDE_PERSONA_ID, postureFor } from "@unvibe/shared";
 import { guidePick } from "../settings/index.js";
 import { filterChangeList, formatChangeList } from "../context/log.js";
 import { formatLogEntry } from "../context/log.js";
@@ -189,6 +189,8 @@ export class SharedContextService {
       model: guidePick(settings).model,
       access: postureFor(settings),
       effort: guidePick(settings).effort,
+      // No snapshot (a bare base key): the default Guide's base.
+      guidePersona: snap.review?.guidePersonaId ?? GUIDE_PERSONA_ID,
     });
   }
 

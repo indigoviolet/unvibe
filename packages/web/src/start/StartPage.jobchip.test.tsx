@@ -18,6 +18,7 @@ function summary(over: Partial<ReviewSummary> = {}): ReviewSummary {
     repoOwner: "urllib3",
     repoName: "urllib3",
     title: "Unfold obsolete folded response headers",
+    guidePersonaId: "guide",
     branch: "fix-obs-fold",
     prNumber: 5020,
     createdAt: Date.now(),

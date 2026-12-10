@@ -29,6 +29,7 @@ function summary(over: Partial<ReviewSummary> = {}): ReviewSummary {
     repoOwner: "acme",
     repoName: "app",
     title: "PR title",
+    guidePersonaId: "guide",
     branch: "feature",
     prNumber: 42,
     createdAt: Date.now(),

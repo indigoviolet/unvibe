@@ -50,6 +50,11 @@ const TUTOR = {
   cardInstruction: "",
   enabled: true,
   color: "#C2410C",
+  // Issue #468: a fork-held guide persona — no stored marker, the
+  // `reader.md` fork is what makes it guide-capable.
+  guideCapable: false,
+  focus: "",
+  emoji: "🦉",
 };
 
 interface PersonaBody {
@@ -247,14 +252,18 @@ test.describe("J393 guide forks", () => {
     test.setTimeout(60_000);
     const s = service();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`${s.origin}/review/${reviewId}?token=${s.token}`);
+    const list = await apiJson(s, "GET", "/api/reviews");
+    const def = ((list.json as { reviews: { id: string; guidePersonaId: string }[] }).reviews ?? []).find(
+      (r) => r.guidePersonaId === "guide",
+    );
+    if (!def) throw new Error("no default review");
+    await page.goto(`${s.origin}/review/${def.id}?token=${s.token}`);
     await expect(page.getByRole("button", { name: "Re-do guide" })).toBeVisible({ timeout: 60_000 });
     await page.getByRole("button", { name: "Re-do guide" }).click();
     const menu = page.getByTestId("redo-menu");
     await expect(menu).toBeVisible();
-    // Issue #405 removes the Teach built-in; the Tutor fixture fork is
-    // the only other guide-capable persona, so it is the only menu item
-    // beside the plain re-do.
+    // Issue #468: the with-menu lives on the default review (an
+    // alternate review offers only the plain re-do, no menu).
     await expect(menu.getByRole("menuitem", { name: "Re-do with Tutor" })).toBeVisible();
     await menu.getByRole("menuitem", { name: "Re-do with Tutor" }).click();
     await expect(page.getByText("Confirm re-do with Tutor")).toBeVisible();
@@ -262,7 +271,7 @@ test.describe("J393 guide forks", () => {
     await waitFor(async () => {
       const url = page.url();
       const id = url.split("/review/")[1]?.split("?")[0] ?? "";
-      return id !== "" && id !== reviewId;
+      return id !== "" && id !== def.id;
     }, 60_000, "redo navigation");
     const id = page.url().split("/review/")[1]!.split("?")[0]!;
     const snap = await apiJson(s, "GET", `/api/reviews/${id}`);
@@ -279,22 +288,31 @@ test.describe("J393 guide forks", () => {
     await expect(row.getByTestId("persona-tutor-drift")).toContainText("reader.md");
   });
 
-  test("default guide: new reviews and plain Re-do run as Tutor", async () => {
+  test("default review is always the Guide; Re-do with Guide off an alternate is refused (#468)", async () => {
     test.setTimeout(120_000); // Guide re-runs through the fork (measured ~2 s).
     const s = service();
+    // The default-guide setting is gone: storing it is rejected.
     const saved = await apiJson(s, "PUT", "/api/settings", { defaultGuidePersonaId: "tutor" });
-    expect(saved.status).toBe(200);
+    expect(saved.status).toBe(400);
 
     const repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-j393-default-repo-"));
     dirs.push(repoDir);
     const scratch = await makeScratchRepo(repoDir);
     const id = await createScratchReview(s, scratch.dir);
 
-    await test.step("a new review records the default and runs its fork", async () => {
+    await test.step("a new review records the Guide (never Tutor)", async () => {
       const created = await apiJson(s, "GET", `/api/reviews/${id}`);
-      expect((created.json as { review: { guidePersonaId: string } }).review.guidePersonaId).toBe("tutor");
+      expect((created.json as { review: { guidePersonaId: string } }).review.guidePersonaId).toBe("guide");
       await waitGuide(s, id);
-      const jobs = await jobsFor(s, id);
+    });
+
+    await test.step("Re-do with Tutor still records Tutor and runs its fork", async () => {
+      const redo = await apiJson(s, "POST", `/api/reviews/${id}/redo`, { personaId: "tutor" });
+      expect(redo.status).toBe(202);
+      let forkedId = (redo.json as { review: { id: string; guidePersonaId: string } }).review.id;
+      expect((redo.json as { review: { guidePersonaId: string } }).review.guidePersonaId).toBe("tutor");
+      await waitGuide(s, forkedId);
+      const jobs = await jobsFor(s, forkedId);
       const reader = jobs.find((j) => j.kind === "reader");
       expect(reader).toBeDefined();
       expect(reader!.provider).toBe("codex");
@@ -302,19 +320,18 @@ test.describe("J393 guide forks", () => {
       const prompt = await jobPrompt(s, reader!.id);
       expect(prompt).toContain(TUTOR_SENTINEL.reader);
       expect(prompt.startsWith(`# Writing style\n\n${TUTOR_LENS}\n\n`)).toBe(true);
-    });
 
-    await test.step("plain Re-do guide re-runs as the default", async () => {
-      const redo = await apiJson(s, "POST", `/api/reviews/${id}/redo`, {});
-      expect(redo.status).toBe(202);
-      const forkedId = (redo.json as { review: { id: string; guidePersonaId: string } }).review.id;
-      expect((redo.json as { review: { guidePersonaId: string } }).review.guidePersonaId).toBe("tutor");
-      await waitGuide(s, forkedId);
+      await test.step("plain Re-do on the alternate re-runs with its own persona", async () => {
+        const plain = await apiJson(s, "POST", `/api/reviews/${forkedId}/redo`, {});
+        expect(plain.status).toBe(202);
+        const replated = plain.json as { review: { id: string; guidePersonaId: string } };
+        expect(replated.review.guidePersonaId).toBe("tutor");
+        forkedId = replated.review.id;
+      });
 
-      await test.step("Re-do with Guide still picks explicitly", async () => {
+      await test.step("Re-do with Guide off an alternate is refused", async () => {
         const explicit = await apiJson(s, "POST", `/api/reviews/${forkedId}/redo`, { personaId: "guide" });
-        expect(explicit.status).toBe(202);
-        expect((explicit.json as { review: { guidePersonaId: string } }).review.guidePersonaId).toBe("guide");
+        expect(explicit.status).toBe(409);
       });
     });
   });

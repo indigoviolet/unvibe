@@ -33,26 +33,6 @@ import { parseTemplate, TemplateLoadError } from "./loader.js";
 import { renderSystemPrompt } from "./access.js";
 
 /**
- * Effective default Guide persona (issue #401): the stored id when it
- * names a persona that exists, is enabled, and is guide-capable (its
- * fork holds `reader.md`); the built-in Guide otherwise. Resolved at
- * read time and never written back, so a deleted, disabled or
- * de-forked default self-heals and a guide never fails to start
- * because of it. Pure except for the existence check.
- */
-export function effectiveDefaultGuideId(
-  personas: Persona[],
-  promptsDir: string | null | undefined,
-  storedId: string,
-): string {
-  const found = personas.find((p) => p.id === storedId);
-  if (!found || !found.enabled) return GUIDE_PERSONA_ID;
-  if (storedId === GUIDE_PERSONA_ID) return GUIDE_PERSONA_ID;
-  if (!promptsDir) return GUIDE_PERSONA_ID;
-  return isGuideCapable(promptsDir, storedId) ? storedId : GUIDE_PERSONA_ID;
-}
-
-/**
  * Main writing turns covered by the Guide lens (issue #379): the
  * templates rendered for main-agent turns (`runInFork` plus the reader
  * guide turn). Persona turns and the repair follow-ups that continue an
@@ -82,6 +62,20 @@ export function withGuideWritingStyle(prompt: string, lens: string): string {
     `(This governs tone and wording only; the task's rules below on structure, citations, ` +
     `containers and JSON output take precedence.)\n\n${prompt}`
   );
+}
+
+/**
+ * Append a guide persona's Focus to a system prompt (issue #468).
+ * Empty focus returns the prompt unchanged (byte-identical). The
+ * section sits below the hard rules (it is appended after the base
+ * instructions) and carries no tone disclaimer — citations, structure,
+ * containers and JSON output still win. Main (guide-stage) turns only;
+ * card-persona turns never pass through here.
+ */
+export function withGuideFocus(systemPrompt: string, focus: string): string {
+  const f = focus.trim();
+  if (f === "") return systemPrompt;
+  return `${systemPrompt}\n\n# Focus — what this review prioritises\n\n${f}`;
 }
 
 /**
@@ -273,15 +267,19 @@ export function reviewGuidePersonaId(snapshot: Pick<ReviewSnapshot, "review">): 
 }
 
 /**
- * The review's Guide persona definition from settings. Throws when the
- * list holds no such persona (a deleted persona breaks its reviews
- * loudly instead of silently writing with another voice); a disabled
- * one still resolves (the review already exists).
+ * The review's Guide persona definition from settings. When the stored
+ * persona is gone (deleted after its reviews were written), the review
+ * keeps its own persona id and row but runs as the built-in Guide
+ * (issue #468: the Guide's model, no Focus, the Guide's base session).
+ * A disabled persona still resolves (the review already exists). Throws
+ * only when even the Guide is missing from settings.
  */
 export function guidePersonaForReview(personas: Persona[], guidePersonaId: string): Persona {
   const found = personas.find((p) => p.id === guidePersonaId);
-  if (!found) throw new Error(`unknown guide persona "${guidePersonaId}" (its reviews need that persona in Settings)`);
-  return found;
+  if (found) return found;
+  const guide = personas.find((p) => p.id === GUIDE_PERSONA_ID);
+  if (!guide) throw new Error(`unknown guide persona "${guidePersonaId}" (and no Guide persona in Settings)`);
+  return guide;
 }
 
 /** Manifest shape: per forked file, the base file's hash when recorded. */

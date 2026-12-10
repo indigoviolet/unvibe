@@ -442,7 +442,7 @@ describe("Guide persona validation (issue #379)", () => {
       store
         .update({ personas: seed.map((p) => (p.id === other.id ? { ...p, effort: "high" } : p)) })
         .errors ?? [],
-    ).toMatchObject([expect.stringContaining("only the Guide persona carries an effort")]);
+    ).toMatchObject([expect.stringContaining("only guide-capable personas carry an effort")]);
   });
 
   it("allows an empty Guide lens but requires one for every other persona", () => {

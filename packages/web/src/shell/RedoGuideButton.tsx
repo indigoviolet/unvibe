@@ -10,13 +10,14 @@
  * hidden when ingest failed or is empty; disabled with a reason while
  * the review is still opening.
  *
- * Issue #393: next to Re-do guide, a Re-do with <persona> choice for
- * each enabled guide-capable persona (from `GET /api/prompt-forks`).
- * Choosing one confirms first (the same copy naming the persona, the
- * same inline refusal handling) and re-does through the same call with
- * the persona id; the new review records it. With no guide-capable
- * persona the button confirms the plain re-do directly, exactly as
- * before.
+ * Issue #468: next to Re-do guide, a Re-do with <persona> choice for
+ * each enabled guide-capable persona (the stored marker, or a prompt
+ * fork holding `reader.md`) except the built-in Guide and this
+ * review's own persona. Re-do with X creates (or replaces) X's own
+ * review of the same PR, pinned to this review's commit — this review
+ * stays untouched. Plain Re-do guide replaces this review with its
+ * own persona. With no other guide persona the button confirms the
+ * plain re-do directly, exactly as before.
  *
  * The confirm is #346's shared inline confirm with a toolbar icon
  * button as its idle control: clicking it drops a "Confirm re-do
@@ -28,11 +29,12 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
-import type { PromptForkStatus } from "@unvibe/shared";
+import { GUIDE_PERSONA_ID, type PromptForkStatus } from "@unvibe/shared";
 import { api, friendlyError } from "../api/client.js";
 import { Icon } from "../components/Icon.js";
 import { STATIC_DEMO } from "../demo.js";
 import { useReview } from "../state/store.js";
+import { usePersonas } from "./usePersonas.js";
 import { InlineConfirm } from "../ui/index.js";
 
 const CONFIRM_COPY =
@@ -42,7 +44,8 @@ const CONFIRM_COPY =
 function confirmCopy(name: string | null): string {
   if (name === null) return CONFIRM_COPY;
   return (
-    `Remove the guide, comments, notes and jobs, and open this change again with ${name} as the guide? ` +
+    `Open this change again with ${name} as the guide, as a separate review of this PR ` +
+    `(replacing ${name}'s earlier review of it if there is one)? This review stays as it is. ` +
     "Anything already on GitHub stays there."
   );
 }
@@ -53,6 +56,7 @@ export function RedoGuideButton({ reviewId }: { reviewId: string }): React.JSX.E
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [forks, setForks] = useState<PromptForkStatus[] | null>(null);
+  const personas = usePersonas();
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -61,8 +65,9 @@ export function RedoGuideButton({ reviewId }: { reviewId: string }): React.JSX.E
     setConfirming(null);
   }, [reviewId]);
 
-  // The Re-do with choices behind the menu (issue #393). Failure keeps
-  // the plain re-do, exactly as before — never a broken menu.
+  // Issue #468: the stored marker (via usePersonas) merges with the
+  // fork check here (`reader.md`). A failed fork fetch contributes
+  // nothing, never a broken menu.
   useEffect(() => {
     let cancelled = false;
     api
@@ -101,7 +106,28 @@ export function RedoGuideButton({ reviewId }: { reviewId: string }): React.JSX.E
   // The review page's Retry owns reviews that failed to open.
   if (ingestStatus === "failed" || ingestStatus === "empty") return null;
 
-  const choices = (forks ?? []).filter((f) => f.enabled && f.guideCapable);
+  const ownPersonaId = snapshot?.review.guidePersonaId ?? GUIDE_PERSONA_ID;
+  // Issue #468: every enabled guide-capable persona (stored marker or
+  // prompt fork) except the built-in Guide — plain Re-do on the
+  // default review already covers it — and except this review's own
+  // persona. Fork-only entries (no settings row) fall back to the id.
+  const forkById = new Map((forks ?? []).map((f) => [f.personaId, f] as const));
+  const choices = (personas ?? [])
+    .filter((p) => p.enabled && p.id !== GUIDE_PERSONA_ID && p.id !== ownPersonaId)
+    .filter((p) => p.guideCapable || (forkById.get(p.id)?.guideCapable ?? false))
+    .map((p) => ({ personaId: p.id, name: p.name }))
+    .concat(
+      (forks ?? [])
+        .filter(
+          (f) =>
+            f.enabled &&
+            f.guideCapable &&
+            f.personaId !== GUIDE_PERSONA_ID &&
+            f.personaId !== ownPersonaId &&
+            !(personas ?? []).some((p) => p.id === f.personaId),
+        )
+        .map((f) => ({ personaId: f.personaId, name: f.name })),
+    );
   const confirmingName =
     confirming === null || confirming === "guide"
       ? null
@@ -235,6 +261,12 @@ export function RedoGuideButton({ reviewId }: { reviewId: string }): React.JSX.E
                   <span className="lbl">Re-do with {c.name}</span>
                 </button>
               ))}
+              <div
+                className="hint"
+                style={{ padding: "6px 8px 4px", borderTop: "1px solid var(--line)", marginTop: 2 }}
+              >
+                Re-do with … opens that persona&apos;s own review of this PR (replacing its earlier one). This one stays as it is.
+              </div>
             </div>,
             document.body,
           )

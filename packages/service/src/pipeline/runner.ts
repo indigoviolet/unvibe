@@ -42,7 +42,9 @@ import { readCodeSlice } from "../mcp/index.js";
 import { isNoneRunner, isReplayRunner } from "../agent/factory.js";
 import { isPromptTooLongError, promptTooLongMessage } from "../agent/acp/errors.js";
 import { NoAgentError } from "../agent/none.js";
-import { guideRevisionForSnapshot, toPromptSnapshot } from "../routes/prompts.js";import { buildBasePack, buildLadder } from "../context/index.js";
+import { guideRevisionForSnapshot, toPromptSnapshot } from "../routes/prompts.js";
+import { buildBasePack, buildLadder } from "../context/index.js";
+import { withGuideFocus } from "../prompts/personas.js";
 import { loadTemplatesDirSync, renderTemplate, resolvePromptsDir, type TemplateLibrary } from "../prompts/index.js";
 import { renderSystemPrompt } from "../prompts/access.js";
 import {
@@ -761,6 +763,10 @@ export class Pipeline {
           model,
           access: postureFor(settings),
           effort,
+          // Issue #468: the resolved Guide persona (a deleted stored id
+          // falls back to the Guide), so a ghost review shares the
+          // Guide's base session. Identical for every other review.
+          guidePersona: guide.id,
         }),
       )?.logSeq ?? 0;
     const variables = changeListVariable(this.wireDeps(), o.reviewId, o.template, o.variables, {
@@ -1634,16 +1640,19 @@ export class Pipeline {
     const forkGuide = guide.id !== GUIDE_PERSONA_ID;
     const role = this.hunkRoleFor(settings, snapshot);
     const hunkText = this.formatHunkForPrompt(snapshot, found.file.fileKey, found.hunk.contentHash);
-    const prompt = withGuideStyleForReview(
-      "hunk_pass",
-      withReplayMark(
-        this.renderFor(reviewId, "hunk_pass", { hunk: hunkText, path: found.file.path, plotline: this.plotlineForHunk(snapshot, contentHash), glossary: this.glossaryForPrompt(snapshot) }),
-        isReplayRunner(this.opts.runner)
-          ? { kind: "hunk", key: this.replayKeyForHunk(snapshot, found.file.fileKey, contentHash) ?? undefined }
-          : undefined,
+    const prompt = withGuideFocus(
+      withGuideStyleForReview(
+        "hunk_pass",
+        withReplayMark(
+          this.renderFor(reviewId, "hunk_pass", { hunk: hunkText, path: found.file.path, plotline: this.plotlineForHunk(snapshot, contentHash), glossary: this.glossaryForPrompt(snapshot) }),
+          isReplayRunner(this.opts.runner)
+            ? { kind: "hunk", key: this.replayKeyForHunk(snapshot, found.file.fileKey, contentHash) ?? undefined }
+            : undefined,
+        ),
+        guide.lens,
+        forkGuide,
       ),
-      guide.lens,
-      forkGuide,
+      guide.focus,
     );
     return this.opts.jobs.enqueue({
       reviewId,
@@ -2195,7 +2204,14 @@ export class Pipeline {
     // main role is the review's Guide persona (the built-in resolves
     // exactly as before).
     const lib = this.libFor(reviewId);
-    const instructions = this.instructionsFor(lib, settings, persona);
+    // Issue #468: the base system prompt carries the review's Guide
+    // persona Focus (card-persona bases keep the lens-layered
+    // instructions without Focus). Empty Focus: unchanged.
+    const guide = this.guideOf(settings, snapshot);
+    const instructions = withGuideFocus(
+      this.instructionsFor(lib, settings, persona),
+      persona ? "" : guide.focus,
+    );
     const role = this.turnRoleFor(settings, snapshot, persona);
     // Document reviews build their pack from the document + repo maps
     // (#222); change reviews from L1+L1b+L2. The ready prefix is shared.
@@ -2217,6 +2233,8 @@ export class Pipeline {
       model: role.model,
       access: postureFor(settings),
       effort: role.effort,
+      // Issue #468: the resolved Guide persona — see runInFork.
+      guidePersona: guide.id,
     };
     const mcp = this.opts.mcp.issueSession(reviewId, `base-${reviewId}`, "session");
     const mcpServers = [{ name: "unvibe", url: `${this.mcpBaseUrl}${mcp.path}` }];
@@ -2337,6 +2355,8 @@ export class Pipeline {
       const snapshot = this.opts.reviews.getSnapshot(reviewId);
       if (snapshot) {
         const role = this.roleFor(effective, persona);
+        // Issue #468: the resolved Guide persona — see runInFork.
+        const guide = this.guideOf(effective, snapshot);
         this.opts.sessions.registerConversation(
           forked.session,
           {
@@ -2347,6 +2367,7 @@ export class Pipeline {
             model: role.model,
             access: postureFor(effective),
             effort: role.effort,
+            guidePersona: guide.id,
           },
           forked.viaFork,
         );
@@ -2429,7 +2450,12 @@ export class Pipeline {
     // Issue #393: fork instructions + the review's Guide persona role
     // (see `ensureBaseForRole`).
     const lib = this.libFor(reviewId);
-    const instructions = this.instructionsFor(lib, effective, persona);
+    // Issue #468: same Focus rule as the base (see `ensureBaseForRole`).
+    const guide = this.guideOf(effective, snapshot);
+    const instructions = withGuideFocus(
+      this.instructionsFor(lib, effective, persona),
+      persona ? "" : guide.focus,
+    );
     const packText = await this.basePackTextFor(snapshot, instructions, effective);
     const role = this.turnRoleFor(effective, snapshot, persona);
     const key = {
@@ -2440,6 +2466,8 @@ export class Pipeline {
       model: role.model,
       access: postureFor(effective),
       effort: role.effort,
+      // Issue #468: the resolved Guide persona — see runInFork.
+      guidePersona: guide.id,
     };
     const build = {
       key,
@@ -2502,7 +2530,12 @@ export class Pipeline {
     const source = ladder.source;
     const diff = ladder.diff;
     const lib = this.libFor(reviewId);
-    const instructions = renderSystemPrompt(lib, postureFor(settings));
+    // Issue #468: the reader's system prompt carries the review's
+    // Guide persona Focus below the base instructions (empty: unchanged).
+    const instructions = withGuideFocus(
+      renderSystemPrompt(lib, postureFor(settings)),
+      guide.focus,
+    );
     const readerTemplateBody = lib.get("reader")?.body ?? "";
     // Issue #252: the reader-result parser stores only trailing-JSON
     // fields this prompt requested (see `requestedReaderFields`).
@@ -3621,14 +3654,20 @@ export class Pipeline {
     // kind-only when no alias key exists (scratch repos). Without it the
     // kind guess reads "to a reader" in the template and serves the
     // reader recording as the summary.
-    const prompt = withGuideStyleForReview(
-      "hunk_pass",
-      withReplayMark(
-        this.renderFor(reviewId, "hunk_pass", { hunk: body, path: file.path, plotline: this.plotlineForHunk(snapshot, hunk.contentHash), glossary: this.glossaryForPrompt(snapshot) }),
-        isReplayRunner(this.opts.runner) ? { kind: "hunk", key: replayKey ?? undefined } : undefined,
+    // Issue #468: hunk turns run on fresh sessions with an empty
+    // system prompt, so the review's Guide persona Focus rides at the
+    // end of the turn prompt instead (empty: unchanged).
+    const prompt = withGuideFocus(
+      withGuideStyleForReview(
+        "hunk_pass",
+        withReplayMark(
+          this.renderFor(reviewId, "hunk_pass", { hunk: body, path: file.path, plotline: this.plotlineForHunk(snapshot, hunk.contentHash), glossary: this.glossaryForPrompt(snapshot) }),
+          isReplayRunner(this.opts.runner) ? { kind: "hunk", key: replayKey ?? undefined } : undefined,
+        ),
+        guide.lens,
+        forkGuide,
       ),
-      guide.lens,
-      forkGuide,
+      guide.focus,
     );
     return this.opts.jobs.enqueue({
       reviewId,

@@ -5216,3 +5216,73 @@ muse-spark-1.3-contributor plus the prompt hash of the shipped prompts.
   stored `files`) is fixed by reading `review_version_files`, and the
   l5 500s (stale seeder DDL) by the `dist/seed.cjs` reuse. Tour
   skipped — no UI changed. Full gates not yet run.
+
+## Addendum: #468 — Guide personas: duplicate, Focus, emoji, separate reviews (branch `feat/468-guide-personas`)
+
+- **Stored shape (`DATA_FORMAT` 13 → 14):** `Persona` gains required
+  `guideCapable` (Guide, its duplicates), `focus` (guide-only, empty
+  by default; empty leaves every prompt byte-identical) and `emoji`
+  (every persona, auto-assigned from a fixed list, editable); seeds are
+  🧭 Guide and 🔍 Second opinion. `Settings` loses
+  `defaultGuidePersonaId` (the #401 picker is gone); the default review
+  is always the Guide. Reviews grow a `guide_persona_id` summary
+  column. Stored data needs a reset (moved aside, never deleted).
+- **Duplicate** (every guide persona): copies provider, model, thinking
+  level, writing style and Focus under a new name with the next colour
+  and a fresh emoji; own fields, deletable; the new row's editor opens
+  at once.
+- **Reviews:** several per PR, each with its own guide persona (at
+  most one per persona per source). Every default path (open PR, PR
+  lists, stacks, links, extension, refresh) resolves to the Guide's
+  review. Plain Re-do guide replaces this review with its own persona.
+  "Re-do with X" creates (or replaces) X's review of the same source,
+  pinned to the original's commit (`atSha` ingest), leaving the
+  original untouched. No "Re-do with Guide" off an alternate review.
+  Either review can submit; no warnings. No comparison view.
+- **Focus:** `# Focus — what this review prioritises` sits in the
+  guide session system prompt below the hard rules (no tone
+  disclaimer) for every guide stage (reader, critic/findings, hunk
+  pass, go deeper, slower, ask, explain); the hunk turn carries it in
+  the turn prompt (its session has no system prompt). The shared base
+  is keyed by persona.
+- **UI exactly as the approved mockup:** emoji before every name in
+  Settings with quiet "Writes guides" text and Duplicate on guide
+  rows; guide editors show the verbatim Writing style block, Focus
+  ("What this guide looks for and prioritises.") and a small Emoji
+  field; the Re-do menu lists the other guide-capable personas with
+  the replacement caption and self-exclusion; start-page rows and the
+  review bar show only the emoji on alternates (full name in hover
+  title + aria-label), nothing on the default.
+- Evidence: unit `guide-focus-468` (empty Focus byte-identical per
+  stage; section placement), `guide-persona-468` (fake runner: base
+  system prompts + persona-keyed base keys; deleted persona falls back
+  to the Guide — Guide model, no Focus, Guide base key — and only a
+  persona list with no Guide at all throws), journey
+  `j468-guide-personas` (Duplicate + Focus via UI; redo-with creates a
+  pinned second review; two rows with emoji-only alternate + 960
+  geometry asserts; PR open routes to default; redo-with replacement;
+  bars; hunk prompts carry Focus on the alternate only; deleting the
+  duplicate keeps its review as a ghost row + ghost bar, and an Ask on
+  it records the Guide's model with a Focus-free prompt), tour frames
+  `personas-duplicate-editor`, `personas-redo-menu`,
+  `personas-start-two-rows`, `personas-alternate-bar`,
+  `personas-ghost-delete-confirm`, `personas-ghost-start-1440-light`,
+  `personas-ghost-bar-1440-light` at 1440 light,
+  side-by-sides in `test-results/468-build/` (incl. `sbs-ghost-*` next
+  to the closest mockup frames), large-demo hands-on in
+  `test-results/468-mockup/` log `468-hands-on.log`. Full gates not yet
+  run.
+- **Deleted guide persona (owner answer: keep separate, fall back to
+  the Guide):** no stored-shape change, no `DATA_FORMAT` bump. The
+  review keeps its `guidePersonaId` and its row; it never becomes a
+  default/Guide review and the default-path lookups are unaffected.
+  `guidePersonaForReview` resolves a missing persona to the Guide, so
+  every guide action (Re-do guide, go deeper, slower, Ask, Explain)
+  runs on the Guide's model with no Focus; base-session keys use the
+  resolved persona, so the orphan shares the Guide's base. The row and
+  the bar show 👻 with title/aria-label "by a deleted persona". The
+  delete confirm for a persona with N alternate reviews says "Its N
+  reviews stay; they'll use the Guide from now on." (singular for
+  one); with no reviews the confirm is unchanged. The Re-do with menu
+  on a ghost lists the remaining non-default guide personas (the
+  deleted one can't appear).
