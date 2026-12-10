@@ -96,6 +96,31 @@ export function PersonasSection({
 
   const driftById = new Map((forks ?? []).map((f) => [f.personaId, f.drifted] as const));
 
+  // Issue #468 ghost reviews: deleting a guide persona leaves its
+  // alternate reviews in place (they run as the Guide from then on).
+  // The delete confirm names how many stay. Null until the list lands
+  // (or when it fails): the confirm keeps its existing text.
+  const [reviewCounts, setReviewCounts] = useState<Map<string, number> | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .reviews()
+      .then((r) => {
+        if (cancelled) return;
+        const counts = new Map<string, number>();
+        for (const s of r.reviews ?? []) {
+          counts.set(s.guidePersonaId, (counts.get(s.guidePersonaId) ?? 0) + 1);
+        }
+        setReviewCounts(counts);
+      })
+      .catch(() => {
+        if (!cancelled) setReviewCounts(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const saveList = async (next: Persona[]): Promise<Settings> => {
     const saved = await api.saveSettings({ personas: next });
     onSaved(saved);
@@ -115,6 +140,19 @@ export function PersonasSection({
   const personaRemoved = (persona: Persona): void => {
     setConfirmRemove((open) => (open === persona.id ? null : open));
     setRemoving(null);
+  };
+
+  // Issue #468: the delete confirm for a persona that still owns
+  // alternate reviews says they stay and run as the Guide from now on.
+  const deleteDetail = (persona: Persona): string => {
+    const base = `Delete the “${persona.name}” persona? This can't be undone.`;
+    const n = reviewCounts?.get(persona.id) ?? 0;
+    if (n <= 0) return base;
+    const stay =
+      n === 1
+        ? "Its 1 review stays; it'll use the Guide from now on."
+        : `Its ${n} reviews stay; they'll use the Guide from now on.`;
+    return `${base} ${stay}`;
   };
 
   /**
@@ -267,7 +305,7 @@ export function PersonasSection({
                   onConfirm={() => remove(p)}
                   onDone={() => personaRemoved(p)}
                   formatError={(err) => `Couldn't delete ${p.name}: ${friendlyError(err)}`}
-                  detail={`Delete the “${p.name}” persona? This can't be undone.`}
+                  detail={deleteDetail(p)}
                   idleAriaLabel={`Delete ${p.name}`}
                   title={`Delete ${p.name}`}
                 />

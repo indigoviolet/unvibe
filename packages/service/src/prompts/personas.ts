@@ -267,15 +267,19 @@ export function reviewGuidePersonaId(snapshot: Pick<ReviewSnapshot, "review">): 
 }
 
 /**
- * The review's Guide persona definition from settings. Throws when the
- * list holds no such persona (a deleted persona breaks its reviews
- * loudly instead of silently writing with another voice); a disabled
- * one still resolves (the review already exists).
+ * The review's Guide persona definition from settings. When the stored
+ * persona is gone (deleted after its reviews were written), the review
+ * keeps its own persona id and row but runs as the built-in Guide
+ * (issue #468: the Guide's model, no Focus, the Guide's base session).
+ * A disabled persona still resolves (the review already exists). Throws
+ * only when even the Guide is missing from settings.
  */
 export function guidePersonaForReview(personas: Persona[], guidePersonaId: string): Persona {
   const found = personas.find((p) => p.id === guidePersonaId);
-  if (!found) throw new Error(`unknown guide persona "${guidePersonaId}" (its reviews need that persona in Settings)`);
-  return found;
+  if (found) return found;
+  const guide = personas.find((p) => p.id === GUIDE_PERSONA_ID);
+  if (!guide) throw new Error(`unknown guide persona "${guidePersonaId}" (and no Guide persona in Settings)`);
+  return guide;
 }
 
 /** Manifest shape: per forked file, the base file's hash when recorded. */

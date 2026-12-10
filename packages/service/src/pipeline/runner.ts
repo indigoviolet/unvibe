@@ -763,7 +763,10 @@ export class Pipeline {
           model,
           access: postureFor(settings),
           effort,
-          guidePersona: snapshot.review.guidePersonaId,
+          // Issue #468: the resolved Guide persona (a deleted stored id
+          // falls back to the Guide), so a ghost review shares the
+          // Guide's base session. Identical for every other review.
+          guidePersona: guide.id,
         }),
       )?.logSeq ?? 0;
     const variables = changeListVariable(this.wireDeps(), o.reviewId, o.template, o.variables, {
@@ -2230,7 +2233,8 @@ export class Pipeline {
       model: role.model,
       access: postureFor(settings),
       effort: role.effort,
-      guidePersona: snapshot.review.guidePersonaId,
+      // Issue #468: the resolved Guide persona — see runInFork.
+      guidePersona: guide.id,
     };
     const mcp = this.opts.mcp.issueSession(reviewId, `base-${reviewId}`, "session");
     const mcpServers = [{ name: "unvibe", url: `${this.mcpBaseUrl}${mcp.path}` }];
@@ -2351,6 +2355,8 @@ export class Pipeline {
       const snapshot = this.opts.reviews.getSnapshot(reviewId);
       if (snapshot) {
         const role = this.roleFor(effective, persona);
+        // Issue #468: the resolved Guide persona — see runInFork.
+        const guide = this.guideOf(effective, snapshot);
         this.opts.sessions.registerConversation(
           forked.session,
           {
@@ -2361,7 +2367,7 @@ export class Pipeline {
             model: role.model,
             access: postureFor(effective),
             effort: role.effort,
-            guidePersona: snapshot.review.guidePersonaId,
+            guidePersona: guide.id,
           },
           forked.viaFork,
         );
@@ -2460,7 +2466,8 @@ export class Pipeline {
       model: role.model,
       access: postureFor(effective),
       effort: role.effort,
-      guidePersona: snapshot.review.guidePersonaId,
+      // Issue #468: the resolved Guide persona — see runInFork.
+      guidePersona: guide.id,
     };
     const build = {
       key,

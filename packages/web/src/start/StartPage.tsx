@@ -2216,10 +2216,20 @@ export function SessionRow({
   const faded = s.prState === "merged" || s.prState === "closed";
   // Issue #468: an alternate review shows only its persona's emoji in
   // the row (full name in the hover title and accessible name); the
-  // default review shows nothing.
+  // default review shows nothing. A stored persona absent from loaded
+  // settings was deleted after its review was written: the row stays,
+  // marked with the 👻 ghost. Null personas (still loading, or the
+  // fetch failed) show no mark at all.
   const altPersona =
     s.guidePersonaId !== GUIDE_PERSONA_ID
       ? (personas ?? []).find((p) => p.id === s.guidePersonaId) ?? null
+      : null;
+  const ghost =
+    s.guidePersonaId !== GUIDE_PERSONA_ID && personas !== null && altPersona === null;
+  const altMark = altPersona
+    ? { emoji: altPersona.emoji, label: `by ${altPersona.name}` }
+    : ghost
+      ? { emoji: "\u{1F47B}", label: "by a deleted persona" }
       : null;
   // #352: failed rows offer Retry next to Remove (same hover/focus
   // reveal); it re-runs the failed ingest, then the row reads loading.
@@ -2245,16 +2255,16 @@ export function SessionRow({
             s.branch
           )}
           {s.currentVersion > 1 ? ` · v${s.currentVersion}` : ""}
-          {altPersona ? (
+          {altMark ? (
             <>
               {" · "}
               <span
                 role="img"
-                aria-label={`by ${altPersona.name}`}
-                title={`by ${altPersona.name}`}
+                aria-label={altMark.label}
+                title={altMark.label}
                 style={{ fontSize: 13 }}
               >
-                {altPersona.emoji}
+                {altMark.emoji}
               </span>
             </>
           ) : null}

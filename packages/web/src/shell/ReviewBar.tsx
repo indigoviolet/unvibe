@@ -83,11 +83,24 @@ export function ReviewBar({
   const snapshot = useReview((s) => s.snapshot);
   // Issue #468: an alternate review shows only its persona's emoji
   // after the PR link (full name in the hover title and accessible
-  // name); the default review shows nothing.
+  // name); the default review shows nothing. A stored persona absent
+  // from loaded settings was deleted after its review was written:
+  // the bar keeps its row, marked with the 👻 ghost.
   const personas = usePersonas();
   const altPersona =
     snapshot && !isDocumentReview(snapshot) && snapshot.review.guidePersonaId !== GUIDE_PERSONA_ID
       ? (personas ?? []).find((p) => p.id === snapshot.review.guidePersonaId) ?? null
+      : null;
+  const ghost =
+    snapshot !== null &&
+    !isDocumentReview(snapshot) &&
+    snapshot.review.guidePersonaId !== GUIDE_PERSONA_ID &&
+    personas !== null &&
+    altPersona === null;
+  const altMark = altPersona
+    ? { emoji: altPersona.emoji, label: `by ${altPersona.name}` }
+    : ghost
+      ? { emoji: "\u{1F47B}", label: "by a deleted persona" }
       : null;
   const ingestReady =
     (snapshot?.ingest.status ?? "ready") === "ready" && (snapshot?.version?.n ?? 0) >= 1;
@@ -216,15 +229,15 @@ export function ReviewBar({
           </>
         )}
         {/* Issue #468: alternate reviews show only the persona emoji. */}
-        {altPersona ? (
+        {altMark ? (
           <span
             role="img"
-            aria-label={`by ${altPersona.name}`}
-            data-tip={`by ${altPersona.name}`}
-            title={`by ${altPersona.name}`}
+            aria-label={altMark.label}
+            data-tip={altMark.label}
+            title={altMark.label}
             style={{ fontSize: 15, lineHeight: 1 }}
           >
-            {altPersona.emoji}
+            {altMark.emoji}
           </span>
         ) : null}
         {!isDocument && !STATIC_DEMO ? (
