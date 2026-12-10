@@ -144,9 +144,10 @@ UI); nothing below was edited by this pass.
 - Review bar (the only bar on a review per #141: home control first, then
   identity + version selector next to it per #120 + GitHub link-out + Debug
   icon + compact preview marker, [ Guide | Source ] pane toggles incl.
-  full-width source per #83, Comments + primary Submit; at narrow widths
-  the title gives way first and the selector never truncates; no Settings
-  gear) — met
+  full-width source per #83, Submit icon + pending count link (fixed
+  width; #466 removed the Comments menu and the Submit button); at narrow
+  widths the title gives way first and the selector never truncates; no
+  Settings gear) — met
   (`ReviewBar.tsx`, `AppShell.test.tsx`,
   `journeys/j245-reviewbar-pr.spec.ts`; old-version viewing removed in
   #427; `docs/screenshots/55-review.png`,
@@ -159,9 +160,9 @@ UI); nothing below was edited by this pass.
   `141-review-1440-dark.png`,
   `141-review-readonly-800-light.png`,
   `141-review-readonly-800-dark.png`).
-- Guide left / Source pane right (PR description + Diff tabs, Comments
-  menu), drag resize, arrow keys on handle — met (`e2e/diff.spec.ts`,
-  `journeys/j3-comments-submit.spec.ts`; walk shows pane + tabs).
+- Guide left / Source pane right (PR description + Diff + Submit N
+  tabs), drag resize, arrow keys on handle — met (`e2e/diff.spec.ts`,
+  `journeys/l17-submit-tab.spec.ts`; walk shows pane + tabs).
 - Docked ≥900px, overlay below — met (`App.tsx` responsive layout,
   covered by `guide.spec.ts` viewport cases).
 - Nothing lost when narrow (wrap/icons/pinned) — met (`diff.spec.ts`
@@ -888,19 +889,18 @@ needed (that deviation is closed, not added).
   expanding a row restores that thread — met (store
   `collapseAll`/`expandedThreads`, `ThreadCollapsedRow`, journey J273,
   visual-tour collapsed frames).
-- Comments menu (two counted tabs in the segmented control — Comments
-  (This review + On GitHub) and Outbox (#236; opening shows Comments,
-  the top-bar “N in Outbox” pill opens the Outbox tab); the sections keep
-  #226's disjoint hierarchy, counts, tags and fold/show-hide, posted
-  threads return to This review; jump, Outbox drafts + export Markdown
-  box with Copy (#223, hidden when the Outbox is empty), never posts;
-  lives in the review bar next to Submit since round 2, so it opens with
-  the source pane closed) — met (`comments/CommentsMenu.test.tsx`
-  tabs/counts/fold cases, `comments-service.spec.ts` “mark Outbox, edit
-  the draft, submit posts exactly one review”; branch-review tabs covered
-  by `journeys/j223-outbox.spec.ts`;
-  `journeys/j245-reviewbar-pr.spec.ts` “comments menu with source pane
-  closed”).
+- Submit tab (issue #466, replacing the old Comments menu + Outbox +
+  Submit panel): one comment box (the review body, server draft) over the
+  compact pending-inline list (file:line chip + first line, click jumps,
+  trash deletes), then the “Submit review” dropdown (Comment / Approve /
+  Request changes — picking one posts exactly one review, never a
+  top-level comment). The review bar keeps only a fixed-width icon +
+  count link opening the tab; the tab label carries the same count.
+  Outbox drafts are edited through the comments API (the menu's draft
+  box and the Markdown export box are gone; the data-reset export in
+  DataFormatNotice stays) — met (`shell/ReviewBar.test.tsx`,
+  `journeys/l17-submit-tab.spec.ts`, `journeys/l5-submit.spec.ts`,
+  tour frames `submit-empty/pending/menu/submitting/submitted/failed`).
 - Already on GitHub (issue #168) — met: existing review comments load
   with the review and reload on refresh (read-only `gh api`, stubbed in
   tests), render as collapsed read-only threads on their diff lines
@@ -2022,7 +2022,7 @@ no-queue/no-ctx 501 fallbacks, which never trigger in production wiring.
   diagrams/undo; expansions→links; open-as-page; read; contents; log +
   change lists + contributions + per-review shared-context debug page,
   issue #32).
-- M4 comments/submit — met (threads ×3, Comments menu + Outbox drafts,
+- M4 comments/submit — met (threads ×3, Submit tab + server box draft,
   suggested comments, author-gated description edit, one-review submit).
 - M5 versions — met (refresh mapping, the #427 timeline menu,
   hash-preserved hunk state, explain-since-X pass, rebase-no-change

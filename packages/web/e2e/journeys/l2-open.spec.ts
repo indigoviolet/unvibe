@@ -618,7 +618,10 @@ test.describe("L2 refresh that empties the diff", () => {
         await expect.soft(page.getByTestId("guide-empty-version")).toBeVisible({ timeout: 30_000 });
         await expect.soft(page.getByTestId("guide-empty-version-message")).toContainText("This review's diff is empty");
         // Submit stays available: existing work is not stranded.
-        await expect.soft(page.getByRole("button", { name: /Submit review/ })).toBeVisible();
+        // Issue #466 moved it to the Submit tab (this branch review has
+        // no PR, so the tab explains that instead of the form).
+        await page.getByRole("button", { name: "Open the Submit tab" }).click();
+        await expect.soft(page.locator("#submit")).toContainText("This branch has no PR", { timeout: 15_000 });
       });
     } finally {
       await svc2?.stop().catch(() => {});

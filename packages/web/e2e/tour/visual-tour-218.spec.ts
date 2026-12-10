@@ -70,7 +70,7 @@ async function checkFloating(page: Page, step: string): Promise<void> {
     Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0) - window.innerWidth);
   expect(overflow, `${step}: horizontal page overflow ${overflow}px`).toBeLessThanOrEqual(1);
   const bad = await page.evaluate(() => {
-    for (const sel of [".cmenu", ".fmenu", ".submit", "#pop", "#selbar", "#tip"]) {
+    for (const sel of [".fmenu", "#pop", "#selbar", "#tip"]) {
       for (const el of document.querySelectorAll(sel)) {
         if ((el as HTMLElement).hidden || getComputedStyle(el).display === "none") continue;
         const r = el.getBoundingClientRect();
@@ -161,17 +161,16 @@ for (const combo of tourCombos("tour218", COMBOS)) {
       await page.mouse.move(4, 4);
     }
 
-    // Comments menu.
-    await page.getByRole("button", { name: /Comments/ }).first().click();
-    await expect(page.locator(".cmenu")).toBeVisible();
-    await shot("menu-comments");
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".cmenu")).toHaveCount(0);
-
-    // Submit (review) panel.
-    await page.getByRole("button", { name: /Submit review/ }).first().click();
-    await expect(page.locator(".submit")).toBeVisible();
-    await shot("menu-review");
+    // Submit tab + kind dropdown (#466 replaced the Comments menu
+    // and the Submit panel).
+    await page.getByRole("button", { name: "Open the Submit tab" }).click();
+    await expect(page.locator("#submit textarea")).toBeVisible();
+    await shot("menu-submit-tab");
+    // The empty box disables Submit; write first so the menu opens.
+    await page.locator("#submit textarea").fill("Tour note.");
+    await page.getByRole("button", { name: "Submit review" }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await shot("menu-submit-kind");
     await page.keyboard.press("Escape");
 
     // Diff toolbar + file-filter menu.

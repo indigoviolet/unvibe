@@ -4018,6 +4018,8 @@ export const mockApi = {
     };
   },
 
+  updateSubmitBody: async () => ({ ok: true }),
+
   submitPreview: async () => ({ preview: buildMockPreview() }),
 
   prComments: async () => {

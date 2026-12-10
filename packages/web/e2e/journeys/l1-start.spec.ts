@@ -1145,22 +1145,22 @@ test.describe("L1 start page PR lists (service)", () => {
         Math.abs(iconMid!.iconMid - iconMid!.linkMid),
         `icon not centred in link: ${JSON.stringify(iconMid)}`,
       ).toBeLessThanOrEqual(1);
-      // #244: the boxed link matches the Comments button height.
+      // #244: the boxed link matches the Submit icon link height.
       const heights = await page.evaluate(() => {
         const barEl = document.getElementById("reviewbar");
         if (!barEl) return null;
         const link = barEl.querySelector('a[title="Open PR on GitHub"]');
-        const comments = barEl.querySelector('[data-cm=""]');
-        if (!link || !comments) return null;
+        const submit = barEl.querySelector('[data-submitlink]');
+        if (!link || !submit) return null;
         return {
           link: link.getBoundingClientRect().height,
-          comments: comments.getBoundingClientRect().height,
+          submit: submit.getBoundingClientRect().height,
         };
       });
       expect.soft(heights).not.toBeNull();
       expect.soft(
-        Math.abs(heights!.link - heights!.comments),
-        `boxed link height ${heights!.link} != Comments height ${heights!.comments}`,
+        Math.abs(heights!.link - heights!.submit),
+        `boxed link height ${heights!.link} != Submit link height ${heights!.submit}`,
       ).toBeLessThanOrEqual(1);
       await checkLayout(page, "j230-bar");
 
@@ -1378,8 +1378,7 @@ test.describe("L1 start page PR lists (service)", () => {
             ["history", '#reviewbar [data-testid="explain-menu-button"]'],
             ["debug", 'a[aria-label="Debug"]'],
             ["panes", ".seg"],
-            ["comments", '[data-cm=""]'],
-            ["submit", ".ra .ui-btn[data-variant='primary']"],
+            ["submit", "[data-submitlink]"],
           ];
           return sels.flatMap(([name, sel]) => {
             const n = el.querySelector(sel);
@@ -1389,7 +1388,7 @@ test.describe("L1 start page PR lists (service)", () => {
           });
         });
         expect.soft(boxes.map((b) => b.name)).toEqual(
-          expect.arrayContaining(["home", "github", "refresh", "panes", "comments", "submit"]),
+          expect.arrayContaining(["home", "github", "refresh", "panes", "submit"]),
         );
         const h = boxes[0]!.height;
         for (const b of boxes) expect.soft(Math.abs(b.height - h), `${b.name} height ${b.height} vs ${h}`).toBeLessThanOrEqual(1);
@@ -1424,7 +1423,7 @@ test.describe("L1 start page PR lists (service)", () => {
       });
     }
 
-    await test.step("one bar, home, comments with source closed, guide toggle, fits at 960 (#141 #83)", async () => {
+    await test.step("one bar, home, submit link with source closed, guide toggle, fits at 960 (#141 #83)", async () => {
       if (!svc) throw new Error("no service");
       const barId = await apiJson(svc, "POST", "/api/reviews", { repoId: barRepo, pr: 7502 }).then(
         (r) => (r.json as { review: { id: string } }).review.id,
@@ -1443,12 +1442,12 @@ test.describe("L1 start page PR lists (service)", () => {
       expect.soft(new URL(page.url()).pathname).toBe("/");
       await page.goBack();
       await expect.soft(page.locator("#reviewbar")).toBeVisible({ timeout: 30_000 });
-      // Comments menu opens with the source pane closed.
+      // The Submit icon link opens the Submit tab with the source pane closed.
       await page.locator("#toggleRight").click();
       await expect.soft(page.locator("#right")).toHaveClass(/hide/);
-      await page.locator('#reviewbar [data-cm=""]').click();
-      await expect.soft(page.locator("#reviewbar .cmenu")).toBeVisible();
-      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      await expect.soft(page.locator("#right")).not.toHaveClass(/hide/);
+      await expect.soft(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveAttribute("aria-selected", "true");
       // Issue #83: guide off, the source pane spans the window with no
       // drag handle; back on, the two-pane split returns.
       const guide = page.getByRole("button", { name: "Guide", exact: true });

@@ -20,7 +20,7 @@ import { REVEAL_EVENT } from "../source/diff/revealSource.js";
 import { OPEN_FILE_EVENT } from "../source/file/openFile.js";
 import { SourcePane } from "../source/SourcePane.js";
 import { WIDEN_EVENT } from "../source/diff/DiffView.js";
-import { SHOW_GUIDE_EVENT } from "./panes.js";
+import { SHOW_GUIDE_EVENT, openSubmitTab } from "./panes.js";
 import { TopBar } from "./TopBar.js";
 import { DemoBanner } from "./DemoBanner.js";
 
@@ -46,7 +46,7 @@ export function AppShell({ reviewId }: { reviewId: string }) {
   const [guideOpen, setGuideOpen] = useState(true);
   const [sourceOpen, setSourceOpen] = useState<boolean | null>(null); // null = follow width
   const [paneWidth, setPaneWidth] = useState<number>(() => defaultWidth());
-  const [tab, setTab] = useState<"desc" | "diff">("diff");
+  const [tab, setTab] = useState<"desc" | "diff" | "submit">("diff");
   const drag = useRef<{ x0: number; w0: number } | null>(null);
 
   const sourceVisible = sourceOpen ?? window.innerWidth >= DOCK_WIDTH;
@@ -165,6 +165,10 @@ export function AppShell({ reviewId }: { reviewId: string }) {
         sourceOpen={sourceVisible}
         onToggleGuide={toggleGuide}
         onToggleSource={toggleSource}
+        onOpenSubmit={() => {
+          setSourceOpen(true);
+          openSubmitTab();
+        }}
       />
       <DemoBanner reviewId={reviewId} />
       <div

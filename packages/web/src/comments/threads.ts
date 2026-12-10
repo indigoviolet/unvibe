@@ -53,6 +53,11 @@ export function outboxThreads(snapshot: ReviewSnapshot | null): Thread[] {
   ) as Thread[];
 }
 
+/** Issue #466: pending inline threads (the Submit tab list and the tab/bar counts). */
+export function inlinePendingThreads(snapshot: ReviewSnapshot | null): Thread[] {
+  return outboxThreads(snapshot).filter((t) => t.anchor.host.kind === "diff-line");
+}
+
 /** Submit count: Outbox threads + pending description edit. */
 export function pendingCount(snapshot: ReviewSnapshot | null): number {
   if (!snapshot) return 0;

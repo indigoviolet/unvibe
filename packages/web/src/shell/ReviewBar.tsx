@@ -38,8 +38,8 @@
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import { ingestStatusOf, isDocumentReview, jobCounts } from "@unvibe/shared";
-import { CommentsMenu } from "../comments/CommentsMenu.js";
 import { Jcount } from "./Jcount.js";
+import { inlinePendingThreads } from "../comments/threads.js";
 import { Icon } from "../components/Icon.js";
 import { api } from "../api/client.js";
 import { useReview } from "../state/store.js";
@@ -53,7 +53,6 @@ import { ExplainMenu } from "./ExplainMenu.js";
 import { RedoGuideButton } from "./RedoGuideButton.js";
 import { GuideCopyButton } from "../guide/GuideCopyButton.js";
 import { useReviewIdentity } from "./reviewIdentity.js";
-import { SubmitPanel } from "./SubmitPanel.js";
 import { STATIC_DEMO } from "../demo.js";
 
 export function ReviewBar({
@@ -62,12 +61,14 @@ export function ReviewBar({
   sourceOpen,
   onToggleGuide,
   onToggleSource,
+  onOpenSubmit,
 }: {
   reviewId: string;
   guideOpen: boolean;
   sourceOpen: boolean;
   onToggleGuide: () => void;
   onToggleSource: () => void;
+  onOpenSubmit: () => void;
 }): React.JSX.Element {
   const { short, prUrl, prState, reviewDecision } = useReviewIdentity(reviewId);
   const navigate = useNavigate();
@@ -89,6 +90,11 @@ export function ReviewBar({
   // region) so screen readers are not spammed on every change.
   const counts = jobCounts(snapshot?.jobs ?? []);
   const showJobs = ingestReady && counts.running + counts.queued > 0;
+  // Issue #466: the review bar's only review action is the fixed-width
+  // Submit link (icon + pending-inline count, no words). Fixed width so
+  // the Guide|Source segment never shifts when the count appears or
+  // disappears. Hidden on document reviews, which have no PR to submit.
+  const submitCount = inlinePendingThreads(snapshot).length;
   // #241: Refresh lives here now (moved from the diff toolbar). Same
   // handler/check/banner as before; hidden for document reviews, which
   // never had it. Tooltip says it pulls new commits from GitHub (#420).
@@ -263,8 +269,19 @@ export function ReviewBar({
       <span className="ra">
         {/* Reset demo lives in the demo banner on the static demo (issue
             #341), not here — one copy only. */}
-        <CommentsMenu reviewId={reviewId} />
-        <SubmitPanel reviewId={reviewId} primary />
+        {!isDocument ? (
+          <button
+            className="racount"
+            type="button"
+            data-submitlink=""
+            title="Open the Submit tab"
+            aria-label={submitCount > 0 ? `Open the Submit tab, ${submitCount} pending` : "Open the Submit tab"}
+            onClick={onOpenSubmit}
+          >
+            <Icon name="comment" />
+            {submitCount > 0 ? <span className="mono">{submitCount > 99 ? "99+" : submitCount}</span> : null}
+          </button>
+        ) : null}
         {showJobs ? <Jcount reviewId={reviewId} counts={counts} /> : null}
       </span>
     </div>

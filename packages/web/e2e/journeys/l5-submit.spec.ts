@@ -1,4 +1,4 @@
-// covers: comments, Outbox and Submit — line comments, reload survival, submit posts, outbox export, ask-thread polish, inline-confirm removes
+// covers: comments and Submit tab — line comments, reload survival, submit posts, outbox API export, ask-thread polish, inline-confirm removes
 /**
  * L5 — Comments, Outbox, Submit and thread polish behaviour (#363 package C).
  *
@@ -6,7 +6,7 @@
  * posting exactly one review, a second submit posting nothing new, new
  * reviews hiding existing GitHub comments until the filter (#296), the
  * submit mix (accepted suggestion + own comment + reply as one review),
- * a branch comment in the Outbox by default with Markdown export, Ask
+ * a branch comment in the Outbox by default with Submit refusing without a PR, Ask
  * threads toggling into the Outbox with only the reviewer comment
  * (#339), draft edit/close/reopen/delete, gutter digits and the added
  * file dropping its empty column (#261), drafts surviving re-renders,
@@ -283,18 +283,19 @@ test.describe("L5 comments and submit on a scratch PR", () => {
       await expect.soft(page.locator(`[id="F-${appKey}"] .ithread[data-thread]`, { hasText: "Why 2 and not 3?" })).toBeVisible({ timeout: 10_000 });
     });
 
-    await test.step("edit the description, submit: the preview shows only the marked thread", async () => {
+    await test.step("edit the description, submit: the tab lists only the marked thread", async () => {
       await page.locator('#right [role="tab"]').getByText("PR description").click();
       await expect.soft(page.locator("#right #d-p1")).toBeVisible();
       await page.locator("#right [data-descedit]").click();
       await page.locator("#right #descEdit").fill("First paragraph of the PR body. Edited by the reviewer.");
       await page.locator("#right [data-descsave]").click();
       await expect.soft(page.locator("#right")).toContainText("Edited · goes to GitHub");
-      await page.locator("#submitSlot [data-submit]").click();
-      const panel = page.locator("#submitSlot .submit");
-      await expect.soft(panel).toContainText("Why 2 and not 3?", { timeout: 10_000 });
-      await panel.locator("[data-submitgo]").click();
-      await expect.soft(panel).toContainText("Review posted", { timeout: 30_000 });
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      await expect.soft(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toContainText("Submit 1");
+      await expect.soft(page.locator("#submit .ob-item", { hasText: "Why 2 and not 3?" })).toBeVisible({ timeout: 10_000 });
+      await page.getByRole("button", { name: "Submit review" }).click();
+      await page.getByRole("menuitem", { name: "Comment" }).click();
+      await expect.soft(page.locator("#submit")).toContainText("Review posted", { timeout: 30_000 });
     });
 
     await test.step("exactly one POST reached GitHub; reads don't count", async () => {
@@ -316,22 +317,14 @@ test.describe("L5 comments and submit on a scratch PR", () => {
     });
 
     await test.step("an immediate second submit posts nothing new", async () => {
-      await page.locator("#submitSlot [data-submit]").click().catch(() => {});
-      const panel2 = page.locator("#submitSlot .submit");
-      // Settle on the panel, not a sleep (#363 B2): the preview reloads
-      // and lands with nothing left to post — either the go button is
-      // gone/disabled or the done banner shows.
-      const go2 = panel2.locator("[data-submitgo]");
-      await expect
-        .soft.poll(async () => {
-          if ((await panel2.getByText("Review posted").count()) > 0) return "done";
-          if ((await go2.count()) === 0) return "gone";
-          return (await go2.isDisabled()) ? "disabled" : "ready";
-        }, { timeout: 15_000 })
-        .not.toBe("ready");
-      if ((await go2.count()) > 0 && !(await go2.isDisabled())) {
-        await go2.click().catch(() => {});
-      }
+      await page.getByRole("button", { name: "Back to the description" }).click();
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      // Settle on the tab, not a sleep (#363 B2): posted threads are
+      // marked and the box draft cleared, so the tab lands empty with
+      // the action disabled.
+      const go2 = page.getByRole("button", { name: "Submit review" });
+      await expect.soft(go2).toBeDisabled({ timeout: 15_000 });
+      await expect.soft(page.locator("#submit .ob-item")).toHaveCount(0);
       // Still exactly one POST: the retry posts nothing twice.
       expect.soft(postCount(logDir, 1)).toBe(1);
     });
@@ -350,16 +343,13 @@ test.describe("L5 comments and submit on a scratch PR", () => {
 
     await openReview(page);
 
-    await test.step("hidden by default: no thread in the diff, the menu section folds", async () => {
+    await test.step("hidden by default: no thread in the diff", async () => {
+      // The old Comments menu (with its On GitHub section) is gone
+      // (issue #466): existing comments surface only through the diff.
       await expect.soft(page.locator("#gh-thread-9001")).toHaveCount(0);
-      await page.locator('#reviewbar [data-cm=""]').click();
-      const menu = page.locator(".cmenu");
-      await expect.soft(menu.locator("[data-ghhead]")).toContainText("hidden");
-      await expect.soft(menu.locator('[data-ghjump="9001"]')).toHaveCount(0);
-      await page.keyboard.press("Escape");
     });
 
-    await test.step("the filter reveals them in the diff and the menu jumps back", async () => {
+    await test.step("the filter reveals them in the diff", async () => {
       await page.getByRole("button", { name: "Review filters" }).click();
       await page.getByRole("menuitemcheckbox", { name: /GitHub comments/ }).click();
       const thread = page.locator("#gh-thread-9001");
@@ -367,35 +357,6 @@ test.describe("L5 comments and submit on a scratch PR", () => {
       await expect.soft(thread).toContainText("teammate · 2 comments");
       await thread.getByRole("button", { name: "Expand comments from teammate" }).click();
       await expect.soft(thread).toContainText("does helper need to handle zero?");
-      // ...and in the comments menu, where the item jumps back to the thread.
-      await page.locator('#reviewbar [data-cm=""]').click();
-      const menu = page.locator(".cmenu");
-      await expect.soft(menu.locator('[data-ghjump="9001"]')).toBeVisible();
-      await menu.locator('[data-ghjump="9001"]').click();
-      await expect.soft(menu).toHaveCount(0);
-      await expect.soft(thread).toContainText("does helper need to handle zero?");
-    });
-
-    await test.step("existing comments read only under their own menu heading", async () => {
-      await page.locator('#reviewbar [data-cm=""]').click();
-      const menu = page.locator(".cmenu");
-      await expect.soft(menu).toContainText("On GitHub");
-      await expect.soft(menu).toContainText("teammate · 2 comments");
-      await expect.soft(menu).toContainText("does helper need to handle zero?");
-      await page.keyboard.press("Escape");
-    });
-
-    await test.step("the section heading restores hidden threads without the filter menu", async () => {
-      await page.getByRole("button", { name: "Review filters" }).click();
-      await page.getByRole("menuitemcheckbox", { name: /GitHub comments/ }).click();
-      await expect.soft(page.locator("#gh-thread-9001")).toHaveCount(0);
-      await page.locator('#reviewbar [data-cm=""]').click();
-      const menu = page.locator(".cmenu");
-      await expect.soft(menu.locator("[data-ghhead]")).toContainText("hidden");
-      await menu.locator("[data-ghhead]").click();
-      await expect.soft(menu.locator('[data-ghjump="9001"]')).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect.soft(page.locator("#gh-thread-9001")).toBeVisible({ timeout: 10_000 });
     });
 
     await test.step("remembered with the review: still shown after reload", async () => {
@@ -529,15 +490,18 @@ test.describe("L5 submit mix on the demo", () => {
     });
 
     await test.step("submit posts the mix as exactly one review through the fake", async () => {
-      await page.locator("#submitSlot [data-submit]").click();
-      const panel = page.locator("#submitSlot .submit");
-      await expect.soft(panel).toContainText("My own note on this hunk.", { timeout: 15_000 });
-      await panel.locator("[data-submitgo]").click();
-      await expect.soft(panel).toContainText("Review posted", { timeout: 60_000 });
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      await expect.soft(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toContainText("Submit 3");
+      await expect.soft(page.locator("#submit .ob-item", { hasText: "My own note on this hunk." })).toBeVisible({ timeout: 15_000 });
+      await page.getByRole("button", { name: "Submit review" }).click();
+      await page.getByRole("menuitem", { name: "Comment" }).click();
+      await expect.soft(page.locator("#submit")).toContainText("Review posted", { timeout: 60_000 });
       const posted = JSON.parse(readFileSync(path.join(logDir, "review-stdin.json"), "utf8")) as {
+        event: string;
         comments: { body: string }[];
       };
       const bodies = posted.comments.map((c) => c.body).join("\n");
+      expect.soft(posted.event).toBe("COMMENT");
       expect.soft(bodies).toContain("My own note on this hunk.");
       expect.soft(posted.comments.length).toBeGreaterThanOrEqual(2);
       // POST-only: the fake `gh` was the one called, exactly once.
@@ -548,10 +512,10 @@ test.describe("L5 submit mix on the demo", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Branch-review service: Outbox marking + Markdown export (no PR).
+// Branch-review service: Outbox marking + Submit without a PR.
 // ---------------------------------------------------------------------------
 
-test.describe("L5 outbox export on a branch review", () => {
+test.describe("L5 branch review without a PR", () => {
   let repoDir = "", dataDir = "", fakeBin = "";
   let svc: RunningService | null = null;
   let reviewId = "";
@@ -580,10 +544,9 @@ test.describe("L5 outbox export on a branch review", () => {
     for (const d of [repoDir, dataDir, fakeBin]) rmSync(d, { recursive: true, force: true });
   });
 
-  test("branch comment is in the Outbox by default and exports as Markdown", async ({ page, context }) => {
+  test("branch comment is in the Outbox by default; Submit refuses without a PR", async ({ page }) => {
     test.setTimeout(60_000);
     if (!svc) throw new Error("no service");
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
     await expect(page.locator(`[id="F-${appKey}"]`)).toBeVisible({ timeout: 60_000 });
 
@@ -609,57 +572,22 @@ test.describe("L5 outbox export on a branch review", () => {
       expect.soft(body.markdown).toContain("Branch-only thought");
     });
 
-    await test.step("the menu tabs count Comments vs Outbox; the jump returns to the thread", async () => {
-      // The menu has two counted tabs (#236): the Comments tab holds This
-      // review and On GitHub, the Outbox tab the marked comment with its
-      // draft and the export box.
-      await page.locator('#reviewbar [data-cm=""]').click();
-      const menu = page.locator(".cmenu");
-      await expect.soft(menu.locator('[data-cmtab="comments"]')).toContainText("Comments 0");
-      await expect.soft(menu.locator('[data-cmtab="outbox"]')).toContainText("Outbox 1");
-      await expect.soft(menu.locator('[data-cmsec="review"]')).toHaveAttribute("aria-label", "This review, 0 comments");
-      await expect.soft(menu.locator('[data-cmsec="review"]')).toContainText("Everything is marked in the Outbox tab.");
-      await expect.soft(menu.locator('[data-cmsec="outbox"]')).toHaveCount(0);
-      await expect.soft(menu.locator('[data-cmsec="github"]')).toHaveAttribute("aria-label", "On GitHub, 0 threads");
-      await expect.soft(menu.locator('[data-cmsec="github"]')).toContainText("No review comments on GitHub yet.");
-      await menu.locator('[data-cmtab="outbox"]').click();
-      await expect.soft(menu.locator('[data-cmsec="outbox"]')).toHaveAttribute("aria-label", "Outbox, 1 comments");
-      await expect.soft(menu.locator('[data-cmsec="outbox"]')).toContainText("Branch-only thought");
-      // Entries under a file group show only their line, not the file again
-      // (the export box below keeps the full anchor by design, #223).
-      await expect.soft(menu.locator('[data-cmsec="outbox"] .cmgroup')).toHaveText("src/app.py");
-      await expect.soft(menu.locator('[data-cmsec="outbox"] [data-cjump]')).toContainText(":2");
-      await expect.soft(menu.locator('[data-cmsec="outbox"] [data-cjump]')).not.toContainText("src/app.py:2");
-      const thread = page.locator(`[id="F-${appKey}"] .ithread[data-thread]`, { hasText: "Branch-only thought" });
-      await menu.locator("[data-cjump]").first().click();
-      await expect.soft(thread).toBeVisible({ timeout: 10_000 });
+    await test.step("the Submit tab explains there is nothing to submit to on a branch", async () => {
+      // Branches have no PR: the tab shows the no-PR notice instead of
+      // the form (issue #466), while the tab label still counts the
+      // pending inline thread.
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      await expect.soft(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toContainText("Submit 1");
+      await expect.soft(page.locator("#submit")).toContainText("This branch has no PR", { timeout: 10_000 });
     });
 
-    await test.step("the export box copies; removing returns the thread to This review", async () => {
-      await page.locator('#reviewbar [data-cm=""]').click();
-      await page.locator('.cmenu [data-cmtab="outbox"]').click();
-      const menu = page.locator(".cmenu");
-      const box = menu.locator("[data-outbox-md]");
-      await expect.soft(box).toBeVisible({ timeout: 10_000 });
-      await expect.soft(box).toContainText("Branch-only thought");
-      await menu.locator("[data-copy-outbox]").click();
-      await expect.soft(page.locator("body")).toContainText("Copied the Outbox Markdown", { timeout: 5_000 }).catch(() => {});
-      const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-      if (clip) expect.soft(clip).toContain("Branch-only thought");
-      // Removing from the Outbox returns the thread to This review and hides
-      // the export box; the tab counts still add up to the one thread.
-      await page.locator(".cmenu [data-cmclose]").click();
+    await test.step("removing clears the pending count", async () => {
+      // Back on the Diff tab: the Submit tab unmounts the diff threads.
+      await page.locator('#right [role="tab"]').getByText("Diff").click();
       const thread = page.locator(`[id="F-${appKey}"] .ithread[data-thread]`, { hasText: "Branch-only thought" });
       await thread.getByRole("button", { name: "Remove from the Outbox" }).click();
       await expect.soft(thread.getByRole("button", { name: "Add to Outbox" })).toBeVisible({ timeout: 10_000 });
-      await page.locator('#reviewbar [data-cm=""]').click();
-      await expect.soft(page.locator('.cmenu [data-cmtab="comments"]')).toContainText("Comments 1");
-      await expect.soft(page.locator('.cmenu [data-cmtab="outbox"]')).toContainText("Outbox 0");
-      await expect.soft(page.locator('.cmenu [data-cmsec="review"]')).toHaveAttribute("aria-label", "This review, 1 comments");
-      await expect.soft(page.locator('.cmenu [data-cmsec="review"]')).toContainText("Branch-only thought");
-      await page.locator('.cmenu [data-cmtab="outbox"]').click();
-      await expect.soft(page.locator(".cmenu [data-outbox-md]")).toHaveCount(0);
-      await expect.soft(page.locator('.cmenu [data-cmsec="outbox"]')).toContainText("Nothing in the Outbox yet.");
+      await expect.soft(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveText("Submit");
       const empty = await apiJson(svc!, "GET", `/api/reviews/${reviewId}/outbox`);
       expect.soft((empty.json as unknown as { count: number }).count).toBe(0);
     });
@@ -1228,6 +1156,7 @@ test.describe("L5 comment edges, gutter and drafts on a scratch PR", () => {
   }
 
   test("comment again via toolbar, edit draft, close and reopen, then delete", async ({ page }) => {
+    test.setTimeout(60_000);
     await openReview(page);
 
     await test.step("a second comment on the same line goes through the toolbar as its own thread", async () => {
@@ -1251,24 +1180,29 @@ test.describe("L5 comment edges, gutter and drafts on a scratch PR", () => {
       await expect.soft(thread).toContainText("First version of this note.");
     });
 
-    await test.step("edit the Outbox draft on the menu; it persists across reopen", async () => {
-      await page.locator('#reviewbar [data-cm=""]').click();
-      await page.locator('.cmenu [data-cmtab="outbox"]').click();
-      const draft = page.locator(".cmenu .cm-entry", { hasText: "First version of this note." }).locator("textarea").first();
-      await expect.soft(draft).toBeVisible({ timeout: 10_000 });
-      await draft.fill("Edited version of this note.");
-      await page.waitForResponse(
-        (r) => r.url().includes("/comments/") && r.request().method() === "PATCH" && r.ok(),
-        { timeout: 10_000 },
+    await test.step("edit the Outbox draft; the Submit list shows the edit", async () => {
+      // Drafts are stored server-side (PATCH …/comments); the Submit
+      // tab's compact list renders the draft's first line, so editing
+      // the draft updates the row.
+      const snapRes = await apiJson(service(), "GET", `/api/reviews/${reviewId}`);
+      const anns = (snapRes.json as { annotations?: { id: string; replies?: { blocks?: { text?: string }[] }[] }[] }).annotations ?? [];
+      const target = anns.find((a) =>
+        (a.replies ?? []).some((r) => (r.blocks ?? []).some((b) => (b.text ?? "").includes("First version of this note."))),
       );
-      await page.keyboard.press("Escape");
-      await page.locator('#reviewbar [data-cm=""]').click();
-      await page.locator('.cmenu [data-cmtab="outbox"]').click();
-      await expect.soft(page.locator(".cmenu .cm-entry", { hasText: "Edited version of this note." }).locator("textarea").first()).toHaveValue("Edited version of this note.");
-      await page.keyboard.press("Escape");
+      expect(target).toBeTruthy();
+      const patched = await apiJson(service(), "PATCH", `/api/reviews/${reviewId}/comments/${target!.id}`, {
+        draft: "Edited version of this note.",
+      });
+      expect(patched.status).toBe(200);
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      await expect.soft(page.locator("#submit .ob-item", { hasText: "Edited version of this note." })).toBeVisible({
+        timeout: 10_000,
+      });
     });
 
     await test.step("close leaves the comment icon; clicking the line reopens; delete clears both", async () => {
+      // Back on the Diff tab: the Submit tab unmounts the diff threads.
+      await page.locator('#right [role="tab"]').getByText("Diff").click();
       const openThread = page.locator(`[id="F-${appKey}"] .ithread[data-thread]`, { hasText: "First version of this note." });
       await expect.soft(openThread).toBeVisible({ timeout: 10_000 });
       await openThread.getByRole("button", { name: "Close" }).click();

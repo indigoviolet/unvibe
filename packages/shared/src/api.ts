@@ -636,6 +636,13 @@ interface ReviewSnapshotBase {
    */
   existingComments?: ExistingReviewComment[];
   /**
+   * Issue #466: the Submit tab's comment-box draft (the review body).
+   * Stored server-side so it survives reloads; posted as the review
+   * body when the Submit request carries no explicit body. Absent =
+   * empty box. Optional, so pre-#466 snapshots stay readable.
+   */
+  submitBody?: string;
+  /**
    * Issue #351: read-only cache of PR conversation (issue-comment)
    * remarks, refreshed with the existing-comments ingest on PR reviews
    * (best effort). The explain pass matches them to the delta by time.
@@ -1496,6 +1503,17 @@ export interface SubmitReviewRequest {
   expectedCount?: number;
   /** M6: return the preview without posting (Submit panel). */
   dryRun?: boolean;
+  /**
+   * Issue #466: the review kind to post. The Submit tab always posts one
+   * review; the box text is the body and the kind comes from here.
+   * Absent means COMMENT.
+   */
+  event?: "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
+  /**
+   * Issue #466: the Submit tab's comment box (the review body).
+   * Absent means the stored `submitBody` draft, if any.
+   */
+  body?: string;
 }
 
 /** M6: where one Outbox thread lands on GitHub (PRD §4.8, §4.12). */

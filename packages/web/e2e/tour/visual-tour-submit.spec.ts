@@ -14,7 +14,7 @@
  * Slim set: 1440px light Default plus the `tour-matrix.ts` named keeps;
  * the full matrix runs with `UNVIBE_TOUR_MATRIX=full`.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +24,15 @@ import { checkLayout } from "../layout-check.js";
 import { hoverFresh } from "../hover-fresh.js";
 import { selectText } from "../select-text.js";
 import { SERVICE_ENTRY, startService, type RunningService } from "../service-harness.js";
-import { apiJson, createDemoReview, createSeededDemoReview } from "../journeys/journey-helpers.js";
+import {
+  apiJson,
+  createDemoReview,
+  createScratchReview,
+  createSeededDemoReview,
+  makeScratchRepo,
+  realGitPath,
+  writeFakeGitOffline,
+} from "../journeys/journey-helpers.js";
 
 const SHOTS = fileURLToPath(new URL("../../visual-tour", import.meta.url));
 
@@ -619,3 +627,180 @@ for (const combo of [{ name: "1440-light", width: 1440, dark: false }] as const)
     await shot(page, "polish-cited-list", suffix);
   });
 }
+
+
+// ---------------------------------------------------------------------------
+// Submit tab frames (issue #466): the tab at 1440px light Default only —
+// empty, pending, menu open (hovering Approve), submitting, submitted,
+// failed. Behaviour lives in `e2e/journeys/l7-submit-tab.spec.ts`; this
+// file keeps just enough asserts to prove each framed state.
+// ---------------------------------------------------------------------------
+
+// NOTE: the fake `gh` below is built with string concatenation, not a
+// shell heredoc, because this file is itself assembled by scripts.
+function ghScript466(logDir: string, headSha: string, extra: string): string {
+  const lines = [
+    "#!/bin/sh",
+    'LOG="' + logDir + '"',
+    'mkdir -p "$LOG"',
+    'printf \'%s\\n\' "$*" >> "$LOG/calls.log"',
+    'if [ "$1" = "pr" ] && [ "$2" = "view" ]; then',
+    '  echo \'{"title":"Tour PR","body":"First paragraph.","author":{"login":"author"},"state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"feature","headRefOid":"' +
+      headSha +
+      '"}\'',
+    "  exit 0",
+    "fi",
+    'if [ "$1" = "api" ] && [ "$2" = "user" ]; then echo \'{"login":"author"}\'; exit 0; fi',
+    'case "$*" in *pulls/1/comments*) echo \'[]\'; exit 0 ;; esac',
+    'case "$*" in *"pulls/1/reviews -X POST"*)',
+    extra,
+    '  cat > "$LOG/review-stdin.json"; echo \'{"html_url":"https://example.invalid/pr/1"}\'; exit 0 ;; esac',
+    'case "$*" in *pulls/1/reviews*) echo \'[]\'; exit 0 ;; esac',
+    'if [ "$1" = "pr" ] && [ "$2" = "edit" ]; then echo \'{}\'; exit 0; fi',
+    'echo "fake gh: unexpected call: $*" >&2; exit 1',
+  ];
+  return lines.join("\n") + "\n";
+}
+
+test.describe("Submit tab frames (#466)", () => {
+  const appKey466 = "src-app.py";
+
+  function writeFakeGhTour466(binDir: string, logDir: string, headSha: string, mode: "ok" | "sleep" | "refuse"): void {
+    const extra =
+      mode === "refuse"
+        ? '  echo "fake gh: refusing post" >&2; exit 1'
+        : mode === "sleep"
+          ? "  sleep 2"
+          : "  :";
+    writeFileSync(path.join(binDir, "gh"), ghScript466(logDir, headSha, extra), { mode: 0o755 });
+  }
+
+  async function boot466(sleep: boolean): Promise<{ svc: RunningService; reviewId: string; dirs: string[] }> {
+    const repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-466tour-repo-"));
+    const repo = await makeScratchRepo(repoDir);
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-466tour-data-"));
+    const logDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-466tour-gh-"));
+    const fakeBin = path.dirname(logDir);
+    writeFakeGhTour466(fakeBin, logDir, repo.headSha, sleep ? "sleep" : "ok");
+    writeFakeGitOffline(fakeBin, realGitPath());
+    const fakeShell = path.join(fakeBin, "fakeshell");
+    writeFileSync(fakeShell, `#!/bin/sh\nprintf "__UNVIBE_PATH_START__%s__UNVIBE_PATH_END__\\n" "${fakeBin}:$PATH"\n`, {
+      mode: 0o755,
+    });
+    const svc = await startService(dataDir, {
+      agent: "none",
+      label: "submit-frames",
+      extraEnv: { SHELL: fakeShell, PATH: `${fakeBin}${path.delimiter}${process.env.PATH ?? ""}` },
+    });
+    const reviewId = await createScratchReview(svc, repoDir, { pr: 1 });
+    return { svc, reviewId, dirs: [repoDir, dataDir, logDir] };
+  }
+
+  async function openSubmit466(
+    page: import("@playwright/test").Page,
+    svc: RunningService,
+    reviewId: string,
+  ): Promise<void> {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
+    await expect(page.locator(`[id="F-${appKey466}"]`)).toBeVisible({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Open the Submit tab" }).click();
+    await expect(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  }
+
+  async function addInline466(page: import("@playwright/test").Page, line: number, text: string): Promise<void> {
+    await page.locator(`[id="L-${appKey466}-${line}"] td.n.new`).click();
+    const slot = page.locator(`[id="F-${appKey466}"] .ithread[data-pending-thread]`);
+    await expect(slot).toBeVisible();
+    await slot.locator("textarea").fill(text);
+    await slot.getByRole("button", { name: "Save" }).click();
+    await expect(page.locator(`[id="F-${appKey466}"] .ithread[data-thread]`, { hasText: text })).toBeVisible({
+      timeout: 10_000,
+    });
+  }
+
+  test("submit tab: empty, pending, menu, submitting, submitted", async ({ page }) => {
+    test.setTimeout(300_000);
+    const { svc, reviewId, dirs } = await boot466(true);
+    try {
+      await openSubmit466(page, svc, reviewId);
+      await checkLayout(page, "submit-empty");
+      await shot(page, "submit-empty", "1440-light");
+
+      await page.locator('#right [role="tab"]').getByText("Diff").click();
+      await addInline466(page, 2, "Why 2 and not 3?");
+      await addInline466(page, 5, "Helper looks good.");
+      await openSubmit466(page, svc, reviewId);
+      await page.locator("#submit textarea").fill("Overall this looks right.");
+      await expect(page.locator("#submit .ob-item")).toHaveCount(2);
+      await checkLayout(page, "submit-pending");
+      await shot(page, "submit-pending", "1440-light");
+
+      await page.getByRole("button", { name: "Submit review" }).click();
+      await expect(page.getByRole("menu")).toBeVisible();
+      // Hover without scrolling: hoverFresh's scrollIntoViewIfNeeded
+      // shifts this short pane (the menu is already fully visible, so a
+      // real pointer never scrolls here). boundingBox + mouse.move stay put.
+      const approveBox = await page.getByRole("menuitem", { name: "Approve" }).boundingBox();
+      expect(approveBox).not.toBeNull();
+      await page.mouse.move(approveBox!.x + approveBox!.width / 2, approveBox!.y + approveBox!.height / 2);
+      await expect(page.getByRole("menuitem", { name: "Approve" })).toBeVisible();
+      await checkLayout(page, "submit-menu");
+      await shot(page, "submit-menu", "1440-light");
+
+      await page.getByRole("menuitem", { name: "Approve" }).click();
+      await expect(page.locator("#submit")).toContainText("Approving…", { timeout: 15_000 });
+      await checkLayout(page, "submit-submitting");
+      await shot(page, "submit-submitting", "1440-light");
+
+      await expect(page.locator("#submit")).toContainText("Review posted", { timeout: 30_000 });
+      await checkLayout(page, "submit-submitted");
+      await shot(page, "submit-submitted", "1440-light");
+    } finally {
+      await svc.stop().catch(() => {});
+      for (const d of dirs) rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  test("submit tab: failed", async ({ page }) => {
+    test.setTimeout(300_000);
+    const repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-466tour-repo-"));
+    const repo = await makeScratchRepo(repoDir);
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-466tour-data-"));
+    const logDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-466tour-gh-"));
+    const fakeBin = path.dirname(logDir);
+    writeFakeGhTour466(fakeBin, logDir, repo.headSha, "refuse");
+    writeFakeGitOffline(fakeBin, realGitPath());
+    const fakeShell = path.join(fakeBin, "fakeshell");
+    writeFileSync(fakeShell, `#!/bin/sh\nprintf "__UNVIBE_PATH_START__%s__UNVIBE_PATH_END__\\n" "${fakeBin}:$PATH"\n`, {
+      mode: 0o755,
+    });
+    const svc = await startService(dataDir, {
+      agent: "none",
+      label: "submit-frames-fail",
+      extraEnv: { SHELL: fakeShell, PATH: `${fakeBin}${path.delimiter}${process.env.PATH ?? ""}` },
+    });
+    try {
+      const reviewId = await createScratchReview(svc, repoDir, { pr: 1 });
+      await openSubmit466(page, svc, reviewId);
+      await page.locator("#submit textarea").fill("Overall this looks right.");
+      // Seed the two pending rows first: the failed frame shows the
+      // nothing-lost state (box text + rows still listed).
+      await page.locator('#right [role="tab"]').getByText("Diff").click();
+      await addInline466(page, 2, "Why 2 and not 3?");
+      await addInline466(page, 5, "Helper looks good.");
+      await openSubmit466(page, svc, reviewId);
+      await page.getByRole("button", { name: "Submit review" }).click();
+      await page.getByRole("menuitem", { name: "Comment" }).click();
+      await expect(page.locator("#submit")).toContainText("Couldn't submit", { timeout: 30_000 });
+      await checkLayout(page, "submit-failed");
+      await shot(page, "submit-failed", "1440-light");
+    } finally {
+      await svc.stop().catch(() => {});
+      for (const d of [repoDir, dataDir, logDir]) rmSync(d, { recursive: true, force: true });
+    }
+  });
+});
