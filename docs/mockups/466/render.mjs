@@ -1,3 +1,4 @@
+/*global console process */
 // Render PNGs for docs/mockups/466 round 3 (issue #466, Submit tab B3).
 // Usage: node render.mjs  (run from docs/mockups/466/)
 // One Playwright process only — check `pgrep -f "node .*/.bin/playwright"`
