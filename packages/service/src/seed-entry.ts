@@ -10,7 +10,7 @@
  * (plain CJS, no types needed) after `mise run build`.
  */
 export { migrate } from "./store/migrate.js";
-export { saveVersionFiles } from "./versions/files.js";
+export { loadVersionFiles, saveVersionFiles } from "./versions/files.js";
 export {
   deriveReviewSummary,
   titleFor,
