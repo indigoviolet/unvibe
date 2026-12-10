@@ -84,6 +84,9 @@ const PERSONA = {
   provider: "codex",
   model: "codex-persona-model",
   enabled: true,
+  guideCapable: false,
+  focus: "",
+  emoji: "🦉",
 };
 
 type App = Awaited<ReturnType<typeof createApp>>;

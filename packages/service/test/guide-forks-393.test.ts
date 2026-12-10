@@ -517,18 +517,27 @@ describe("re-do with persona + prompt-forks endpoint (fake runner)", () => {
       } as never);
       expect(ctx.reviews.getSnapshot(reviewId)?.review.id).toBe(reviewId);
 
-      // Re-do with Tutor: same delete + create, the new review records it.
+      // Re-do with Tutor: the original stays untouched; a new review
+      // records Tutor (at most one review per persona per source).
       const ok = await redo(reviewId, { personaId: "tutor" });
       expect(ok.statusCode).toBe(202);
       const created = ok.json() as ReviewSnapshot;
       expect(created.review.id).not.toBe(reviewId);
       expect(created.review.guidePersonaId).toBe("tutor");
-      expect(ctx.reviews.getSnapshot(reviewId)).toBeNull();
+      expect(ctx.reviews.getSnapshot(reviewId)?.review.id).toBe(reviewId);
       expect(ctx.reviews.getSnapshot(created.review.id)?.review.guidePersonaId).toBe("tutor");
 
-      // Plain re-do still records the built-in Guide (a different branch:
-      // the Tutor re-do above left a same-source sibling behind, which a
-      // same-source re-do would reuse instead of recreating).
+      // Re-do with Tutor again replaces the alternate (still one
+      // review per persona): the first alternate is gone.
+      const again = await redo(reviewId, { personaId: "tutor" });
+      expect(again.statusCode).toBe(202);
+      const recreated = again.json() as ReviewSnapshot;
+      expect(recreated.review.id).not.toBe(created.review.id);
+      expect(recreated.review.guidePersonaId).toBe("tutor");
+      expect(ctx.reviews.getSnapshot(created.review.id)).toBeNull();
+      expect(ctx.reviews.getSnapshot(recreated.review.id)?.review.guidePersonaId).toBe("tutor");
+
+      // Plain re-do still records the built-in Guide.
       seedBranchReview(ctx, "rv_393redo2", GUIDE_PERSONA_ID, "feature2");
       const plain = await redo("rv_393redo2", {});
       expect(plain.statusCode).toBe(202);
