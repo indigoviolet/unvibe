@@ -5755,3 +5755,18 @@ in the stored card and showed the error state.
   `render` status (finalize stamps `ok`/`error`/`unavailable` exactly
   as guide cards do). DATA_FORMAT unchanged. Final `test:affected`
   runs after this commit (see the report).
+
+## Addendum: #478 (branch `fix/478-l10-remove-flake`)
+
+- **Remove-while-building keeps its "Confirmed" flash:** cancelling a
+  building review's jobs (the first step of its DELETE) emits the
+  terminal job-counts event that reloads the start page's sessions
+  list; a refresh landing after the server-side delete unmounted the
+  row and its inline confirm before the flash, so removing a building
+  review silently skipped the confirmation every other remove shows
+  (and the l10 journey timed out waiting for it under load —
+  0/10 throttled before, 10/10 after). `loadSessions` now holds the
+  row whose removal is in flight (`withDeletingRowHeld`) until
+  `sessionRemoved` applies the result after the flash; the kept
+  (stored) list stays the fresh server list. No stored-shape change;
+  DATA_FORMAT unchanged.
