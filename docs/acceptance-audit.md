@@ -5631,3 +5631,54 @@ waits for #474's split button to land.
   overlap, no clipping, no mid-transition frames (opacity-1 waits),
   no leftover focus state, consistent data. No stored-shape change;
   DATA_FORMAT unchanged.
+
+## Addendum: #475 follow-up — brief header/pane polish, inline badges
+
+Owner-directed polish on the merged #475 work, all in
+`feat/475-design-brief` (mockups `docs/mockups/475/` reworked,
+`docs/mockups/474/` states kept truthful):
+
+- **Brief header:** the redundant `Design brief · …` tagline under
+  the guide `<h1>` is gone (`PageView`), and the review bar keeps
+  just the title + `brief` pill — the `N PRs · M repos` count and
+  its `briefRepoCount` variable are deleted (`ReviewBar`).
+- **Shared ChangeRow:** `ChangeRow` (with its caret menu, `changeKey`
+  and `timeAgo`) moved verbatim from `StartPage.tsx` into
+  `start/ChangeRow.tsx`; the Start page renders the same component.
+  The brief's source pane renders it per pinned PR (grouped under an
+  `owner/name` heading per repo, always shown), with the Design
+  brief caret hidden (`designBriefOn={false}`), Build guide building
+  that PR's own guide in the background through the same
+  create/settle path, and row clicks opening (or creating) that PR's
+  review. Review pills come from the existing Reviews list
+  (`api.reviews()` + the kept-reviews cache, refreshed on settle —
+  no new fetch path or polling).
+- **No Files tab:** the pane is a plain `PRs` header
+  (`var(--space-4)` under it) over the rows; the Files tab, its CSS
+  and the now-dead `BriefPr.files` plumbing (shared type, ingest
+  pinning in `routes/briefs.ts`) are deleted. Stored brief snapshots
+  carrying the old optional `files` field still load (the field is
+  ignored); DATA_FORMAT unchanged.
+- **Badges inline (supersedes #474 right-edge):** PrBadges +
+  StackBadge sit inline on the top metadata line in both SessionRow
+  and the shared ChangeRow (`.rowbadges`, after the `#N` segment);
+  `.slot-badge`/`.slot-prbadges` and their CSS are gone, so the
+  action cell holds only the action and the right side of a Reviews
+  row only Retry/Remove. Scoped `visibleSessions` rows drop the
+  `owner/name ·` prefix (`showRepoPrefix` prop, default on); orphan
+  rows keep it.
+- **Evidence:** j475 asserts no tagline/count/Files tab, the shared
+  row (testid/classes, `#N` ref href/target, headings, padding,
+  dividers, no overflow), a background Build-guide click
+  (Building… → review pill, page stays on the brief) and a row
+  click opening that PR's review; j474 asserts badges on the meta
+  line (same line box, no overlap with title/action) at 1440 and
+  960 alongside the kept shared-right-edge/split asserts; l1-start
+  asserts scoped rows start at `#N` with badges inline and orphan
+  rows keep `gone/gone ·`. Mockup render gates (fonts, link colour,
+  geometry, brief-pane checks) green at 1440 + 960 for both mockups.
+  Side-by-sides: `test-results/475-polish-build/`
+  (`build-{brief,brief-building,brief-built,start}-{1440,960}.png`
+  next to mock copies), every frame reviewed: no overlap, clipping
+  or mid-transition frames; data consistent within each set.
+  Final `test:affected` runs after this commit (see the report).
