@@ -33,12 +33,43 @@ export interface Repo {
 
 /**
  * Issue #222: what a review reviews. Never stored: the kind is derived
- * from the snapshot's shape (`isDocumentReview` in `api.ts`) — a review
- * whose snapshot carries the pasted document is a document review, and
- * every other review is a change review. There is no stored `kind`
- * field and no fallback read.
+ * from the snapshot's shape (`isDocumentReview`, `isWebReview`,
+ * `isBriefReview` in `api.ts`) — a review whose snapshot carries the
+ * pasted document is a document review, a panel capture is a web
+ * review, a brief is a brief review, and every other review is a
+ * change review. There is no stored `kind` field and no fallback read.
  */
-export type ReviewKind = "change" | "document" | "web";
+export type ReviewKind = "change" | "document" | "web" | "brief";
+
+/** Issue #475: one PR pinned into a design brief, at its current head when built. */
+export interface BriefPr {
+  repoId: string;
+  owner: string;
+  name: string;
+  prNumber: number;
+  title: string;
+  /** Head branch name, when known. */
+  branch?: string;
+  /** Pinned head SHA at build time. Never refreshed. */
+  headSha: string;
+  baseRef?: string;
+  /** gh PR state at build time (open/closed/merged), for the confirm rows. */
+  state?: string;
+  /** Changed file paths at build time (no contents — the brief shows no diffs). */
+  files?: string[];
+  /** PR description body (Markdown), the brief's source material. */
+  description?: string;
+  /** Commit messages, oldest first, the brief's source material. */
+  commits?: string[];
+  /** Unified diff text, the brief's source material. Never displayed. */
+  diff?: string;
+}
+
+/** Issue #475: a design brief — one retrospective guide across several PRs. */
+export interface BriefContent {
+  title: string;
+  prs: BriefPr[];
+}
 
 /** Issue #222: where a document review's context repo is read from. */
 export type ContextRepoSource = "worktree" | "origin-main" | "local";

@@ -737,6 +737,7 @@ export interface ChangeReviewSnapshot extends ReviewSnapshotBase {
   document?: undefined;
   contextRepos?: undefined;
   web?: undefined;
+  brief?: undefined;
 }
 
 /** Issue #222: a document review — the pasted document and its context repos. */
@@ -744,6 +745,7 @@ export interface DocumentReviewSnapshot extends ReviewSnapshotBase {
   document: DocumentContent;
   contextRepos: ContextRepoRef[];
   web?: undefined;
+  brief?: undefined;
 }
 
 /** Issue #322: a web review — one panel thread per captured page. */
@@ -751,14 +753,24 @@ export interface WebReviewSnapshot extends ReviewSnapshotBase {
   document?: undefined;
   contextRepos?: undefined;
   web: WebContent;
+  brief?: undefined;
+}
+
+/** Issue #475: a design-brief review — one retrospective guide across several pinned PRs. */
+export interface BriefReviewSnapshot extends ReviewSnapshotBase {
+  document?: undefined;
+  contextRepos?: undefined;
+  web?: undefined;
+  brief: import("./entities.js").BriefContent;
 }
 
 /**
  * Issue #222: a review snapshot, discriminated by shape. The kind is
  * derived, never stored: a snapshot carrying the pasted document is a
- * document review; every other snapshot is a change review.
+ * document review, a panel capture is a web review, a brief is a brief
+ * review, and every other snapshot is a change review.
  */
-export type ReviewSnapshot = ChangeReviewSnapshot | DocumentReviewSnapshot | WebReviewSnapshot;
+export type ReviewSnapshot = ChangeReviewSnapshot | DocumentReviewSnapshot | WebReviewSnapshot | BriefReviewSnapshot;
 
 /** Issue #222: true when the snapshot is a document review's. */
 export function isDocumentReview(
@@ -774,8 +786,16 @@ export function isWebReview(
   return snap.web !== undefined;
 }
 
+/** Issue #475: true when the snapshot carries a design brief. */
+export function isBriefReview(
+  snap: Pick<ReviewSnapshot, "brief">,
+): snap is BriefReviewSnapshot {
+  return snap.brief !== undefined;
+}
+
 /** The derived review kind of a snapshot. */
-export function reviewKindOf(snap: Pick<ReviewSnapshot, "document" | "web">): ReviewKind {
+export function reviewKindOf(snap: Pick<ReviewSnapshot, "document" | "web" | "brief">): ReviewKind {
+  if (isBriefReview(snap)) return "brief";
   if (isWebReview(snap)) return "web";
   return isDocumentReview(snap) ? "document" : "change";
 }
@@ -1371,8 +1391,8 @@ export interface ResumeReviewResponse {
   pendingStages: PipelineStage[];
 }
 
-/** Pipeline stages (PRD §11): reader → base → critic → hunk pass. */
-export type PipelineStage = "reader" | "base" | "critic" | "hunk-pass" | "go-deeper";
+/** Pipeline stages (PRD §11): reader → base → critic → hunk pass. Issue #475 adds the brief stage (a brief review's only stage). */
+export type PipelineStage = "reader" | "base" | "critic" | "hunk-pass" | "go-deeper" | "brief";
 
 /**
  * M3 pipeline (PRD §16): per-review token totals + cache-hit rate.
