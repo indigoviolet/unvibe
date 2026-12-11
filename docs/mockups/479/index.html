@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-ui-theme="default">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>Issue #479 mockup — guide/brief pages default to an even split</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  /* Mockup-only scaffolding. Every product surface below reuses the
+     built app CSS (assets/app.css, copied from the #475 mockup) and
+     its real classes; only this top strip, the notes section and a
+     few illustrating helpers are local. */
+  body { margin: 0; }
+  .optbar { display: flex; gap: 8px; align-items: center; padding: 10px 16px;
+    background: var(--note-soft); border-bottom: 1px solid var(--line); font-size: 13px; }
+  .notes { max-width: 860px; margin: 0 auto; padding: 26px 28px 90px; font-size: 14px; line-height: 1.6; }
+  .notes h2 { font-size: 16px; margin: 22px 0 6px; }
+  .notes table { border-collapse: collapse; width: 100%; font-size: 13.5px; margin: 8px 0; }
+  .notes th, .notes td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+  .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75;
+    stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; flex: none; }
+  .chead .ctl { opacity: 1; pointer-events: auto; }
+  /* Brief-pane rows, trimmed from the #475 mockup's production rules. */
+  .brief-pane-head { padding: var(--space-3) var(--space-4); font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--ink); }
+  .brief-pane { display: flex; flex-direction: column; padding: var(--space-4) 0 40px; min-width: 0; }
+  .brief-pane .ci { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .brief-pane-group + .brief-pane-group { margin-top: var(--space-4); }
+  .brief-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin: 0 0 var(--space-1); padding: 0 var(--space-4); font-size: var(--text-xs); font-weight: var(--weight-semibold); letter-spacing: .04em; color: var(--muted); overflow-wrap: anywhere; }
+  .m479-stackpos { display: inline-flex; align-items: center; height: 20px; padding: 0 8px;
+    border-radius: var(--radius-pill); background: var(--sunk); color: var(--muted);
+    font-size: 11.5px; white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
+  .rowbadges { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; vertical-align: middle; height: 16px; line-height: 1; }
+  .rowbadges:empty { display: none; }
+  .cj .cw { font: 12.5px/1.5 var(--sans); }
+  /* The spec under test: the two panes share the window evenly,
+     accounting for the 6px drag handle between them. Production
+     computes the source pane as (window - 6) / 2 px; the fr track
+     here is the same geometry. */
+  .cols.even { grid-template-columns: minmax(0, 1fr) 6px minmax(0, 1fr); }
+</style>
+</head>
+<body>
+<div class="optbar" id="optbar"></div>
+<div class="mapp" id="app"></div>
+<section class="notes" id="notes"></section>
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const q = new URLSearchParams(location.search);
+const frame = q.get("frame") || "guide";
+
+const IC = (paths) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="tabler-icon ic" aria-hidden="true">${paths}</svg>`;
+const P = {
+  home: '<path d="M5 12l-2 0l9 -9l9 9l-2 0"></path><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"></path><path d="M9 21v-6a2 2 0 0 1 2 2v6"></path>',
+  bug: '<path d="M9 9v-1a3 3 0 0 1 6 0v1"></path><path d="M8 9h8a6 6 0 0 1 1 3v3a5 5 0 0 1 -10 0v-3a6 6 0 0 1 1 -3"></path><path d="M3 13l4 0"></path><path d="M17 13l4 0"></path><path d="M12 20l0 -6"></path><path d="M4 19l3.35 -2"></path><path d="M20 19l-3.35 -2"></path>',
+  copy: '<path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"></path><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"></path>',
+  chev: '<path d="M6 9l6 6l6 -6"></path>',
+  understand: '<path d="M10 15l-3 3l-3 -3"></path><path d="M7 6v12"></path><path d="M14 18.333c0 .369 .298 .667 .667 .667h2.666a.667 .667 0 0 0 .667 -.667v-2.666a.667 .667 0 0 0 -.667 -.667h-2.666a.667 .667 0 0 0 -.667 .667v2.666"></path><path d="M14 10.833c0 .645 .522 1.167 1.167 1.167h4.666c.645 0 1.167 -.522 1.167 -1.167v-4.666c0 -.645 -.522 -1.167 -1.167 -1.167h-4.666c-.645 0 -1.167 .522 -1.167 1.167v4.666"></path>',
+  robot: '<path d="M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2"></path><path d="M9 16c1 .667 2 1 3 1s2 -.333 3 -1"></path><path d="M9 7l-1 -4"></path><path d="M15 7l1 -4"></path><path d="M12 12h.01"></path><path d="M9 12h.01"></path><path d="M15 12h.01"></path>',
+  prmerged: '<path d="M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M15 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M7 8l0 8"></path><path d="M7 8a4 4 0 0 0 4 4h4"></path>',
+};
+
+/* Demo / public data only (same set as the #475 mockup): urllib3
+   #5020/#5177 (merged), the example-org/example-client companions,
+   neutral logins. */
+const U5020 = { repo: "urllib3/urllib3", n: 5020, title: "Unfold obsolete folded response headers", author: "octo-dev", state: "merged" };
+const U5177 = { repo: "urllib3/urllib3", n: 5177, title: "replace bare CR/LF and NUL in response header values with SP", author: "teammate", state: "merged" };
+const E41 = { repo: "example-org/example-client", n: 41, title: "Accept folded continuation lines from legacy servers", author: "octo-dev", state: "open" };
+const E42 = { repo: "example-org/example-client", n: 42, title: "Handle multi-line Set-Cookie continuation lines and folded trailer headers when the server still folds headers the obsolete way instead of sending single lines", author: "teammate", state: "open" };
+const prUrl = p => `https://github.com/${p.repo}/pull/${p.n}`;
+const prRef = p => `<a class="m479-pr" href="${prUrl(p)}">${esc(p.repo)}#${p.n}</a>`;
+
+function segBar(titleHtml, extraBtn) {
+  return `<div class="rbar" id="reviewbar"><div class="rid">
+    <a class="ib" href="#" aria-label="Back to the start page" title="Back to the start page">${IC(P.home)}</a>
+    ${titleHtml}
+    <a class="ib" href="#" aria-label="Debug" title="Debug">${IC(P.bug)}</a>
+    ${extraBtn || ""}
+  </div><span class="seg" role="group" aria-label="Panes"><button type="button" aria-pressed="true">Guide</button><button id="toggleRight" type="button" aria-pressed="true">Source</button></span>
+  <span class="ra"></span></div>`;
+}
+function card(id, title, body) {
+  return `<section data-variant="raised" class="ui-card gutter" id="C-${id}"><div class="ui-card-header chead"><button class="ib" type="button" data-tip="Collapse" aria-label="Collapse">${IC(P.chev)}</button><h2 class="ct">${title}</h2>
+  <div class="ctl"><button class="ib" type="button" data-tip="Help me understand" aria-label="Help me understand">${IC(P.understand)}</button><button class="ib" type="button" data-tip="Copy as Markdown" aria-label="Copy as Markdown">${IC(P.copy)}</button><button class="ib" type="button" data-tip="Run a persona on this card" aria-label="Run a persona on this card">${IC(P.robot)}</button></div></div>${body}</section>`;
+}
+const problemBody = `<div class="blk"><p class="prose">An old server can split one header value across lines by putting a line break followed by spaces or a tab inside the value. The current standard calls that sequence an obsolete fold, and the parser preserves it verbatim inside the value, so the stored string still contains a raw carriage-return line-feed. The PR starts from that behaviour: a folded <code>Set-Cookie</code> line stays folded in both the library's view and the parser's mapping.</p></div><div class="blk"><p class="prose">That raw line break then leaked into visible behaviour. A cookie consumer could re-emit the raw line break on a later request instead of seeing one unfolded value, and header validation written for single-line values never saw the folded form.</p></div>`;
+const solutionBody = `<div class="blk"><p class="prose">Unfold every obsolete fold into a single space at the point where response headers are normalised, in <code>src/urllib3/connection.py</code>, and keep both header holders in sync through one shared rewrite. Bare carriage-returns, line-feeds and NUL bytes in values become spaces too, so cookie handling sees single-line <code>Set-Cookie</code> values.</p></div>`;
+
+/* Frame: guide — a normal PR review. Left: guide cards. Right: the
+   source pane on its Diff tab with a short demo diff. */
+function frameGuide() {
+  const guide = `<div class="doc"><div class="title-row"><h1 class="title">Unfold obsolete folded response headers</h1></div>
+  ${card("problem", "The problem", problemBody)}
+  ${card("solution", "The proposed solution", solutionBody)}
+  </div>`;
+  const diffRow = (cls, o, n, code) =>
+    `<tr class="${cls}"><td class="n old">${o}</td><td class="n new">${n}</td><td class="c">${code}</td></tr>`;
+  const src = `<div class="rstick"><div class="tabs" role="tablist" aria-label="Source">
+      <button class="tab" role="tab" type="button" aria-selected="false">PR description</button><button class="tab" role="tab" type="button" aria-selected="true">Diff</button><button class="tab" role="tab" type="button" aria-selected="false">Submit</button>
+    </div></div>
+    <div class="dtool"><span class="dt-file">src/urllib3/connection.py</span><span class="dt-stat">+42 −18</span></div>
+    <div class="dwrap"><table class="diff"><tbody>
+      ${diffRow("", "214", "214", "def _normalize_header_value(value):")}
+      ${diffRow("", "215", "215", "    # Unfold obsolete folded lines into one space.")}
+      ${diffRow("del", "216", "", "    return value.replace(_CRLF, _LF)")}
+      ${diffRow("add", "", "216", "    value = _OBS_FOLD.sub(&quot; &quot;, value)")}
+      ${diffRow("add", "", "217", "    return value.translate(_BARE)")}
+      ${diffRow("", "218", "218", "        headers[_key] = _normalize(_value)")}
+    </tbody></table></div>`;
+  return `<div class="app with-reviewbar">${segBar(`<span class="rtitle"><span class="t" title="Unfold obsolete folded response headers">Unfold obsolete folded response headers</span></span> <span class="prtag">urllib3/urllib3#5020</span>`)}
+  <div class="cols even"><main class="col" id="page">${guide}</main><div id="handle" role="separator" aria-orientation="vertical" aria-label="Resize source pane" tabindex="0"></div><section class="col" id="right" aria-label="Description, files and diff">${src}</section></div></div>`;
+}
+
+/* Frame: brief — the #475 brief page at the even split: five-section
+   guide (trimmed to two cards) and the PRs source pane. */
+function briefChangeRow(p, opts) {
+  const badges = p.state === "merged"
+    ? `<span role="img" aria-label="Merged" data-tip="Merged" style="color: var(--note); display: inline-flex; flex: none;">${IC(P.prmerged)}</span>` : "";
+  const stack = opts.stack ? `<span class="m479-stackpos" title="Stack ${esc(opts.stack)}">${esc(opts.stack)}</span>` : "";
+  const main = opts.review ? '<span class="prtag">review</span>'
+    : '<span class="uic-idlehold"><button type="button" data-variant="secondary" data-size="sm" class="ui-btn">Build guide</button></span>';
+  return `<div class="ci" data-testid="change-pr-${p.n}"><div class="cj"><span class="cw"><a href="${prUrl(p)}" target="_blank" rel="noreferrer" aria-label="Open PR #${p.n} on GitHub">#${p.n}</a><span class="rowbadges">${badges}${stack}</span> · ${esc(p.author)}</span><button class="cj-open" type="button" title="${esc(p.title)}"><span class="cx2">${esc(p.title)}</span></button></div><div class="frow action-cell" style="gap: 4px; align-items: center;"><span class="slot-main">${main}</span></div></div>`;
+}
+function frameBrief() {
+  const guide = `<div class="doc"><div class="title-row"><h1 class="title">Folded response headers, end to end</h1></div>
+  ${card("problem", "The problem", problemBody)}
+  ${card("solution", "The proposed solution", solutionBody)}
+  </div>`;
+  const group = (repo, rows) => `<div class="brief-pane-group"><h3 class="brief-group-head"><span>${esc(repo)}</span></h3>${rows}</div>`;
+  const src = `<div class="rstick"><div class="brief-pane-head">PRs</div></div>
+    <div class="brief-pane">
+      ${group("urllib3/urllib3", briefChangeRow(U5020, { review: true, stack: "1/2" }) + briefChangeRow(U5177, { stack: "2/2" }))}
+      ${group("example-org/example-client", briefChangeRow(E41, {}) + briefChangeRow(E42, {}))}
+    </div>`;
+  return `<div class="app with-reviewbar">${segBar(`<span class="m479-briefid"><span class="t" title="Folded response headers, end to end">Folded response headers, end to end</span><span class="prtag">brief</span></span>`, `<button class="ib" type="button" data-tip="Copy brief as Markdown" aria-label="Copy brief as Markdown">${IC(P.copy)}</button>`)}
+  <div class="cols even"><main class="col" id="page">${guide}</main><div id="handle" role="separator" aria-orientation="vertical" aria-label="Resize source pane" tabindex="0"></div><section class="col" id="right" aria-label="Pinned PRs">${src}</section></div></div>`;
+}
+
+const FRAMES = {
+  guide: { title: "Guide page: PR review, Diff source pane, even split", app: frameGuide },
+  brief: { title: "Brief page: five-section guide, PRs source pane, even split", app: frameBrief },
+};
+const F = FRAMES[frame] || FRAMES.guide;
+$("#app").innerHTML = F.app();
+$("#optbar").innerHTML = `<b>Mockup · #479</b><span>${esc(F.title)}</span><span>·</span><span>frame: ${esc(frame)}</span><span style="flex:1"></span><span class="hint">demo + public data only · light Default</span>`;
+$("#notes").innerHTML = `
+  <h2>What this mockup decides</h2>
+  <p><b>Default split (#479).</b> On guide and design-brief pages the two panes divide the window in half by default, at every width. The source pane's default width is half of (window − 6px handle): at 1440px each pane is 717px, at 960px each is 477px. The old default (<code>max(400, min(820, w × 0.42))</code> px for the source pane) is gone. Dragging the handle (pointer or Arrow keys, clamped as before) still overrides the default, and a width the user dragged to is still persisted in <code>localStorage["unvibe.paneWidth"]</code> and restored on the next open.</p>
+  <p><b>Stored-width caveat.</b> The old code also persisted its computed default on every open, so an existing install may already hold a stored px width from the old default rather than from a drag. That stored value is honoured as-is (no migration): such an install keeps its old width until the user drags the handle once or clears site data. Fresh installs and cleared storage get the even split.</p>
+  <h2>Frames</h2>
+  <table><tr><th>File</th><th>Shows</th></tr>
+  <tr><td>guide-1440.png / guide-960.png</td><td>PR-review guide page: guide cards left, Diff source pane right, panes evenly split at both widths; the guide column keeps a readable measure at 960px.</td></tr>
+  <tr><td>brief-1440.png / brief-960.png</td><td>Design-brief page (#475 content): brief cards left, shared ChangeRow PRs pane right (including the long companion title wrapping inside its row), panes evenly split at both widths.</td></tr></table>
+  <h2>Render gates</h2>
+  <p><code>render.mjs</code> asserts at 1440 and 960, on both frames: the app fonts load (Inter body, Literata headings); guide and source pane widths differ by at most 2px; the 6px handle sits exactly between them; neither pane overflows horizontally.</p>
+  <h2>Data</h2>
+  <p>urllib3 #5020/#5177 titles and the example-org/example-client companions are the #475 mockup's demo/public set; authors are neutral logins. The diff lines are illustrative demo content in the bundled demo's file.</p>`;
+</script>
+</body>
+</html>
