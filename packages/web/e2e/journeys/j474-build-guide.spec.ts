@@ -460,7 +460,12 @@ test.describe("J474 build guide (flag on)", () => {
     await caretHalf.click();
     const menuItem = page.getByRole("menuitem", { name: "Build design brief" });
     await expect(menuItem).toBeVisible({ timeout: 10000 });
-    const [menuBox, caretBox] = await Promise.all([menuItem.boundingBox(), caretHalf.boundingBox()]);
+    // The menu CONTAINER's right edge aligns to the caret's (the
+    // menuitem inside it sits 5px inset: 1px border + 4px padding).
+    const [menuBox, caretBox] = await Promise.all([
+      page.getByRole("menu", { name: "Build options" }).boundingBox(),
+      caretHalf.boundingBox(),
+    ]);
     expect(menuBox).not.toBeNull();
     expect(caretBox).not.toBeNull();
     expect(Math.abs(menuBox!.x + menuBox!.width - (caretBox!.x + caretBox!.width))).toBeLessThanOrEqual(2);
