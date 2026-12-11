@@ -139,6 +139,13 @@ const U5020 = { repo: "urllib3/urllib3", n: 5020, title: "Unfold obsolete folded
 const U5177 = { repo: "urllib3/urllib3", n: 5177, title: "replace bare CR/LF and NUL in response header values with SP", author: "teammate", state: "merged" };
 const E41 = { repo: "example-org/example-client", n: 41, title: "Accept folded continuation lines from legacy servers", author: "octo-dev", state: "open" };
 const E42 = { repo: "example-org/example-client", n: 42, title: "Handle multi-line Set-Cookie continuation lines and folded trailer headers when the server still folds headers the obsolete way instead of sending single lines", author: "teammate", state: "open" };
+/* #481 limits states: a third and fourth generic companion repo, used
+   only to reach the brief limits (3 repos / 15 PRs) in the confirm
+   footer frames below. */
+const X51 = { repo: "example-org/example-extra", n: 51, title: "Extra base change", author: "octo-dev", state: "open" };
+const X52 = { repo: "example-org/example-extra", n: 52, title: "Extra top change", author: "teammate", state: "open" };
+const M61 = { repo: "example-org/example-more", n: 61, title: "More base change", author: "octo-dev", state: "open" };
+const M62 = { repo: "example-org/example-more", n: 62, title: "More top change", author: "teammate", state: "open" };
 const prUrl = p => `https://github.com/${p.repo}/pull/${p.n}`;
 const prRef = p => `<a class="m475-pr" href="${prUrl(p)}">${esc(p.repo)}#${p.n}</a>`;
 
@@ -260,32 +267,62 @@ function confirmRow(p, pos, size, note) {
     <button class="cj-open" type="button" title="${esc(p.title)}"><span class="cx2">${esc(p.title)}</span></button></div>
   <div class="frow" style="gap: 6px; align-items: center; flex: none;"><span class="m475-stackpos" title="Position in the detected stack, base first">${pos}/${size}</span><button class="ui-btn" data-variant="quiet" data-size="sm" type="button" aria-label="Remove ${esc(p.repo)}#${p.n} from the set">Remove</button></div></div>`;
 }
-function frameConfirm() {
+/* #481: the limits counter sits next to Build brief / Cancel only
+   once a limit is reached (15 PRs or 3 repos), rendered in the app's
+   danger text token --warn (the token behind .ui-btn[data-variant=
+   "danger"], .ui-badge[data-tone="error"] and .uic-error). Under the
+   limit the footer is clean (frameConfirm); at the limit the counter
+   appears red but Build stays enabled (frameConfirmAtLimit); over the
+   limit the counter and the alert are red and Build is disabled
+   (frameConfirmOverLimit). The counter keeps aria-live="polite". */
+function confirmShell(groupsHtml, footerHtml, alertHtml) {
   return `${TOPBAR}<div class="start-watermark" aria-hidden="true"><img src="assets/disco-ball.svg" alt=""></div><main class="col confirmbody"><div class="doc" style="max-width: 720px;" data-testid="brief-confirm">
   <div data-variant="plain" class="ui-card" style="padding: 12px 16px;">
     <h1 style="margin-top: 0;">Build design brief</h1>
     <p>Confirm the PRs to include. Each is pinned at its current head.</p>
-    <h2 class="m475-group">urllib3/urllib3</h2>
-    <p class="m475-sub">Stack expanded from #5020 · in stack order, base first.</p>
-    <div style="display: flex; flex-direction: column; gap: 2px;">
-      ${confirmRow(U5020, 1, 2, "started here")}
-      ${confirmRow(U5177, 2, 2, "")}
-    </div>
-    <h2 class="m475-group">example-org/example-client</h2>
-    <p class="m475-sub">Stack expanded from pasted #42 · in stack order, base first.</p>
-    <div style="display: flex; flex-direction: column; gap: 2px;">
-      ${confirmRow(E41, 1, 2, "")}
-      ${confirmRow(E42, 2, 2, "")}
-    </div>
+    ${groupsHtml}
     <h2 class="m475-group">Paste a companion PR URL</h2>
     <p class="m475-sub">One companion repo at a time; each pasted PR expands to its own stack. A repo that isn't cloned is cloned when it's added.</p>
     <div class="m475-paste"><input type="text" aria-label="Paste a companion PR URL" placeholder="https://github.com/owner/name/pull/123" class="ui-input" value=""><button type="button" tabindex="0" data-variant="secondary" data-size="md" class="ui-btn">Add stack</button></div>
-    <div class="frow" style="gap: 8px; align-items: center; margin-top: 16px;">
-      <button type="button" tabindex="0" data-variant="primary" class="ui-btn">Build brief</button>
-      <button type="button" tabindex="0" data-variant="secondary" class="ui-btn">Cancel</button>
-      <span class="hint">4 of 15 PRs · 2 of 3 repos</span>
-    </div>
+    ${footerHtml}
+    ${alertHtml}
   </div></div></main>`;
+}
+function confirmGroupHtml(repo, sub, rows) {
+  return `<h2 class="m475-group">${esc(repo)}</h2>
+    <p class="m475-sub">${esc(sub)}</p>
+    <div style="display: flex; flex-direction: column; gap: 2px;">${rows}</div>`;
+}
+function confirmFooterHtml(buildDisabled, counterText) {
+  return `<div class="frow" style="gap: 8px; align-items: center; margin-top: 16px;">
+      <button type="button" tabindex="0" data-variant="primary" class="ui-btn"${buildDisabled ? " disabled" : ""}>Build brief</button>
+      <button type="button" tabindex="0" data-variant="secondary" class="ui-btn">Cancel</button>
+      ${counterText ? `<span class="hint" data-testid="brief-confirm-count" aria-live="polite" style="color: var(--warn);">${esc(counterText)}</span>` : ""}
+    </div>`;
+}
+const CONFIRM_GROUPS_UE = confirmGroupHtml("urllib3/urllib3", "Stack expanded from #5020 · in stack order, base first.",
+  confirmRow(U5020, 1, 2, "started here") + confirmRow(U5177, 2, 2, ""))
+  + confirmGroupHtml("example-org/example-client", "Stack expanded from pasted #42 · in stack order, base first.",
+    confirmRow(E41, 1, 2, "") + confirmRow(E42, 2, 2, ""));
+const CONFIRM_GROUP_X = confirmGroupHtml("example-org/example-extra", "Stack expanded from pasted #52 · in stack order, base first.",
+  confirmRow(X51, 1, 2, "") + confirmRow(X52, 2, 2, ""));
+const CONFIRM_GROUP_M = confirmGroupHtml("example-org/example-more", "Stack expanded from pasted #62 · in stack order, base first.",
+  confirmRow(M61, 1, 2, "") + confirmRow(M62, 2, 2, ""));
+function frameConfirm() {
+  // Under the limit (4 PRs, 2 repos): no counter at all.
+  return confirmShell(CONFIRM_GROUPS_UE, confirmFooterHtml(false, ""), "");
+}
+function frameConfirmAtLimit() {
+  // Exactly at the repos limit (6 PRs, 3 repos): red counter, Build on.
+  return confirmShell(CONFIRM_GROUPS_UE + CONFIRM_GROUP_X,
+    confirmFooterHtml(false, "6 of 15 PRs · 3 of 3 repos"), "");
+}
+function frameConfirmOverLimit() {
+  // Over the repos limit (8 PRs, 4 repos): red counter + red alert,
+  // Build disabled.
+  const alert = `<p class="hint" role="alert" style="margin-top: 8px; margin-bottom: 0; color: var(--warn);">Too many for one brief: remove PRs until the set fits (at most 15 PRs across 3 repos).</p>`;
+  return confirmShell(CONFIRM_GROUPS_UE + CONFIRM_GROUP_X + CONFIRM_GROUP_M,
+    confirmFooterHtml(true, "8 of 15 PRs · 4 of 3 repos"), alert);
 }
 
 /* Screen C: the brief's guide page. Reuses the guide column layout
@@ -372,6 +409,8 @@ const FRAMES = {
   startmenu: { title: "A · Start, caret menu open → Build design brief opens the confirm screen", app: frameStartMenu },
   settings: { title: "A · Settings Experimental: the Design brief gate", app: frameSettings },
   confirm: { title: "B · Confirm: two stacks, companion paste, Build", app: frameConfirm },
+  "confirm-atlimit": { title: "B · Confirm at the limits (#481)", app: frameConfirmAtLimit },
+  "confirm-overlimit": { title: "B · Confirm over the limits (#481)", app: frameConfirmOverLimit },
   brief: { title: "C · Brief guide: five sections, no diffs, no Submit", app: frameBrief },
   reviews: { title: "D · Reviews list: the brief row", app: frameReviews },
   reviewshover: { title: "D · Reviews list, brief row hovered → Remove revealed", app: frameReviewsHover },
@@ -382,7 +421,8 @@ $("#optbar").innerHTML = `<b>Mockup · #475</b><span>${esc(F.title)}</span><span
 $("#notes").innerHTML = `
   <h2>What this mockup decides</h2>
   <p><b>Start (A).</b> The brief starts only from the PR list. Rows with no review use the #474 split button (“Build guide” | caret → “Build design brief”); rows that already have a review use a compact caret/menu button with the single item “Build design brief”. The start frames build on #474’s real logged-in start page (verbatim snapshot, commit a180273): Reviews, the open-PR input, and the full “PRs and branches” card are identical; the only additions are the stack badges, the #5177 row, the split button and the caret. Split button, caret and menu markup is copied verbatim from #474 (commit 3f6d158: same classes, aria attributes, icon and relative anchoring), composed into #474’s fixed action-cell columns [main][caret slot]: the caret slot stays 40px on every row, and the mock fixes the main slot at 88px (Build guide width) with right-aligned contents so tags and Build-guide labels share right edges. The stack badges sit inline on the meta line after the #N link (`.rowbadges`), as in the production ChangeRow. Tags stay always visible; only carets and Build guide hide until hover. The render script copies #474’s rest-visibility and geometry asserts and adds the inline-badge check (every stack badge inside its row’s meta line). The start frame shows the split closed and hover-revealed on #5177, and the start-menu frame shows the caret menu open on the reviewed #5020 row, leading to the confirm screen. The settings gate row (Experimental → Design brief, on) is the switch; with the gate off the entries hide.</p>
-  <p><b>Confirm (B).</b> One short intro line (“Confirm the PRs to include. Each is pinned at its current head.”). Groups are per repo, in stack order base-first, each PR removable, with a position chip (1/2) and a “started here” note on the entry PR. The companion input reuses the open-PR input + button pattern; a repo that isn't cloned is cloned when added. Build brief is primary, Cancel secondary, with an unobtrusive “4 of 15 PRs · 2 of 3 repos” limit count.</p>
+  <p><b>Confirm (B).</b> One short intro line (“Confirm the PRs to include. Each is pinned at its current head.”). Groups are per repo, in stack order base-first, each PR removable, with a position chip (1/2) and a “started here” note on the entry PR. The companion input reuses the open-PR input + button pattern; a repo that isn't cloned is cloned when added. Build brief is primary, Cancel secondary.</p>
+  <p><b>Confirm limits (#481, owner request).</b> The “N of 15 PRs · M of 3 repos” counter next to Build brief / Cancel is shown only once a limit is reached (15 PRs or 3 repos), in the app's danger text token <code>--warn</code> (the token behind the danger button, the error badge and <code>.uic-error</code>); under the limit the footer is clean. Exactly at a limit the counter is red but Build brief stays enabled and no alert shows. Over a limit the counter <i>and</i> the “Too many for one brief” alert are red in the same token, and Build brief is disabled. The counter keeps <code>aria-live="polite"</code> when it appears. Frames: <code>confirm</code> (under), <code>confirm-atlimit</code>, <code>confirm-overlimit</code>.</p>
   <p><b>Brief page (C).</b> The guide column, cards, contents nav and card affordances (Help me understand, Copy as Markdown, Run a persona) apply as-is; the five sections carry design prose, not code review. No “Re-do with” anywhere on a brief; Submit stays hidden; no “new commits” marker — the brief stays pinned to what it was built from. Citations are PR refs plus the occasional file. The source pane is a plain PRs list (pinned heads) — no Files tab, no Submit anywhere.</p>
   <p><b>Brief page polish (#475 follow-up, owner decisions).</b> The redundant “Design brief · …” tagline under the <i>&lt;h1&gt;</i> is gone, and the review bar now keeps just the title and the <i>brief</i> pill (no “N PRs · M repos” count): the right pane lists the PRs. The source pane has no tab switcher and no Files tab — a plain <i>PRs</i> header with <i>var(--space-4)</i> padding under it, then the Start page’s shared ChangeRow for each pinned PR (the exact component, extracted so both hosts render it): the <i>#N</i> GitHub link in the meta line (no underline at rest), the title button, the PrBadges state icons and the stack badge inline on that meta line, and an action cell holding only the action — the plain bordered <i>Build guide</i> button on hover, <i>Building…</i> while a guide builds, the <i>review</i> pill once reviewed. Scoped Reviews rows likewise drop the <i>owner/name ·</i> prefix (the list is already scoped to that repo). No Design-brief caret inside a brief. Clicking Build guide builds that PR’s guide in the background and the page stays on the brief; clicking the row opens (or creates) that PR’s review. Rows group under a repo heading when the set spans more than one repo (the mock’s two-repo set). At 960 the long companion title wraps/clamps inside the shared row and the action cell keeps its width — nothing overflows the pane or scrolls sideways.</p>
   <p><b>Reviews list (D).</b> A brief is one row: the <i>brief</i> pill reusing .prtag plus the title only — no meta line, no “Covers …” line — matching the normal row's structure as closely as the real classes allow.</p>
@@ -392,11 +432,13 @@ $("#notes").innerHTML = `
   <tr><td>start-menu-1440.png / start-menu-960.png</td><td>Same page with the caret menu open on the reviewed #5020 row — the “Build design brief” item leads to the confirm screen.</td></tr>
   <tr><td>settings-1440.png / settings-960.png</td><td>Experimental section with the new Design brief row, on.</td></tr>
   
-  <tr><td>confirm-1440.png / confirm-960.png</td><td>Two repo groups in stack order (incl. the long companion title #42, truncating), short intro, companion paste input with clone-on-add help, Build brief with the “4 of 15 PRs · 2 of 3 repos” limit count.</td></tr>
+  <tr><td>confirm-1440.png / confirm-960.png</td><td>Two repo groups in stack order (incl. the long companion title #42, truncating), short intro, companion paste input with clone-on-add help, Build brief with a clean footer — no limit counter while under the limits (#481).</td></tr>
+  <tr><td>confirm-atlimit-1440.png / confirm-atlimit-960.png</td><td>#481 at-limit state: three repo groups (6 PRs · 3 of 3 repos); the red <code>--warn</code> counter appears next to Build brief / Cancel, Build stays enabled, no alert.</td></tr>
+  <tr><td>confirm-overlimit-1440.png / confirm-overlimit-960.png</td><td>#481 over-limit state: four repo groups (8 PRs · 4 of 3 repos); the red counter and the red “Too many for one brief” alert show in the same <code>--warn</code> token, Build brief is disabled.</td></tr>
   <tr><td>brief-1440.png / brief-960.png</td><td>Five-section guide (no tagline under the title, no PR/repo count in the bar), PR-ref + file citations, source pane with a plain PRs header and the shared ChangeRows grouped by repo (reviewed pill, hovered Build guide, Building…), no Submit, no Files tab.</td></tr>
   <tr><td>reviews-1440.png / reviews-960.png</td><td>Brief row (<i>brief</i> pill + title only) above the normal #5020 review row.</td></tr><tr><td>reviews-hover-1440.png / reviews-hover-960.png</td><td>Same page with the brief row hovered: the hover-revealed Remove appears in the reserved space, proving the tag sits where the app puts tags.</td></tr></table>
   <h2>Data</h2>
-  <p>urllib3 numbers, titles and states are real public urllib3 PRs: #5020 (merged, shown with the bundled demo's exact title), #5177 (merged), and #5036 (closed, cited as the rejected alternative). Every author shown is a neutral login. The two urllib3 PRs' grouping into one stack is illustrative. The companion repo is the clearly-generic example-org/example-client with neutral logins. The long title (#42) is invented to exercise wrapping in the shared row. Nothing comes from any private repository.</p>
+  <p>urllib3 numbers, titles and states are real public urllib3 PRs: #5020 (merged, shown with the bundled demo's exact title), #5177 (merged), and #5036 (closed, cited as the rejected alternative). Every author shown is a neutral login. The two urllib3 PRs' grouping into one stack is illustrative. The companion repo is the clearly-generic example-org/example-client with neutral logins. The long title (#42) is invented to exercise wrapping in the shared row. The #481 at-/over-limit frames add two more clearly-generic companion repos (example-org/example-extra #51–#52, example-org/example-more #61–#62, invented titles, neutral logins) purely to reach the 3-repo limit. Nothing comes from any private repository.</p>
   <h2>Owner decisions (v1, recorded on the issue)</h2>
   <p>Briefs start only from the PR list (no review-bar entry). Split button on rows without a review (“Build guide” | caret → “Build design brief”, #474 states d–g); compact caret/menu with the single item on rows that already have a review. No post-build editing (build a new brief). No new-commit handling — briefs stay pinned, no marker. Ask/Explain/personas apply as-is, no “Re-do with” on briefs. Reviews row is <i>brief</i> tag + title only. One-PR briefs allowed. Limits: 3 repos, 15 PRs. Uncloned companions clone on add. A brief never becomes a PR's default review; reached from its front-page row or the start action. Submit hidden. Pilot cap $5 after mockup approval.</p>
   <h2>Open design questions</h2>

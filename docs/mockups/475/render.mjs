@@ -26,7 +26,7 @@ if (gateBusy()) {
   process.exit(3);
 }
 
-const frames = ["start", "startmenu", "settings", "confirm", "brief", "reviews", "reviewshover"];
+const frames = ["start", "startmenu", "settings", "confirm", "confirm-atlimit", "confirm-overlimit", "brief", "reviews", "reviewshover"];
 const widths = [1440, 960];
 
 const browser = await chromium.launch();
@@ -161,6 +161,46 @@ for (const width of widths) {
         || b.prDivider !== "1px";
       if (badBrief) {
         console.error(`BRIEF-PANE FAIL @${width} frame=${f}`);
+        process.exitCode = 1;
+      }
+    }
+    // Limits-counter gate (#481): under the limit the confirm footer
+    // shows no counter; at the limit the counter appears in the danger
+    // token (--warn: danger button / error badge / .uic-error) with
+    // Build enabled and no alert; over the limit the counter and the
+    // alert share that colour and Build is disabled. The reference
+    // colour is a fresh probe element carrying the token itself.
+    if (f.startsWith("confirm")) {
+      const lim = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--warn)";
+        document.body.appendChild(probe);
+        const warn = getComputedStyle(probe).color;
+        probe.remove();
+        const counter = document.querySelector('[data-testid="brief-confirm"] [data-testid="brief-confirm-count"]');
+        const alertEl = document.querySelector('[data-testid="brief-confirm"] p[role="alert"]');
+        const build = [...document.querySelectorAll('[data-testid="brief-confirm"] button')]
+          .find((b) => b.textContent.trim() === "Build brief");
+        return {
+          counterText: counter ? counter.textContent.trim() : null,
+          counterColor: counter ? getComputedStyle(counter).color : null,
+          counterLive: counter ? counter.getAttribute("aria-live") : null,
+          alertText: alertEl ? alertEl.textContent.trim() : null,
+          alertColor: alertEl ? getComputedStyle(alertEl).color : null,
+          buildDisabled: build ? build.disabled : null,
+          warn,
+        };
+      });
+      console.log(`limits @${width} frame=${f}:`, JSON.stringify(lim));
+      const badLim =
+        (f === "confirm" && (lim.counterText !== null || lim.alertText !== null || lim.buildDisabled !== false))
+        || (f === "confirm-atlimit" && (lim.counterText !== "6 of 15 PRs · 3 of 3 repos" || lim.counterColor !== lim.warn
+          || lim.counterLive !== "polite" || lim.alertText !== null || lim.buildDisabled !== false))
+        || (f === "confirm-overlimit" && (lim.counterText !== "8 of 15 PRs · 4 of 3 repos" || lim.counterColor !== lim.warn
+          || lim.counterLive !== "polite" || !lim.alertText?.startsWith("Too many for one brief")
+          || lim.alertColor !== lim.warn || lim.buildDisabled !== true));
+      if (badLim) {
+        console.error(`LIMITS FAIL @${width} frame=${f}`);
         process.exitCode = 1;
       }
     }
