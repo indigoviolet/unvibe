@@ -5,7 +5,8 @@
  * grouped by repo in stack order, each PR removable. A companion PR URL
  * expands to its own stack the same way; an unregistered repo is cloned
  * first through the normal add-repo path. Limits (3 repos, 15 PRs) show as
- * a live count with Build disabled past them. The page is gated on
+ * a red live count only once a limit is reached, with Build disabled past
+ * them. The page is gated on
  * Settings → Experimental → Design brief.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -182,6 +183,7 @@ export function BriefConfirmPage(): React.JSX.Element {
   const totalPrs = groups ? countPrs(groups) : 0;
   const totalRepos = groups ? groups.length : 0;
   const overLimit = totalPrs > MAX_PRS || totalRepos > MAX_REPOS;
+  const atLimit = totalPrs >= MAX_PRS || totalRepos >= MAX_REPOS;
 
   return (
     <div className="app start">
@@ -320,12 +322,23 @@ export function BriefConfirmPage(): React.JSX.Element {
                   <Button variant="secondary" type="button" onClick={() => navigate("/")} disabled={building}>
                     Cancel
                   </Button>
-                  <span className="hint" aria-live="polite">
-                    {totalPrs} of {MAX_PRS} PRs · {totalRepos} of {MAX_REPOS} repos
-                  </span>
+                  {atLimit ? (
+                    <span
+                      className="hint"
+                      aria-live="polite"
+                      data-testid="brief-confirm-count"
+                      style={{ color: "var(--warn)" }}
+                    >
+                      {totalPrs} of {MAX_PRS} PRs · {totalRepos} of {MAX_REPOS} repos
+                    </span>
+                  ) : null}
                 </div>
                 {overLimit ? (
-                  <p className="hint" role="alert" style={{ marginTop: 8, marginBottom: 0 }}>
+                  <p
+                    className="hint"
+                    role="alert"
+                    style={{ marginTop: 8, marginBottom: 0, color: "var(--warn)" }}
+                  >
                     Too many for one brief: remove PRs until the set fits (at most {MAX_PRS} PRs across{" "}
                     {MAX_REPOS} repos).
                   </p>

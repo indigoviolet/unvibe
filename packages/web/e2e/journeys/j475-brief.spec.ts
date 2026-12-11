@@ -1,4 +1,4 @@
-// covers: design brief — gate, confirm expansion, companion clone, limits, build, brief row, five-section page, shared-row source pane (no Files tab), ask, no-submit, never-default routing
+// covers: design brief — gate, confirm expansion, companion clone, limits (counter absent under, red --warn at/over), build, brief row, five-section page, shared-row source pane (no Files tab), ask, no-submit, never-default routing
 /**
  * J475 — Design brief, phase 1 (#475).
  *
@@ -10,7 +10,8 @@
  * `brief` replay recording.
  *
  * Flow: gate off hides the confirm flow → gate on → confirm expands the
- * stack → companion paste clones + expands → remove → limits (API 400s)
+ * stack → companion paste clones + expands → remove → limits counter
+ * (#481: absent under, red at/over) + API 400s
  * → Build → brief row (tag + title only) → five-section page with no
  * diff, no Submit, no Re-do → Ask works on a brief card → opening a
  * covered PR still makes its own default review.
@@ -69,6 +70,14 @@ test.beforeAll(async () => {
   const repoBDir = tmp("repoB");
   makeStackRepo(repoBDir, ["cli-41", "cli-42"], [{ ...mkfile, path: "src/client.py" }]);
   git(repoBDir, "remote", "add", "origin", "https://github.com/acme/client.git");
+  // #481: two more stacked repos so the confirm screen can reach the
+  // 3-repo limit in the UI (registered by path below).
+  const repoExtraDir = tmp("repoExtra");
+  makeStackRepo(repoExtraDir, ["ext-51", "ext-52"], [{ ...mkfile, path: "src/extra.py" }]);
+  git(repoExtraDir, "remote", "add", "origin", "https://github.com/acme/extra.git");
+  const repoMoreDir = tmp("repoMore");
+  makeStackRepo(repoMoreDir, ["more-61", "more-62"], [{ ...mkfile, path: "src/more.py" }]);
+  git(repoMoreDir, "remote", "add", "origin", "https://github.com/acme/more.git");
   const dataDir = tmp("data");
   const fakeBin = tmp("bin");
   const logDir = tmp("log");
@@ -77,13 +86,17 @@ test.beforeAll(async () => {
   writeFakeGhBrief(
     fakeBin,
     logDir,
-    { "acme/client": repoBDir },
+    { "acme/client": repoBDir, "acme/extra": repoExtraDir, "acme/more": repoMoreDir },
     realGitPath(),
     {
       11: oid(repoADir, "rel-11"),
       12: oid(repoADir, "rel-12"),
       41: oid(repoBDir, "cli-41"),
       42: oid(repoBDir, "cli-42"),
+      51: oid(repoExtraDir, "ext-51"),
+      52: oid(repoExtraDir, "ext-52"),
+      61: oid(repoMoreDir, "more-61"),
+      62: oid(repoMoreDir, "more-62"),
     },
   );
   writeFakeGitBrief(fakeBin, realGitPath(), execSync("git rev-parse main", { cwd: repoADir, encoding: "utf8" }).trim());
@@ -101,6 +114,10 @@ test.beforeAll(async () => {
   );
   if (!found) throw new Error("repoA not registered");
   repoAId = found.id;
+  for (const dir of [repoExtraDir, repoMoreDir]) {
+    const reg = await apiJson(svc, "POST", "/api/repos", { path: dir });
+    if (reg.status !== 200 && reg.status !== 201) throw new Error(`register ${dir}: ${reg.status}`);
+  }
 });
 
 test.afterAll(async () => {
@@ -157,6 +174,77 @@ test.describe("J475 design brief", () => {
     expect(body.prs[0].title).toBe("Folded base value");
   });
 
+  test("limits counter appears in danger red only at or over a limit", async ({ page }) => {
+    test.setTimeout(240_000);
+    const s = service();
+    const count = page.getByTestId("brief-confirm-count");
+    const build = page.getByTestId("brief-confirm-build");
+    const alert = page.locator('[data-testid="brief-confirm"] p[role="alert"]');
+    const rows = page.locator('[data-testid="brief-confirm"] .ci');
+    // Computed colours: counter and over-limit alert against a probe
+    // element carrying the danger token itself (--warn: the danger
+    // button / error-badge token), so no hex is hardcoded.
+    const colours = async () =>
+      page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--warn)";
+        document.body.appendChild(probe);
+        const warn = getComputedStyle(probe).color;
+        probe.remove();
+        const counter = document.querySelector('[data-testid="brief-confirm-count"]');
+        const alertEl = document.querySelector('[data-testid="brief-confirm"] p[role="alert"]');
+        return {
+          warn,
+          counter: counter ? getComputedStyle(counter).color : null,
+          counterLive: counter?.getAttribute("aria-live") ?? null,
+          alert: alertEl ? getComputedStyle(alertEl).color : null,
+        };
+      });
+    const paste = async (url: string, expectedRows: number) => {
+      await page.getByLabel("Paste a companion PR URL").fill(url);
+      await page.getByRole("button", { name: "Add stack" }).click();
+      await expect(rows).toHaveCount(expectedRows, { timeout: 60_000 });
+    };
+    await page.goto(`${s.origin}/brief/confirm?repo=${repoAId}&pr=12&token=${s.token}`);
+    await expect(page.getByRole("heading", { name: "Build design brief" })).toBeVisible({ timeout: 30_000 });
+    await expect(rows).toHaveCount(2, { timeout: 30_000 });
+    // Under the limits (2 PRs · 1 repo): no counter, Build on, no alert.
+    await expect(count).toHaveCount(0);
+    await expect(build).toBeEnabled();
+    await expect(alert).toHaveCount(0);
+    // Still under (4 PRs · 2 repos): still no counter.
+    await paste("https://github.com/acme/client/pull/42", 4);
+    await expect(count).toHaveCount(0);
+    // Exactly at the repos limit (6 PRs · 3 repos): the counter appears
+    // in the danger token, Build stays enabled, and there is no alert.
+    await paste("https://github.com/acme/extra/pull/52", 6);
+    await expect(count).toHaveText("6 of 15 PRs · 3 of 3 repos");
+    await expect(build).toBeEnabled();
+    await expect(alert).toHaveCount(0);
+    const at = await colours();
+    expect(at.counter).toBe(at.warn);
+    expect(at.counterLive).toBe("polite");
+    expect(at.alert).toBeNull();
+    // Over the repos limit (8 PRs · 4 repos): counter and alert share
+    // the danger token, and Build is disabled.
+    await paste("https://github.com/acme/more/pull/62", 8);
+    await expect(count).toHaveText("8 of 15 PRs · 4 of 3 repos");
+    await expect(build).toBeDisabled();
+    await expect(alert).toContainText("Too many for one brief");
+    const over = await colours();
+    expect(over.counter).toBe(over.warn);
+    expect(over.alert).toBe(over.warn);
+    // Removing the fourth repo returns to exactly-at-limit: the red
+    // counter stays, the alert goes, Build comes back.
+    await page.getByRole("button", { name: "Remove acme/more#61 from the set" }).click();
+    await expect(rows).toHaveCount(7);
+    await page.getByRole("button", { name: "Remove acme/more#62 from the set" }).click();
+    await expect(rows).toHaveCount(6);
+    await expect(count).toHaveText("6 of 15 PRs · 3 of 3 repos");
+    await expect(build).toBeEnabled();
+    await expect(alert).toHaveCount(0);
+  });
+
   test("confirm screen expands, pastes a cloned companion, removes, enforces limits, builds", async ({
     page,
   }) => {
@@ -179,7 +267,8 @@ test.describe("J475 design brief", () => {
       "Stack expanded from #12",
     );
     await expect(page.getByTestId("stack-badge")).toHaveCount(2);
-    await expect(page.getByText("2 of 15 PRs · 1 of 3 repos", { exact: true })).toBeVisible();
+    // Under the limits the counter is absent (#481).
+    await expect(page.getByTestId("brief-confirm-count")).toHaveCount(0);
     // The badge popover lists the stack as static text: its rows link
     // out already, so popover members are not dead buttons.
     await rows.nth(0).getByTestId("stack-badge").click();
@@ -192,7 +281,7 @@ test.describe("J475 design brief", () => {
     await page.getByRole("button", { name: "Add stack" }).click();
     await expect(page.locator('[data-testid="brief-confirm"] .ci')).toHaveCount(4, { timeout: 60_000 });
     await expect(page.getByText("Accept folded lines").first()).toBeVisible();
-    await expect(page.getByText("4 of 15 PRs · 2 of 3 repos", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("brief-confirm-count")).toHaveCount(0);
     // Companion authors come from `pr view` too.
     const rows4 = page.locator('[data-testid="brief-confirm"] .ci');
     await expect(rows4.nth(2)).toContainText("· teammate ·");
@@ -204,7 +293,7 @@ test.describe("J475 design brief", () => {
     // Remove one PR.
     await page.getByRole("button", { name: "Remove acme/related#11 from the set" }).click();
     await expect(page.locator('[data-testid="brief-confirm"] .ci')).toHaveCount(3);
-    await expect(page.getByText("3 of 15 PRs · 2 of 3 repos", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("brief-confirm-count")).toHaveCount(0);
     // The related group is down to a lone PR: no expansion claim, no
     // badge. The companion stack keeps both.
     await expect(page.locator('[data-testid="brief-confirm"]')).toContainText("From #12.");
@@ -255,7 +344,7 @@ test.describe("J475 design brief", () => {
     await page.getByLabel("Paste a companion PR URL").fill("https://github.com/acme/client/pull/42");
     await page.getByRole("button", { name: "Add stack" }).click();
     await expect(page.locator('[data-testid="brief-confirm"] .ci')).toHaveCount(4, { timeout: 60_000 });
-    await expect(page.getByText("4 of 15 PRs · 2 of 3 repos", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("brief-confirm-count")).toHaveCount(0);
     // Build navigates to the new brief review.
     await page.getByTestId("brief-confirm-build").click();
     await page.waitForURL(/\/review\/rv_[0-9a-f]+/, { timeout: 60_000 });

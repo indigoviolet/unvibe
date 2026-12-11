@@ -12,6 +12,11 @@
  *
  * `gh pr view` answers per-PR metadata with an empty head OID so the
  * ingest resolves heads from the local branches (no fetch needed).
+ *
+ * Two further stacked repos (`acme/extra`, `acme/more`, registered by
+ * path by the journey) exist only so the confirm screen can reach the
+ * brief limits in the UI (#481): related + client + extra is exactly
+ * at the 3-repo limit; adding more goes over it.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
@@ -121,10 +126,45 @@ const PR_42: BriefFakePr = {
   body: "Unfold continuation lines.\n\nSecond step of the companion stack.",
 };
 
+const PR_51: BriefFakePr = {
+  number: 51,
+  title: "Extra base change",
+  author: "you",
+  head: "ext-51",
+  base: "main",
+  body: "Extra base change.\n\nFirst step of the extra stack.",
+};
+const PR_52: BriefFakePr = {
+  number: 52,
+  title: "Extra top change",
+  author: "teammate",
+  head: "ext-52",
+  base: "ext-51",
+  body: "Extra top change.\n\nSecond step of the extra stack.",
+};
+const PR_61: BriefFakePr = {
+  number: 61,
+  title: "More base change",
+  author: "you",
+  head: "more-61",
+  base: "main",
+  body: "More base change.\n\nFirst step of the more stack.",
+};
+const PR_62: BriefFakePr = {
+  number: 62,
+  title: "More top change",
+  author: "teammate",
+  head: "more-62",
+  base: "more-61",
+  body: "More top change.\n\nSecond step of the more stack.",
+};
+
 /** PRs served per repo key (`owner/name`). */
 export const BRIEF_FAKE_PRS: Record<string, BriefFakePr[]> = {
   "acme/related": [PR_11, PR_12],
   "acme/client": [PR_41, PR_42],
+  "acme/extra": [PR_51, PR_52],
+  "acme/more": [PR_61, PR_62],
 };
 
 function stackNode(p: BriefFakePr, position: number, size: number, root: number): object {
@@ -184,18 +224,19 @@ export function writeFakeGhBrief(
   for (const prs of Object.values(BRIEF_FAKE_PRS)) {
     for (const p of prs) byNumber[String(p.number)] = prViewPayload(p, oids[p.number] ?? "");
   }
+  const stackCases = Object.keys(BRIEF_FAKE_PRS)
+    .map((key) => {
+      const [owner, name] = key.split("/");
+      return `    *owner=${owner}*name=${name}*) printf '%s' '${stacksPayload(key).replace(/'/g, "'\\''")}'; exit 0 ;;`;
+    })
+    .join("\n");
   const script = `#!/bin/sh
 LOG="${logDir}"
 mkdir -p "$LOG"
 printf '%s\\n' "$*" >> "$LOG/calls.log"
 if [ "$1" = "api" ] && [ "$2" = "graphql" ]; then
   case "$*" in
-    *owner=acme*name=related*)
-      printf '%s' '${stacksPayload("acme/related").replace(/'/g, "'\\''")}'
-      exit 0 ;;
-    *owner=acme*name=client*)
-      printf '%s' '${stacksPayload("acme/client").replace(/'/g, "'\\''")}'
-      exit 0 ;;
+${stackCases}
   esac
   echo "fake gh: unexpected graphql: $*" >&2; exit 1
 fi
