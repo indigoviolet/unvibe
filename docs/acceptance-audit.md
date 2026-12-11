@@ -5584,3 +5584,50 @@ waits for #474's split button to land.
   `mock-{1440,960}.png`), reviewed before suites: no overlap, no
   clipping, consistent data. DATA_FORMAT unchanged; no stored-shape
   change.
+
+## Addendum: #474 follow-up — tight split button + Reviews badge alignment
+
+- **Split button (owner-approved redesign, mockup states a–i):** with
+  the Design brief flag on, an unreviewed PR row's hover/focus action
+  is ONE tight bordered split button `[ Build guide | ▾ ]` — surface
+  fill, rounded outer corners only, a 1px hairline divider, zero
+  whitespace between the halves, sm-control height (border-box, so
+  it matches the plain button's height exactly). Both halves are
+  real buttons; the chevron half keeps `aria-haspopup="menu"` /
+  `aria-expanded` and its label, Escape closes the menu. Flag off:
+  the same bordered secondary sm button alone. Reviewed (and
+  Building…) rows: the always-visible `review` pill plus, on
+  hover/focus, a compact bordered `[ ▾ ]` in a 24px slot reserved
+  whenever the flag is on (~6px from the tag), flush with the split
+  button's right edge — every row's rightmost control shares one
+  right edge. One compact font size across `Build guide`, the
+  chevron segment and the `Build design brief` menu item (scoped
+  `.caret-menu`); the menu anchors tightly under the button, its
+  right edge flush with the caret's (the portal width is border-box,
+  so `.fmenu` padding/border no longer overshoot it by 10px). The
+  76px fixed main slot and 42px caret slot and the quiet-button
+  no-right-padding rule are gone (remeasured: 24px chevron segment
+  for the 16px `down` icon). Stack/PR badges still sit cleanly left
+  of the action with zero overlap, re-verified with the wider
+  bordered button at 960 and 1440.
+- **Reviews list alignment:** a session row's PR badges moved after
+  Retry/Remove in the row's right cluster, so they sit at the row's
+  right edge (card padding only) instead of floating mid-row left
+  of the hover-hidden Remove slot. The remove confirm pill is
+  right-anchored to Remove and expands left, never covering them.
+- **Evidence:** j474 asserts the split button's presence, 1px
+  divider, flush halves, 23–27px chevron segment/slot, 4–8px
+  review→caret gap, shared right edge across row kinds (≤1px) at
+  1440 and 960, menu anchoring (container right edge == caret right
+  edge, ≤6px below) with uniform computed font sizes, Escape-close,
+  keyboard focus on both halves, the brief-off plain bordered button
+  (1px border, sm height), and pairwise badge no-overlap; l1-start
+  asserts a session row's badges sit within card padding of the
+  row's right edge. The `start-build-guide` tour frame (1440 light)
+  shows the split button on the stacked + Approved row.
+  Side-by-sides: `test-results/474-split-build/`
+  (`build-{off,split,menu,reviewed,building}-{1440,960}.png` next to
+  `mock-{a,d,e,f,i}-{1440,960}.png`), reviewed before suites: no
+  overlap, no clipping, no mid-transition frames (opacity-1 waits),
+  no leftover focus state, consistent data. No stored-shape change;
+  DATA_FORMAT unchanged.
