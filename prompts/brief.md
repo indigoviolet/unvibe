@@ -33,7 +33,9 @@ hunk walk-through, no file-by-file notes. The agent may read code in
 the checkout to ground claims, but the brief itself shows no diffs.
 
 - Section 1 states the problem the stack attacked, grounded in the
-  PR descriptions.
+  PR descriptions — as the world was BEFORE these PRs. It names no
+  pinned PR: PR refs belong in the solution, decisions and arc
+  sections, never in the problem statement.
 - Section 2 states the proposed or implemented solution as a design,
   not as a list of changes.
 - Section 3 names the most important decisions made or changed along
