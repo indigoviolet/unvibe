@@ -626,6 +626,30 @@ function AuthorCombobox({
   );
 }
 
+/**
+ * Issue #478: a background sessions refresh must not drop the row whose
+ * removal is in flight. Cancelling a building review's jobs emits the
+ * terminal job-counts event that reloads the list while the DELETE is
+ * still running; a response that lands after the server-side delete
+ * would unmount the row (and its inline confirm) before the pill's
+ * "✓ Confirmed" flash, which is how the result is applied
+ * (`sessionRemoved`). Hold the shown row at its old index until
+ * `sessionRemoved` clears the deleting id; the fresh list is otherwise
+ * applied (and kept) as-is.
+ */
+export function withDeletingRowHeld(
+  fresh: ReviewSummary[],
+  shown: ReviewSummary[] | null,
+  deletingId: string | null,
+): ReviewSummary[] {
+  if (!deletingId || !shown || fresh.some((s) => s.id === deletingId)) return fresh;
+  const index = shown.findIndex((s) => s.id === deletingId);
+  if (index < 0) return fresh;
+  const next = [...fresh];
+  next.splice(Math.min(index, next.length), 0, shown[index]!);
+  return next;
+}
+
 export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId: string, c: RepoChange) => void }): React.JSX.Element {
   const navigate = useNavigate();
   // Issue #468: persona emoji for alternate-review rows (null while loading).
@@ -713,6 +737,10 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  // Issue #478: ref mirror of `deleting` for `loadSessions` (a stable
+  // callback that must see the in-flight removal at response time).
+  // Kept in sync by `removeSession`/`sessionRemoved` below.
+  const deletingRef = useRef<string | null>(null);
 
   // PR by URL / number.
   const [prInput, setPrInput] = useState("");
@@ -756,7 +784,10 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
   const loadSessions = useCallback(async () => {
     try {
       const r = await api.reviews();
-      setSessions(r.reviews);
+      // Issue #478: hold a row whose removal is in flight (see
+      // `withDeletingRowHeld`); the kept list below stays the fresh
+      // server list, so storage never resurrects the deleted review.
+      setSessions((prev) => withDeletingRowHeld(r.reviews, prev, deletingRef.current));
       setSessionsError(null);
       // #383: keep the last successful list like the PR lists (#90). A
       // failed refresh keeps the shown rows with the error note above them.
@@ -1445,6 +1476,7 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
   // pill (retry or cancel), so no toast here. `sessionRemoved` below
   // applies the result after the flash.
   const removeSession = useCallback(async (id: string) => {
+    deletingRef.current = id;
     setDeleting(id);
     try {
       await api.deleteReview(id);
@@ -1452,12 +1484,16 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
       // must not paint on a reopened URL.
       void clearKeptSnapshot(id);
     } catch (err) {
+      deletingRef.current = null;
       setDeleting(null);
       throw err;
     }
   }, []);
 
   const sessionRemoved = useCallback((id: string) => {
+    // Clear the hold before filtering, in the same task: a refresh
+    // landing afterwards applies the fresh (row-less) list as-is.
+    deletingRef.current = null;
     setSessions((prev) => (prev ? prev.filter((s) => s.id !== id) : prev));
     setConfirmDelete(null);
     setDeleting(null);
