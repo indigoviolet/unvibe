@@ -1144,13 +1144,26 @@ div.prblock-tools .author-combo > input[role="combobox"] { flex: 1 1 auto; min-w
    (never beside the text), so the first line always uses the full
    width. It stays out of flow, so hover reveals it with no layout
    shift, and opacity-only hiding keeps keyboard focus reachable. */
-.chead .ctl { margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; transition: opacity .15s;
+.chead .ctl { margin: 0; padding: 1px 3px; opacity: 0; pointer-events: none; transition: opacity .15s;
   /* #479: out of flow, like the #457 reply bar below — the hidden actions
      reserve no width beside the title, so the heading wraps using the
      full row width (at a 477px guide the reserved ~100px squeezed short
      headings like “The problem” onto two lines). Opacity-only hiding
-     keeps keyboard focus reachable; hover/focus-within reveals it. */
-  position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 1; }
+     keeps keyboard focus reachable; hover/focus-within reveals it.
+     #479 regression fix: the actions must still receive pointer events
+     while hidden (`.chead .ctl .ib` below). The heading box spans the
+     full row under the out-of-flow actions, so with the whole bar inert
+     the heading intercepted its clicks/tooltips: a pointer arriving
+     directly at an action never got the button's mouseover (no tooltip),
+     and a click that hit-tests before moving the mouse (automation,
+     switch devices) deadlocked on the heading. The gaps between buttons
+     still pass through to the heading. The bar floats above the heading
+     (z-index + transform stacking context) with the #457 chip backing —
+     surface matching the raised card — so heading text running under
+     the revealed actions stays readable instead of showing through. */
+  position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 1;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-8);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.08); }
 .spike-thread .spike-reply > .ctl {
   /* Issue #457: the bar floats ABOVE the first line, in the gap between
      messages (overlapping the gap or the question's bottom margin) —
@@ -1178,8 +1191,9 @@ div.prblock-tools .author-combo > input[role="combobox"] { flex: 1 1 auto; min-w
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.08);
   z-index: 1;
 }
-/* Only card toolbars keep the 32px buttons. */
-.chead .ctl .ib { width: 32px; height: 32px; }
+/* Only card toolbars keep the 32px buttons. They keep pointer events
+   while the bar is hidden — see `.chead .ctl` above (#479 regression). */
+.chead .ctl .ib { width: 32px; height: 32px; pointer-events: auto; }
 .ui-card:hover .chead .ctl, .ui-card:focus-within .chead .ctl,
 /* Issue #457: a tap on the reply pins its bar (`.pin-bar`, toggled in
    ThreadView); `:active` covers the press itself. While a control holds

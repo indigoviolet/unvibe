@@ -174,10 +174,15 @@ UI); nothing below was edited by this pass.
   on a narrow window and restores on widening). Card headings wrap
   over the full heading-row width — the hover actions are out of
   flow (#479 follow-up), so short headings stay on one line in a
-  477px guide) — met
+  477px guide; the actions stay hit-testable above the heading
+  (their buttons receive pointer events while hidden, and the
+  revealed bar carries an opaque chip backing like #457) so the
+  heading box spanning the row cannot intercept them) — met
   (`journeys/l15-topbar.spec.ts` even-split + drag + stored-clamp
   test, `journeys/j475-brief.spec.ts` brief-page split measure,
-  `journeys/l6-diff.spec.ts` plotline clamp at 900px;
+  `journeys/l6-diff.spec.ts` plotline clamp at 900px,
+  `journeys/l3-reading.spec.ts` card-controls `elementFromPoint`
+  guard;
   `docs/mockups/479/`).
 - Docked ≥900px, overlay below — met (`App.tsx` responsive layout,
   covered by `guide.spec.ts` viewport cases).
