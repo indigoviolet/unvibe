@@ -72,22 +72,46 @@ for (const width of [1440, 960]) {
     await page.addStyleTag({ content: "main.col{overflow:visible !important;} .app.start{height:auto !important;}" });
     await assertFonts(page, `${state}-${width}`);
     await page.waitForTimeout(500);
-    // Journey-style geometry (960px, split states): the split must stay
-    // tight in the row's right action cell — caret right edge within the
-    // cell, title box not intersecting the caret box. Logged for the report.
-    if (["d", "e", "f", "g"].includes(state) && width === 960) {
-      const g = await page.evaluate(() => {
-        const row = document.querySelector('[data-hover="1"]');
-        const cell = row.querySelector(":scope > .frow");
-        const btns = [...cell.querySelectorAll('button[aria-haspopup="menu"]')];
-        const title = row.querySelector(".cx2");
-        const r = (el) => { const b = el.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }; };
-        const cb = r(cell), tb = r(title), caret = r(btns[btns.length - 1]);
-        return { cellRight: cb.x + cb.w, caretRight: caret.x + caret.w,
-          caretWithinCell: caret.x + caret.w <= cb.x + cb.w,
-          titleIntersectsCaret: !(tb.x + tb.w <= caret.x || caret.x + caret.w <= tb.x || tb.y + tb.h <= caret.y || caret.y + caret.h <= tb.y) };
-      });
-      console.log(`geometry ${state}-${width}:`, JSON.stringify(g));
+    // Journey-style geometry assert (all states, both widths): every PR
+    // row's action cell has fixed [badge][main][caret] columns, so every
+    // review tag and every Build guide label right edge is equal (≤1px).
+    // Design brief on (d–g): every action row reserves the caret slot,
+    // so every slot's edges are equal and every present caret button's
+    // right edge is equal. Off (a–c): no caret exists anywhere, so no
+    // slot — the cell matches the real app exactly. Branch rows carry
+    // no action cell at all. Hidden (opacity-0) elements still lay out,
+    // so no extra forcing is needed beyond the row hover above.
+    const onState = ["d", "e", "f", "g"].includes(state);
+    const g = await page.evaluate((on) => {
+      const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right }; };
+      const rows = [...document.querySelectorAll('[data-testid="pr-block"] .ci')]
+        .filter((r) => r.querySelector(":scope > .frow.action-cell"));
+      const slots = rows.map((r) => r.querySelector(".slot-caret")).filter(Boolean);
+      const mains = rows.flatMap((r) =>
+        [...r.querySelectorAll(".slot-main .prtag, .slot-main .ui-btn")].map(box));
+      const carets = [...document.querySelectorAll('[data-testid="pr-block"] button[aria-haspopup="menu"]')].map(box);
+      const spread = (bs, f) => { const v = bs.map(f); return Math.max(...v) - Math.min(...v); };
+      const branchClean = [...document.querySelectorAll('[data-testid="pr-block"] .cj-branch')]
+        .every((cj) => !cj.parentElement.querySelector(":scope > .frow"));
+      return {
+        rows: rows.length,
+        slotRows: slots.length,
+        slotsExpected: on ? rows.length : 0,
+        mainRightSpread: spread(mains, (b) => b.r),
+        slotLeftSpread: slots.length ? spread(slots.map(box), (b) => b.l) : 0,
+        slotRightSpread: slots.length ? spread(slots.map(box), (b) => b.r) : 0,
+        caretCount: carets.length,
+        caretRightSpread: carets.length ? spread(carets, (b) => b.r) : 0,
+        branchRowsClean: branchClean,
+      };
+    }, onState);
+    console.log(`geometry ${state}-${width}:`, JSON.stringify(g));
+    const bad = g.mainRightSpread > 1 || g.slotLeftSpread > 1 || g.slotRightSpread > 1
+      || g.slotRows !== g.slotsExpected
+      || (g.caretCount > 0 && g.caretRightSpread > 1) || !g.branchRowsClean;
+    if (bad) {
+      console.error(`GEOMETRY FAIL in ${state}-${width}`);
+      process.exit(5);
     }
     // Real :hover via CDP forced pseudo-state (no mouse movement, no
     // scrolling): the :hover rules match exactly as with a pointer, but
