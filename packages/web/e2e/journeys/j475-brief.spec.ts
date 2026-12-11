@@ -1,4 +1,4 @@
-// covers: design brief — gate, confirm expansion, companion clone, limits (counter absent under, red --warn at/over), build, brief row, five-section page, shared-row source pane (no Files tab), ask, no-submit, never-default routing
+// covers: design brief — gate, confirm expansion, confirm rows follow start-page row rules (#483: no owner/name prefix, stack badge inline in .rowbadges on the meta line, right side only Remove), companion clone, limits (counter absent under, red --warn at/over), build, brief row, five-section page, shared-row source pane (no Files tab), ask, no-submit, never-default routing
 /**
  * J475 — Design brief, phase 1 (#475).
  *
@@ -10,7 +10,9 @@
  * `brief` replay recording.
  *
  * Flow: gate off hides the confirm flow → gate on → confirm expands the
- * stack → companion paste clones + expands → remove → limits counter
+ * stack (rows follow the start-page rules, #483: no `owner/name ·`
+ * prefix, stack badge inline on the meta line, only Remove on the
+ * right) → companion paste clones + expands → remove → limits counter
  * (#481: absent under, red at/over) + API 400s
  * → Build → brief row (tag + title only) → five-section page with no
  * diff, no Submit, no Re-do → Ask works on a brief card → opening a
@@ -262,6 +264,66 @@ test.describe("J475 design brief", () => {
     // Authors come from `pr view`, matching the list fixtures.
     await expect(rows.nth(0)).toContainText("· you ·");
     await expect(rows.nth(1)).toContainText("· teammate ·");
+    // #483: confirm rows follow the start-page row rules — no repeated
+    // `owner/name · ` prefix (each group heading already names the
+    // repo), the stack badge sits inline on the meta line inside
+    // `.rowbadges` after the #N link (same line box, vertically
+    // centred, overlapping neither the link text nor Remove), and the
+    // right side of the row holds only Remove.
+    const expectConfirmRowRules = async (expectBadges: boolean): Promise<void> => {
+      const rules = await page.evaluate(() => {
+        const hit = (a: DOMRect, b: DOMRect): boolean =>
+          a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+        const centre = (r: DOMRect | undefined): number | null => (r ? (r.top + r.bottom) / 2 : null);
+        return [...document.querySelectorAll('[data-testid="brief-confirm"] .ci')].map((row) => {
+          const cw = row.querySelector(".cw");
+          const link = cw?.querySelector("a");
+          const badge = row.querySelector('[data-testid="stack-badge"]');
+          const right = row.querySelector(":scope > .frow");
+          const removeBtn = right
+            ? [...right.querySelectorAll("button")].find((b) => b.textContent.trim() === "Remove")
+            : null;
+          const br = badge?.getBoundingClientRect();
+          const lr = link?.getBoundingClientRect();
+          const rr = removeBtn?.getBoundingClientRect();
+          return {
+            meta: cw ? cw.textContent.trim() : "",
+            hasBadge: badge !== null,
+            badgeInRowbadges: badge ? badge.closest(".rowbadges") !== null && badge.closest(".cw") !== null : false,
+            sameLineBox: br && lr ? br.top < lr.bottom && br.bottom > lr.top : false,
+            centreDelta:
+              br && lr ? Math.round(Math.abs((centre(br) ?? 0) - (centre(lr) ?? 0)) * 10) / 10 : null,
+            badgeAfterLink: br && lr ? br.left >= lr.right - 1 : false,
+            badgeOverlapsLink: br && lr ? hit(br, lr) : false,
+            badgeOverlapsRemove: br && rr ? hit(br, rr) : false,
+            rightText: right ? (right.textContent ?? "").trim() : null,
+            rightButtons: right ? [...right.querySelectorAll("button")].map((b) => b.textContent.trim()) : [],
+            rightHasBadge: right ? right.querySelector('[data-testid="stack-badge"]') !== null : false,
+          };
+        });
+      });
+      expect(rules.length).toBeGreaterThan(0);
+      for (const r of rules) {
+        // No `owner/name · ` prefix: the meta line starts at `#N` and
+        // names no repo at all (the group heading above does that).
+        expect(r.meta.startsWith("#")).toBe(true);
+        expect(r.meta).not.toContain("acme/");
+        expect(r.rightText).toBe("Remove");
+        expect(r.rightButtons).toEqual(["Remove"]);
+        expect(r.rightHasBadge).toBe(false);
+        if (expectBadges) expect(r.hasBadge).toBe(true);
+        if (r.hasBadge) {
+          expect(r.badgeInRowbadges).toBe(true);
+          expect(r.sameLineBox).toBe(true);
+          expect(r.centreDelta).not.toBeNull();
+          expect(r.centreDelta ?? 99).toBeLessThanOrEqual(6);
+          expect(r.badgeAfterLink).toBe(true);
+          expect(r.badgeOverlapsLink).toBe(false);
+          expect(r.badgeOverlapsRemove).toBe(false);
+        }
+      }
+    };
+    await expectConfirmRowRules(true);
     // A real stack keeps the expansion copy and both badges.
     await expect(page.locator('[data-testid="brief-confirm"]')).toContainText(
       "Stack expanded from #12",
@@ -290,6 +352,8 @@ test.describe("J475 design brief", () => {
       "Stack expanded from the pasted PR",
     );
     await expect(page.getByTestId("stack-badge")).toHaveCount(4);
+    // #483: the companion group's rows follow the same rules.
+    await expectConfirmRowRules(true);
     // Remove one PR.
     await page.getByRole("button", { name: "Remove acme/related#11 from the set" }).click();
     await expect(page.locator('[data-testid="brief-confirm"] .ci')).toHaveCount(3);
@@ -305,6 +369,10 @@ test.describe("J475 design brief", () => {
       "Stack expanded from the pasted PR",
     );
     await expect(page.getByTestId("stack-badge")).toHaveCount(2);
+    // #483: the lone PR's collapsed badge wrapper leaves no prefix and
+    // still only Remove on the right; the remaining stack keeps its
+    // inline badges.
+    await expectConfirmRowRules(false);
     // Limits are enforced server-side.
     const tooMany = await apiJson(s, "POST", "/api/briefs", {
       prs: Array.from({ length: 16 }, (_, i) => ({ repoId: repoAId, pr: 100 + i })),

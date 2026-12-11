@@ -244,15 +244,26 @@ export function BriefConfirmPage(): React.JSX.Element {
                         <div className="ci" key={p.pr}>
                           <div className="cj" style={{ minWidth: 0 }}>
                             <span className="cw">
-                              {g.repo.owner}/{g.repo.name} ·{" "}
                               <a
                                 href={`https://github.com/${g.repo.owner}/${g.repo.name}/pull/${p.pr}`}
                                 target="_blank"
                                 rel="noreferrer"
                               >
                                 #{p.pr}
-                              </a>{" "}
-                              · {p.author || "unknown"} · {(p.state || "unknown").toLowerCase()}
+                              </a>
+                              {/* #483: start-page row rules — no repeated
+                                  owner/name prefix under the group heading,
+                                  and the stack badge sits inline on this
+                                  meta line in `.rowbadges` after the #N
+                                  link (as in ChangeRow/SessionRow); the
+                                  right side below holds only Remove. The
+                                  wrapper collapses for a lone PR. */}
+                              <span className="rowbadges">
+                                {g.prs.length > 1 ? (
+                                  <StackBadge info={stackInfoFor(g, p.pr)} currentNumber={p.pr} />
+                                ) : null}
+                              </span>
+                              {` · ${p.author || "unknown"} · ${(p.state || "unknown").toLowerCase()}`}
                               {p.startedHere ? (
                                 <>
                                   {" · "}<span className="hint">started here</span>
@@ -264,9 +275,6 @@ export function BriefConfirmPage(): React.JSX.Element {
                             </button>
                           </div>
                           <div className="frow" style={{ gap: 6, alignItems: "center", flex: "none" }}>
-                            {g.prs.length > 1 ? (
-                              <StackBadge info={stackInfoFor(g, p.pr)} currentNumber={p.pr} />
-                            ) : null}
                             <Button
                               variant="quiet"
                               size="sm"
