@@ -5713,3 +5713,45 @@ Owner-directed polish on the merged #475 work, all in
   next to mock copies), every frame reviewed: no overlap, clipping
   or mid-transition frames; data consistent within each set.
   Final `test:affected` runs after this commit (see the report).
+
+## Addendum: #480 — briefs share the guide's d2 diagram repair
+
+Design briefs could carry a fenced `d2` block (the brief prompt invites
+one), but brief jobs ride `runSmall`, which skipped the diagram
+finalize step the guide fills use — a broken diagram landed unchecked
+in the stored card and showed the error state.
+
+- **Shared path:** `runSmall` gains an opt-in `finalizeDiagrams`
+  (`RunSmallOptions` in `packages/service/src/pipeline/types.ts`); when
+  set, after the citation repair it calls the guide's
+  `finalizeInlineBlocks` (`pipeline/runner.ts` — the same function the
+  reader, concept-page and go-deeper fills call) on the job's own
+  session, flattened across cards and split back with
+  `splitFinalizedBlocks`. That is validate + render plus exactly one
+  repair turn on the same session (same `diagram` template, same caps,
+  no new job or setting); a failed repair keeps the error-status
+  blocks and the prose, as in guides. Repair-turn usage is reported to
+  the job by the callback and recorded inside the shared inline repair
+  (review totals), so it lands exactly once; the returned usage
+  includes it.
+- **Briefs only:** `enqueueBriefJob` passes `finalizeDiagrams: true`
+  with a `Design brief: <title>` repair label. Every other `runSmall`
+  caller is unchanged, and the guide's finalize/repair code is
+  untouched, so guide behaviour is byte-for-byte the same. Brief
+  diagrams carry no `diff:` links (the brief prompt forbids them); the
+  shared finalize validates whatever links a diagram has, and a
+  link-free diagram compiles/renders with empty citations, so nothing
+  new is required of briefs.
+- **Tests:** `packages/service/test/brief-diagram-480.test.ts` (fake
+  runner + stub `d2` via `UNVIBE_D2_BIN`, no spend, no real binary
+  needed): a broken brief diagram gets exactly one repair turn and the
+  stored brief card holds the repaired, rendering diagram with its
+  prose; a clean diagram renders with no repair turn; a repair reply
+  with no diagram keeps the error block and prose and the brief stage
+  still completes. Existing guide diagram suites
+  (`diagrams.test.ts`, `pipeline-122`, `trailing-433`) stay green
+  unchanged.
+- **Stored shapes:** no change. Stored brief diagrams now carry a real
+  `render` status (finalize stamps `ok`/`error`/`unavailable` exactly
+  as guide cards do). DATA_FORMAT unchanged. Final `test:affected`
+  runs after this commit (see the report).
