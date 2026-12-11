@@ -340,7 +340,7 @@ describe("CardView immediate feedback", () => {
   test("Help me understand marks the card as rewriting on click", async () => {
     // Issue #422: the #418 menu needs the Explain-terms gate on.
     vi.spyOn(api, "settings").mockResolvedValue({
-      experimental: { explainTerms: true, markdownDocs: false },
+      experimental: { explainTerms: true, markdownDocs: false, designBrief: false },
     } as unknown as Awaited<ReturnType<typeof api.settings>>);
     seedSnapshot([card()]);
     const held = holdAction();
@@ -375,7 +375,7 @@ describe("CardView immediate feedback", () => {
 
   test("Help me understand is a plain Simplify press while the gate is off (issue #422)", async () => {
     vi.spyOn(api, "settings").mockResolvedValue({
-      experimental: { explainTerms: false, markdownDocs: false },
+      experimental: { explainTerms: false, markdownDocs: false, designBrief: false },
     } as unknown as Awaited<ReturnType<typeof api.settings>>);
     seedSnapshot([card()]);
     const held = holdAction();

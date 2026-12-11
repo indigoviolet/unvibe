@@ -970,6 +970,25 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
 .ci[data-testid^="session-"] .uic-idlehold { opacity: 0; transition: opacity .15s; }
 .ci[data-testid^="session-"]:hover .uic-idlehold, .ci[data-testid^="session-"]:focus-within .uic-idlehold { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .ci[data-testid^="session-"] .uic-idlehold { transition: none; } }
+/* #474 PR-row action cell: fixed [badge][main][caret] columns, so tags,
+   buttons and carets line up vertically across rows. The badge slot
+   collapses when empty (#475 fills it); slot-main content is
+   right-aligned so every main shares the caret slot's left edge; the
+   caret slot keeps its width whether the caret shows or not. The tag
+   and Building… are always visible; only the Build guide button and
+   the caret hide until hover or focus (always visible on touch). The
+   quiet button keeps no right padding in the cell, so the VISIBLE label
+   edge lines up with the tag pill's edge (not just the boxes).
+   Widths are measured (quiet-sm Build guide button / icon caret, real
+   fonts): changing the button content or icon must re-measure. */
+.action-cell .slot-badge:empty { display: none; }
+.action-cell .slot-main { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; width: 76px; }
+.action-cell .slot-main .ui-btn[data-variant="quiet"] { padding-right: 0; border-right-width: 0; }
+.action-cell .slot-caret { width: 42px; display: inline-flex; justify-content: flex-end; position: relative; }
+.ci[data-testid^="change-"] .uic-idlehold { opacity: 0; transition: opacity .15s; }
+.ci[data-testid^="change-"]:hover .uic-idlehold, .ci[data-testid^="change-"]:focus-within .uic-idlehold { opacity: 1; }
+@media (hover: none) { .ci[data-testid^="change-"] .uic-idlehold { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ci[data-testid^="change-"] .uic-idlehold { transition: none; } }
 /* #352: the Reviews progress line is always exactly one line (long
    failure text truncates with an ellipsis; the review page carries the
    full error), so rows never change height between phases. The 4px top
@@ -1008,7 +1027,11 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
    6px gap (past the 4px focus ring) always holds. The row wraps instead
    of overflowing at narrow widths. */
 .prblock-tools .author-combo { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--space-2); height: var(--control-md); border: var(--border-width) solid var(--field-border); border-radius: var(--radius-control); padding: 0 var(--space-2) 0 var(--space-3); background: var(--field-surface); color: var(--ink); font: var(--text-sm) var(--sans); cursor: text; }
-.prblock-tools .author-combo > input { flex: 1 1 auto; min-width: 0; width: 100%; border: 0; background: none; padding: 0; font: inherit; color: inherit; outline: none; }
+/* The combobox is the select's editable twin: its text field must not
+   draw a second field box inside the combo's own border. The generic
+   `input:not(...)` field rule above wins on specificity through its
+   three :nots, so this selector names the element and role outright. */
+div.prblock-tools .author-combo > input[role="combobox"] { flex: 1 1 auto; min-width: 0; width: 100%; border: 0; background: none; padding: 0; font: inherit; color: inherit; outline: none; }
 .prblock-tools .author-combo > input::placeholder { color: var(--field-placeholder); }
 .prblock-tools .author-combo:focus-within { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
 .prblock-tools .author-combo > button { display: inline-flex; flex: none; align-items: center; justify-content: center; background: none; border: 0; padding: 0; margin: 0; color: var(--text-muted); cursor: pointer; }

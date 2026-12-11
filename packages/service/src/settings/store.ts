@@ -61,8 +61,8 @@ export const DEFAULT_SETTINGS: Settings = {
   extensionActiveRepoIds: null,
   /** Issue #322: panel turns default to muse-spark. */
   extensionModel: { provider: "pi", model: "muse-spark-1.3-contributor", effort: "" },
-  /** Issue #422: experimental gates, both off by default. */
-  experimental: { explainTerms: false, markdownDocs: false },
+  /** Issue #422: experimental gates, all off by default. */
+  experimental: { explainTerms: false, markdownDocs: false, designBrief: false },
 };
 
 function isModelPick(v: unknown): v is ModelPick {
@@ -175,21 +175,21 @@ export function validateSettings(patch: Record<string, unknown>, current?: Parti
   if (autoGoDeeper !== undefined && typeof autoGoDeeper !== "boolean") {
     errors.push("autoGoDeeper must be a boolean");
   }
-  // Issue #422: the experimental gates arrive as one object; both
-  // leaves must be booleans when present.
+  // Issue #422: the experimental gates arrive as one object; every
+  // leaf must be a boolean when present.
   const experimental = patch["experimental"];
   if (experimental !== undefined) {
     if (typeof experimental !== "object" || experimental === null || Array.isArray(experimental)) {
-      errors.push("experimental must be { explainTerms, markdownDocs } with boolean values");
+      errors.push("experimental must be { explainTerms, markdownDocs, designBrief } with boolean values");
     } else {
       const exp = experimental as Record<string, unknown>;
-      for (const leaf of ["explainTerms", "markdownDocs"] as const) {
+      for (const leaf of ["explainTerms", "markdownDocs", "designBrief"] as const) {
         if (exp[leaf] !== undefined && typeof exp[leaf] !== "boolean") {
           errors.push(`experimental.${leaf} must be a boolean`);
         }
       }
       for (const key of Object.keys(exp)) {
-        if (key !== "explainTerms" && key !== "markdownDocs") errors.push(`unknown experimental setting: ${key}`);
+        if (key !== "explainTerms" && key !== "markdownDocs" && key !== "designBrief") errors.push(`unknown experimental setting: ${key}`);
       }
     }
   }
