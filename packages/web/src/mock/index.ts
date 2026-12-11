@@ -2288,6 +2288,13 @@ export const mockApi = {
 
   refreshReviewStatuses: async (): Promise<RepoReviewStatusesResponse> => ({ statuses: [] }),
   repoStacks: async (): Promise<import("@unvibe/shared").RepoStacksResponse> => ({ stacks: {} }),
+  /** Issue #475: briefs need the real service (stack detection + clone + pipeline). */
+  briefsExpand: async (): Promise<import("@unvibe/shared").BriefExpandResponse> => {
+    throw new Error("Design briefs need the real service (mock mode has no git)");
+  },
+  createBrief: async (): Promise<import("@unvibe/shared").CreateBriefResponse> => {
+    throw new Error("Design briefs need the real service (mock mode has no git)");
+  },
   refreshManagedClone: async (): Promise<import("@unvibe/shared").RepoRefreshResponse> => ({ fetched: false }),
 
   repoChanges: async (

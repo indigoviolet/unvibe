@@ -1,0 +1,160 @@
+/*global console process document getComputedStyle */
+// Render PNGs for docs/mockups/475 (issue #475, Design brief mockup).
+// Usage: node render.mjs  (run from docs/mockups/475/)
+// Offline: file:// with relative assets/ URLs; no request may leave the
+// machine. Asserts the app fonts actually load (Inter body + Literata
+// serif headings) and fails the render if they don't.
+// One Playwright process only — check `pgrep -f "node .*/.bin/[p]laywright"`
+// before running; if a full gate is on, wait and poll every 60 s.
+import { chromium } from "playwright";
+import { execSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+function gateBusy() {
+  try {
+    execSync(`pgrep -f "node .*/\\.bin/[p]laywright"`, { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+if (gateBusy()) {
+  console.error("A Playwright process is already running (likely a gate) — refusing to run alongside it.");
+  process.exit(3);
+}
+
+const frames = ["start", "startmenu", "settings", "confirm", "brief", "reviews", "reviewshover"];
+const widths = [1440, 960];
+
+const browser = await chromium.launch();
+for (const width of widths) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  for (const f of frames) {
+    const file = `${f}-${width}.png`;
+    await page.goto(`file://${HERE}/index.html?frame=${f}`, { waitUntil: "networkidle" });
+    await page.addStyleTag({ content: "#notes{display:none}" });
+    // Font gate (#475 brief rule 2): the body must render in Inter and
+    // serif headings in Literata, from the copied assets/ files.
+    const fonts = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return {
+        body: getComputedStyle(document.body).fontFamily,
+        inter: document.fonts.check('16px "Inter Variable"') || document.fonts.check('16px "Inter"'),
+        literata:
+          document.fonts.check('16px "Literata Variable"') || document.fonts.check('16px "Literata"'),
+        h1: (() => {
+          const h = document.querySelector("h1.title");
+          return h ? getComputedStyle(h).fontFamily : null;
+        })(),
+      };
+    });
+    if (!fonts.inter || !fonts.literata) {
+      console.error(`FONT ASSERT FAILED @${width} frame=${f}:`, JSON.stringify(fonts));
+      process.exitCode = 1;
+    }
+    // Link-colour gate (#475 round 3): no anchor may render the
+    // browser-default blue anywhere in any frame.
+    const blues = await page.evaluate(() =>
+      [...document.querySelectorAll("a")]
+        .filter((a) => getComputedStyle(a).color === "rgb(0, 0, 238)")
+        .map((a) => a.outerHTML.slice(0, 120)),
+    );
+    if (blues.length > 0) {
+      console.error(`DEFAULT-LINK ASSERT FAILED @${width} frame=${f}:`, JSON.stringify(blues));
+      process.exitCode = 1;
+    }
+    // Rest-state visibility (copied from #474): review tags are ALWAYS
+    // visible, never inside the hover reveal. Checked BEFORE any hover
+    // is forced.
+    const rest = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="pr-block"] .slot-main .prtag')].map((el) => {
+        const cs = getComputedStyle(el);
+        return { visibility: cs.visibility, opacity: cs.opacity };
+      }));
+    if (rest.some((t) => t.visibility !== "visible" || t.opacity !== "1")) {
+      console.error(`REST VISIBILITY FAIL @${width} frame=${f}:`, JSON.stringify(rest));
+      process.exitCode = 1;
+    }
+    // Fixed-column geometry (copied from #474, plus the #475 badge
+    // column): on PR rows with an action cell, the visible tags' and
+    // Build-guide labels' right edges are equal (≤1px), the badge
+    // right edges are equal across badged rows, every caret slot's
+    // edges are equal, and every caret's right edge is equal.
+    // Measured at rest (hover is forced only after this).
+    const g = await page.evaluate(() => {
+      const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right }; };
+      const rows = [...document.querySelectorAll('[data-testid="pr-block"] .ci')]
+        .filter((r) => r.querySelector(":scope > .frow.action-cell"));
+      if (rows.length === 0) return null;
+      const slots = rows.map((r) => r.querySelector(".slot-caret")).filter(Boolean);
+      const mains = rows.flatMap((r) =>
+        [...r.querySelectorAll(".slot-main .prtag, .slot-main .ui-btn")].map(box));
+      const badges = rows
+        .map((r) => r.querySelector(".slot-badge"))
+        .filter((el) => el && el.textContent.trim() !== "")
+        .map(box);
+      const carets = [...document.querySelectorAll('[data-testid="pr-block"] button[aria-haspopup="menu"]')].map(box);
+      const spread = (bs, f) => { const v = bs.map(f); return Math.max(...v) - Math.min(...v); };
+      const branchClean = [...document.querySelectorAll('[data-testid="pr-block"] .cj-branch')]
+        .every((cj) => !cj.parentElement.querySelector(":scope > .frow"));
+      return {
+        rows: rows.length,
+        slotRows: slots.length,
+        mainRightSpread: spread(mains, (b) => b.r),
+        badgeCount: badges.length,
+        badgeRightSpread: badges.length ? spread(badges, (b) => b.r) : 0,
+        slotLeftSpread: slots.length ? spread(slots.map(box), (b) => b.l) : 0,
+        slotRightSpread: slots.length ? spread(slots.map(box), (b) => b.r) : 0,
+        caretCount: carets.length,
+        caretRightSpread: carets.length ? spread(carets, (b) => b.r) : 0,
+        branchRowsClean: branchClean,
+      };
+    });
+    if (g === null) {
+      console.log(`geometry @${width} frame=${f}: no action rows, asserts skipped`);
+    } else {
+      console.log(`geometry @${width} frame=${f}:`, JSON.stringify(g));
+      const bad = g.mainRightSpread > 1 || (g.badgeCount > 0 && g.badgeRightSpread > 1)
+        || g.slotRows !== g.rows || g.slotLeftSpread > 1 || g.slotRightSpread > 1
+        || g.caretCount !== g.rows || (g.caretCount > 0 && g.caretRightSpread > 1) || !g.branchRowsClean;
+      if (bad) {
+        console.error(`GEOMETRY FAIL @${width} frame=${f}`);
+        process.exitCode = 1;
+      }
+    }
+    // Hover reveal (#474 states d–g): force :hover on the row tagged
+    // data-hover="1" via CDP (no mouse movement, survives the
+    // full-page capture), so the split button / caret menu shows.
+    try {
+      const cdp = await page.context().newCDPSession(page);
+      const { root } = await cdp.send("DOM.getDocument");
+      const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: '[data-hover="1"]' });
+      if (nodeId) {
+        await cdp.send("CSS.enable");
+        await cdp.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
+      }
+    } catch (err) {
+      console.error(`HOVER FAILED @${width} frame=${f}:`, String(err));
+      process.exitCode = 1;
+    }
+    // Mid-fade guard: kill transitions/animations for the capture, then
+    // assert the hover-revealed controls are at full strength.
+    await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}" });
+    const shown = await page.evaluate(() => {
+      const row = document.querySelector('[data-hover="1"]');
+      if (!row) return null;
+      return [...row.querySelectorAll(".uic-idlehold, .fmenu")].map((el) => getComputedStyle(el).opacity);
+    });
+    if (shown !== null && (shown.length === 0 || shown.some((o) => o !== "1"))) {
+      console.error(`OPACITY ASSERT FAILED @${width} frame=${f}:`, JSON.stringify(shown));
+      process.exitCode = 1;
+    }
+    await page.screenshot({ path: file, fullPage: true });
+    console.log("wrote", file, JSON.stringify({ inter: fonts.inter, literata: fonts.literata, h1: fonts.h1 }));
+  }
+  await page.close();
+}
+await browser.close();

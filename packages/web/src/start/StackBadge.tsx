@@ -5,7 +5,8 @@ import { STACK_PALETTE, type PrStackInfo } from "@unvibe/shared";
 export function StackBadge({ info, currentNumber, onOpenPr }: {
   info: PrStackInfo;
   currentNumber: number;
-  onOpenPr: (prNumber: number, title: string, branch: string) => void;
+  /** Opening a member navigates to its review. Absent, the members list is static text. */
+  onOpenPr?: (prNumber: number, title: string, branch: string) => void;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -51,24 +52,41 @@ export function StackBadge({ info, currentNumber, onOpenPr }: {
           <div style={{ fontSize: 11, opacity: 0.7, padding: "2px 6px" }}>
             {info.source === "inferred" ? "Inferred stack" : "Stack"} · review bottom first
           </div>
-          {[...info.members].reverse().map((m) => (
-            <button
-              key={m.number} type="button" data-testid={`stack-entry-${m.number}`}
-              aria-current={m.number === currentNumber ? "true" : undefined}
-              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); onOpenPr(m.number, m.title, m.headRefName); }}
-              style={{
-                display: "flex", gap: 6, width: "100%", textAlign: "left", padding: "5px 6px", borderRadius: 6,
-                background: m.number === currentNumber ? "rgba(127,127,127,0.15)" : "transparent",
-                border: 0, cursor: "pointer", color: "inherit", font: "inherit",
-              }}
-            >
-              <span style={{ fontVariantNumeric: "tabular-nums" }}>#{m.number}</span>
-              <span style={{ minWidth: 0 }}>
-                <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.title}</span>
-                <span style={{ display: "block", fontSize: 11, opacity: 0.7 }}>{m.headRefName}{m.number === currentNumber ? " · this PR" : ""}</span>
-              </span>
-            </button>
-          ))}
+          {[...info.members].reverse().map((m) => {
+            const rowStyle = {
+              display: "flex", gap: 6, width: "100%", textAlign: "left", padding: "5px 6px", borderRadius: 6,
+              background: m.number === currentNumber ? "rgba(127,127,127,0.15)" : "transparent",
+              border: 0, color: "inherit", font: "inherit",
+            } as const;
+            const body = (
+              <>
+                <span style={{ fontVariantNumeric: "tabular-nums" }}>#{m.number}</span>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.title}</span>
+                  <span style={{ display: "block", fontSize: 11, opacity: 0.7 }}>{m.headRefName}{m.number === currentNumber ? " · this PR" : ""}</span>
+                </span>
+              </>
+            );
+            // No handler (e.g. the brief confirm screen, whose rows
+            // already link out): static text, not a dead button.
+            if (!onOpenPr) {
+              return (
+                <div key={m.number} data-testid={`stack-entry-${m.number}`} style={{ ...rowStyle }}>
+                  {body}
+                </div>
+              );
+            }
+            return (
+              <button
+                key={m.number} type="button" data-testid={`stack-entry-${m.number}`}
+                aria-current={m.number === currentNumber ? "true" : undefined}
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false); onOpenPr(m.number, m.title, m.headRefName); }}
+                style={{ ...rowStyle, cursor: "pointer" }}
+              >
+                {body}
+              </button>
+            );
+          })}
           {info.siblings && info.siblings.length > 0 ? (
             <div style={{ fontSize: 11, opacity: 0.7, padding: "2px 6px" }}>Also branched here: {info.siblings.map((n) => `#${n}`).join(", ")}</div>
           ) : null}

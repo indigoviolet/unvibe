@@ -737,6 +737,7 @@ export interface ChangeReviewSnapshot extends ReviewSnapshotBase {
   document?: undefined;
   contextRepos?: undefined;
   web?: undefined;
+  brief?: undefined;
 }
 
 /** Issue #222: a document review — the pasted document and its context repos. */
@@ -744,6 +745,7 @@ export interface DocumentReviewSnapshot extends ReviewSnapshotBase {
   document: DocumentContent;
   contextRepos: ContextRepoRef[];
   web?: undefined;
+  brief?: undefined;
 }
 
 /** Issue #322: a web review — one panel thread per captured page. */
@@ -751,14 +753,24 @@ export interface WebReviewSnapshot extends ReviewSnapshotBase {
   document?: undefined;
   contextRepos?: undefined;
   web: WebContent;
+  brief?: undefined;
+}
+
+/** Issue #475: a design-brief review — one retrospective guide across several pinned PRs. */
+export interface BriefReviewSnapshot extends ReviewSnapshotBase {
+  document?: undefined;
+  contextRepos?: undefined;
+  web?: undefined;
+  brief: import("./entities.js").BriefContent;
 }
 
 /**
  * Issue #222: a review snapshot, discriminated by shape. The kind is
  * derived, never stored: a snapshot carrying the pasted document is a
- * document review; every other snapshot is a change review.
+ * document review, a panel capture is a web review, a brief is a brief
+ * review, and every other snapshot is a change review.
  */
-export type ReviewSnapshot = ChangeReviewSnapshot | DocumentReviewSnapshot | WebReviewSnapshot;
+export type ReviewSnapshot = ChangeReviewSnapshot | DocumentReviewSnapshot | WebReviewSnapshot | BriefReviewSnapshot;
 
 /** Issue #222: true when the snapshot is a document review's. */
 export function isDocumentReview(
@@ -774,8 +786,16 @@ export function isWebReview(
   return snap.web !== undefined;
 }
 
+/** Issue #475: true when the snapshot carries a design brief. */
+export function isBriefReview(
+  snap: Pick<ReviewSnapshot, "brief">,
+): snap is BriefReviewSnapshot {
+  return snap.brief !== undefined;
+}
+
 /** The derived review kind of a snapshot. */
-export function reviewKindOf(snap: Pick<ReviewSnapshot, "document" | "web">): ReviewKind {
+export function reviewKindOf(snap: Pick<ReviewSnapshot, "document" | "web" | "brief">): ReviewKind {
+  if (isBriefReview(snap)) return "brief";
   if (isWebReview(snap)) return "web";
   return isDocumentReview(snap) ? "document" : "change";
 }
@@ -790,6 +810,43 @@ export type ReviewResponse = ReviewSnapshot;
  * "created" toast.
  */
 export type CreateReviewResponse = ReviewSnapshot & { reused?: boolean };
+
+/**
+ * Issue #475: `POST /api/briefs` — build a design brief. `prs` is the
+ * confirmed set (stacks already expanded by the confirm screen): 1–15
+ * PRs across 1–3 repos. Answers 202 with the loading brief snapshot;
+ * each PR is pinned at its head when the ingest runs.
+ */
+export interface CreateBriefRequest {
+  prs: { repoId: string; pr: number }[];
+}
+
+export type CreateBriefResponse = CreateReviewResponse;
+
+/** Issue #475: `POST /api/briefs/expand` — one PR expanded to its stack. */
+export interface BriefExpandRequest {
+  repoId: string;
+  pr: number;
+}
+
+export interface BriefExpandPr {
+  pr: number;
+  title: string;
+  state: string;
+  author: string;
+  /** Head branch name, when known (for the stack popover). */
+  headRef?: string;
+  /** Base ref name, when known. */
+  baseRef?: string;
+  /** Stack source ("native" from GitHub, "inferred" from branch links). */
+  stackSource?: "native" | "inferred";
+}
+
+export interface BriefExpandResponse {
+  repo: { id: string; owner: string; name: string };
+  /** In stack order, base first (one entry when no stack was found). */
+  prs: BriefExpandPr[];
+}
 
 /**
  * Issue #468: `POST /api/reviews/:id/redo` body. Absent (or this
@@ -1371,7 +1428,9 @@ export interface ResumeReviewResponse {
   pendingStages: PipelineStage[];
 }
 
-/** Pipeline stages (PRD §11): reader → base → critic → hunk pass. */
+/** Pipeline stages (PRD §11): reader → base → critic → hunk pass. Issue #475's
+ * brief stage travels as a dynamic key (like `setStage`'s string stage):
+ * it never coexists with the five, so no literal enumerates it. */
 export type PipelineStage = "reader" | "base" | "critic" | "hunk-pass" | "go-deeper";
 
 /**

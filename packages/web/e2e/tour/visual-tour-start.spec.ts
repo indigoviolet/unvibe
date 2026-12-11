@@ -1150,13 +1150,8 @@ test.describe("J474 build guide action", () => {
       test.setTimeout(180_000);
       if (!svc) throw new Error("no service");
       await page.setViewportSize({ width: combo.width, height: 900 });
-      await page.addInitScript(() => {
-        try {
-          (window as unknown as { __unvibeBuildBrief?: unknown }).__unvibeBuildBrief = () => {};
-        } catch {
-          // Ignore.
-        }
-      });
+      // The caret renders through the real #475 confirm handler
+      // (Design brief gate is on for this tour service).
       await page.addInitScript((id) => {
         try {
           localStorage.setItem("unvibe.start.repoId", id);

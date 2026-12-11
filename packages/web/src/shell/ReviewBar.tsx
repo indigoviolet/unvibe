@@ -37,7 +37,7 @@
  */
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
-import { GUIDE_PERSONA_ID, ingestStatusOf, isDocumentReview, jobCounts } from "@unvibe/shared";
+import { GUIDE_PERSONA_ID, ingestStatusOf, isBriefReview, isDocumentReview, jobCounts } from "@unvibe/shared";
 import { Jcount } from "./Jcount.js";
 import { inlinePendingThreads } from "../comments/threads.js";
 import { Icon } from "../components/Icon.js";
@@ -122,6 +122,11 @@ export function ReviewBar({
   // never had it. Tooltip says it pulls new commits from GitHub (#420).
   const { refreshing, doRefresh } = useRefresh(reviewId);
   const isDocument = snapshot ? isDocumentReview(snapshot) : false;
+  // Issue #475: a brief shows the multi-PR identity (title, pill,
+  // N PRs · M repos) instead of a PR link, and never pulls, explains
+  // changes, re-does or submits — the set stays pinned.
+  const brief = snapshot && isBriefReview(snapshot) ? snapshot.brief : null;
+  const briefRepoCount = brief ? new Set(brief.prs.map((p) => `${p.owner}/${p.name}`)).size : 0;
   // Refresh on open: a cheap fetch-and-compare, no agent time (PRD §8).
   // A no-op for reviews with no git source (demo) or document reviews.
   // Check-only: new commits are picked up into the snapshot (never
@@ -142,7 +147,7 @@ export function ReviewBar({
   const autoRefreshKey = useRef<string | null>(null);
   useEffect(() => {
     if (!sourceRepoId || sourceRepoId === "demo") return;
-    if (snapshot && isDocumentReview(snapshot)) return;
+    if (snapshot && (isDocumentReview(snapshot) || isBriefReview(snapshot))) return;
     // Issue #449: the check waits until the open finishes. Firing while
     // loading 409s ("the review is still opening") and used to toast
     // the generic failure on every open — without ever actually checking.
@@ -203,7 +208,16 @@ export function ReviewBar({
         >
           <Icon name="home" />
         </Link>
-        {isDocument ? (
+        {brief ? (
+          <span className="briefid" title={brief.title}>
+            <span className="t">{brief.title}</span>
+            <span className="prtag">brief</span>
+            <span className="hint">
+              {brief.prs.length} PR{brief.prs.length === 1 ? "" : "s"} ·{" "}
+              {briefRepoCount} repo{briefRepoCount === 1 ? "" : "s"}
+            </span>
+          </span>
+        ) : isDocument ? (
           <span className="docid" title={short}>
             <Icon name="doc" />
             <span className="docname">{short}</span>
@@ -240,7 +254,7 @@ export function ReviewBar({
             {altMark.emoji}
           </span>
         ) : null}
-        {!isDocument && !STATIC_DEMO ? (
+        {!isDocument && !brief && !STATIC_DEMO ? (
           <button
             className="ib"
             type="button"
@@ -255,7 +269,7 @@ export function ReviewBar({
         {/* #421: Explain changes since a picked commit — icon-only
             like Pull, hidden wherever Pull hides (plus old versions
             and with nothing pickable). */}
-        <ExplainMenu reviewId={reviewId} />
+        {!brief ? <ExplainMenu reviewId={reviewId} /> : null}
         {ingestReady && !STATIC_DEMO ? (
           <Link
             className="ib"
@@ -272,7 +286,7 @@ export function ReviewBar({
         {/* #345: re-do lives next to the other review actions (after
             Debug, before Collapse threads); hidden for the demo and for
             failed/empty opens, disabled while the review is opening. */}
-        <RedoGuideButton reviewId={reviewId} />
+        {!brief ? <RedoGuideButton reviewId={reviewId} /> : null}
         {(snapshot?.annotations?.length ?? 0) > 0 ? (
           <button
             className="ib"
@@ -303,7 +317,7 @@ export function ReviewBar({
       <span className="ra">
         {/* Reset demo lives in the demo banner on the static demo (issue
             #341), not here — one copy only. */}
-        {!isDocument ? (
+        {!isDocument && !brief ? (
           <button
             className="racount"
             type="button"

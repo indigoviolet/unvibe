@@ -47,7 +47,12 @@ if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
       case "$n" in
         21) T="Build the first guide" ;; 22) T="Please review this" ;; 23) T="Already has a review" ;; 25) T="Team asks too" ;;
       esac
-      printf '{"title":"%s","body":"Body.","author":{"login":"teammate"},"state":"OPEN","isDraft":false,"reviewRequests":[],"latestReviews":[],"baseRefName":"main","headRefName":"feature","headRefOid":"${headSha}"}\\n' "$T"
+      # The list fixture authors 21 + 23 to you and the rest to
+      # teammate; pr view must agree (the confirm screen reads this).
+      case "$n" in
+        21|23) A="you" ;; *) A="teammate" ;;
+      esac
+      printf '{"title":"%s","body":"Body.","author":{"login":"%s"},"state":"OPEN","isDraft":false,"reviewRequests":[],"latestReviews":[],"baseRefName":"main","headRefName":"feature","headRefOid":"${headSha}"}\\n' "$T" "$A"
       exit 0
       ;;
     # 24 fails, slowly: a real failed ingest takes seconds (fetch, diff

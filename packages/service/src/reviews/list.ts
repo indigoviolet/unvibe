@@ -182,7 +182,13 @@ function listReviewSummariesInner(deps: ListReviewsDeps): ReviewSummary[] {
     out.push({
       id: row.id,
       guidePersonaId: row.guide_persona_id,
-      ...(row.kind === "web" ? { kind: "web" as const } : row.kind === "document" ? { kind: "document" as const } : {}),
+      ...(row.kind === "web"
+        ? { kind: "web" as const }
+        : row.kind === "document"
+          ? { kind: "document" as const }
+          : row.kind === "brief"
+            ? { kind: "brief" as const }
+            : {}),
       repoId: row.repo_id,
       repoOwner: row.owner ?? "local",
       repoName: row.name ?? row.repo_id,

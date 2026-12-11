@@ -368,6 +368,10 @@
       "key": "duplicates",
       "pattern": "Only one unit test, with interleaved dup|Why does the rewrite depend on HTTPMessa",
       "file": "ask-duplicates.md"
+    },
+    {
+      "kind": "brief",
+      "file": "brief.md"
     }
   ]
 }

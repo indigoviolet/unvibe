@@ -5423,3 +5423,135 @@ only — no mismatch check, no note, no UI change.
   fixed-column geometry, no branch action, no nested select box);
   visual-tour frame `start-build-guide-1440-light` (action revealed
   on a stacked row, badge beside it). Full gates not yet run.
+
+## Addendum: #475 phase 1 — experimental Design brief (branch `feat/475-design-brief`)
+
+Owner-approved mockup in `docs/mockups/475/` (frames start/startmenu,
+settings, confirm, brief, reviews, reviews-hover at 1440 + 960 light).
+Phase 1 only: gate, storage, confirm screen, brief pipeline + prompts,
+brief page, Reviews row, routing. The start-entry wiring (phase 2)
+waits for #474's split button to land.
+
+- **Gate:** `designBrief: boolean` in `ExperimentalSettings`
+  (`packages/shared`), off by default (service default + validation
+  allowlist from #474's `1c7ff20`; toggle UI in `ExperimentalSection`).
+  Gate off hides the confirm flow; existing briefs stay visible.
+  Evidence: `j475-brief.spec.ts` "gate off hides the confirm flow".
+- **Storage:** a new `brief` review kind covering several PRs, each
+  pinned at its current head (`BriefContent`/`BriefPr` in
+  `packages/shared`; `isBriefReview` + `reviewKindOf`). The confirm
+  screen expands via the existing stack detection
+  (`POST /api/briefs/expand`); no stack found yields a one-PR set.
+  Companion paste expands the same way; unregistered repos clone
+  through `POST /api/repos` before expanding. Limits 3 repos / 15 PRs
+  with a live count and Build disabled past them
+  (`BRIEF_MAX_REPOS`/`BRIEF_MAX_PRS`, 400s covered in j475).
+- **Pipeline:** one guide across all PRs via the guide pipeline
+  (`runSmall`, kind `brief`, new `prompts/brief.md`): PR descriptions,
+  commits and diffs as source, five fixed sections, no diffs, PR refs
+  as Markdown links plus file code spans. Markdown links render as
+  plain anchors (no `data-link`), so the citation validator never sees
+  them: out-of-set PR refs are kept verbatim, never flagged (verified
+  by unit probe of `renderInline` + the passing j475 build).
+- **Brief page:** guide column, cards, contents, Ask/Explain/personas
+  as-is; header shows title, `brief` pill and N PRs · M repos; the
+  right pane has PRs|Files tabs with the pinned list; no Submit tab or
+  button, no Re-do, no new-commits handling (refresh is a no-op for
+  briefs; submit/redo already refuse PR-less reviews).
+- **Reviews list:** brief rows show the `brief` pill and the title
+  only (hover reveals Remove). A brief never becomes a PR's default
+  review (pr_number stays NULL, so change marks and reuse lookups
+  ignore it). Evidence: j475 "a brief never becomes a PR's default
+  review".
+- **Routing:** briefs are reached only from their Reviews row or the
+  start action (`/brief/confirm?repo=&pr=`, `/review/:id`).
+- **Stored shapes:** no migration. The `brief` snapshot field and the
+  `brief` stage/summary kinds are additive; existing rows and snapshots
+  read as before. DATA_FORMAT unchanged.
+- **Tests:** `j475-brief.spec.ts` (5 tests, real service + replay
+  agent + fake gh/git), `visual-tour-brief.spec.ts` (confirm + brief
+  page, 1440 light). Geometry asserts from the mockup in both.
+- **Side-by-sides:** `test-results/475-build/` (build-*.png next to
+  mock-*.png copies), reviewed before suites.
+- **Quality pilot:** `test-results/475-pilot/` (real pi,
+  muse-spark-1.3-contributor, `--cap 5`, 1-PR check then the stack,
+  spend report + verdict).
+- **Deviations from the mockup:** none. The start frames reuse
+  #474's split-button/caret markup verbatim (phase-2 wiring pending).
+  Verified: j475 green, tour green, pilot PASS ($0.0033 of $5).
+  Final test:affected runs after this commit (see report).
+
+## Addendum: #475 phase 2 follow-up — frame review fixes (branch `feat/475-design-brief`)
+
+- **Author mismatch:** the confirm screen showed `teammate` where
+  the start page showed `you` (#23). The service reads
+  `author.login` from `gh pr view` correctly; the j474 fake's `pr
+  view` hardcoded `teammate` while its list fixture authors #21/#23
+  to `you`. Fixed at the source: the fake's `pr view` now returns
+  per-PR authors (21/23 `you`, rest `teammate`). j475's fakes gain
+  per-PR authors (`BriefFakePr.author`, mixed `you`/`teammate`) used
+  in `prViewPayload`.
+- **Lone-PR copy:** a one-PR set no longer claims a stack expansion
+  and shows no badge: the sub-line reads `From #N.` (the row keeps
+  its own `started here` marker, as in the mockup). Real
+  stacks keep `Stack expanded … · in stack order, base first.` plus
+  badges. No stored-shape change; DATA_FORMAT still 14.
+- **Tests:** j475 asserts per-row authors from `pr view`, the stack
+  copy + two badges on expansion, and after removing #11 the lone
+  `From #12` copy with no `Stack expanded from #12` and only the
+  companion stack's two badges. j474's caret test asserts the lone
+  #25 confirm shows `From #25`, the list's `teammate` author, and no
+  badges.
+- **Side-by-sides (re-shot):** `build-start-{1440,960}.png` and
+  `build-startmenu-{1440,960}.png` are full page from the top (tall
+  viewport, no scroll, so the sticky header renders once) with the
+  reveal transition settled; `build-confirm-from-caret-1440.png` now
+  comes from stacked row #21 (#21 + #22, `Stack expanded from #21`,
+  badges 1/2 + 2/2, authors `you`/`teammate` matching the start page),
+  and `build-confirm-lone-1440.png` from lone row #23 (`From #23`,
+  author `you`, no badge). Tags, Build guide label, badges and
+  carets share one right-edge column (j474 geometry holds ≤1px). No
+  mockup deviations.
+
+## Addendum: #475 phase 2 — start caret entry + confirm popover fix (branch `feat/475-design-brief`)
+
+- **Wiring:** `StartPage` takes `onBuildDesignBrief(repoId, c)`; the
+  new `StartWithBrief` route host navigates to
+  `/brief/confirm?repo=&pr=` for PR rows (branch rows never get
+  carets). The `window.__unvibeBuildBrief` test seam and its journey
+  setup are deleted; the caret renders only when the flag is on AND
+  the real handler is present. The tour start-frame seam is deleted
+  the same way.
+- **Journey conversion:** `j474-build-guide.spec.ts` "split button
+  plus caret menu" now clicks through to the confirm screen and
+  asserts `/brief/confirm?repo=&pr=25` plus the expanded `#25` set.
+  The start-page geometry loop moved before the navigation (the
+  confirm page has no `pr-block` rows); an early version of this
+  conversion failed exactly there (`rows` 0) and was fixed by
+  reordering, no timeout change.
+- **Confirm popover fix:** the confirm screen's `StackBadge` passed
+  `onOpenPr={() => {}}`, so popover members were clickable buttons
+  that did nothing. `StackBadge.onOpenPr` is now optional; without
+  it members render as static text (same testids, no pointer
+  cursor). The confirm screen passes no handler — its rows already
+  link out. j475 asserts the popover has no buttons. Start page and
+  review bar keep the review-opening handler.
+- **Stored shapes:** additive only (optional prop, removed no-op).
+  DATA_FORMAT unchanged (still 14).
+- **Tests:** j474 4/4 green (real service, agent:none + fake
+  gh/git). j475 extended with the popover assert — runs in the final
+  test:affected below.
+- **Side-by-sides:** `test-results/475-build/build-start-{1440,960}.png`
+  (hovered unreviewed row: Build guide + caret, opaque after the
+  reveal transition settles), `build-startmenu-{1440,960}.png`
+  (caret menu open on the reviewed row), `build-confirm-from-caret-1440.png`
+  (menu pick lands on the confirm screen with the stack expanded;
+  #23 has no stack in the fakes so it correctly shows a one-PR set).
+  Tags, Build guide label, stack badges and carets line up (right
+  edges share one column; the j474 geometry asserts hold spreads
+  ≤1px). Viewport frames: fullPage stitching smears the sticky
+  start header, so the start frames are viewport shots (the tour
+  pattern); the confirm shot is fullPage and clean. No deviations
+  from the mockup: caret/menu markup is #474's verbatim, and the
+  hover-only caret follows #474's design (only Build guide + caret
+  hide until hover/focus).

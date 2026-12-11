@@ -217,7 +217,7 @@ test.describe("L9 settings CRUD", () => {
     // packages/shared/src/prompts.ts. #349 removed the two
     // second-opinion templates and added persona_card (16 + 1 = 17);
     // concept_stub was removed with the stub job (#216); update_pass
-    // became explain_pass in #413.
+    // became explain_pass in #413; #475 adds brief.
     const expectedTemplates = [
       "instructions",
       "reader",
@@ -235,6 +235,7 @@ test.describe("L9 settings CRUD", () => {
       "explain_pass",
       "consolidate",
       "persona_card",
+      "brief",
     ];
     await expect(page.locator('[data-testid^="prompt-"]')).toHaveCount(expectedTemplates.length);
     for (const name of expectedTemplates) {

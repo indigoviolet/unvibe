@@ -35,7 +35,7 @@ import type {
   SinceHunks,
   Version,
 } from "@unvibe/shared";
-import { DEFAULT_REVIEW_VIEW_PREFS, GUIDE_PERSONA_ID, ingestStatusOf, isCommitSha, isDocumentReview, isReadySnapshot, parseDocumentMarkdown, summarizeComparison } from "@unvibe/shared";
+import { DEFAULT_REVIEW_VIEW_PREFS, GUIDE_PERSONA_ID, ingestStatusOf, isBriefReview, isCommitSha, isDocumentReview, isReadySnapshot, parseDocumentMarkdown, summarizeComparison } from "@unvibe/shared";
 import { guidePersonaForReview, isGuideCapable } from "../prompts/personas.js";
 import { resolvePromptsDir } from "../prompts/index.js";
 import { ingestRefusal } from "../reviews/index.js";
@@ -1165,6 +1165,11 @@ export async function registerReviews(
     // Issue #222: document reviews have a single version — refresh is a
     // no-op (the web checks for new commits on every review open).
     if (isDocumentReview(first)) {
+      const response: RefreshResponse = { review: first.review, newVersion: false };
+      return response;
+    }
+    // Issue #475: briefs pin their PRs at build time and never refresh.
+    if (isBriefReview(first)) {
       const response: RefreshResponse = { review: first.review, newVersion: false };
       return response;
     }

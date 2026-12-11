@@ -425,6 +425,8 @@ const PH = {
   plotlines: "(the reader names plotlines when the guide runs)",
   unassignedHunks: "(hunks the reader did not see are listed here after the guide runs)",
   commits: "(the review's commits are listed here when the assign step runs)",
+  briefTitle: "(the brief title is set when the brief runs)",
+  briefMaterial: "(the pinned PRs' descriptions, commits and diffs are attached when the brief runs)",
 };
 
 /** Expand every template against the snapshot. Pure given the library. */
@@ -591,6 +593,15 @@ export function expandAll(lib: TemplateLibrary, snapshot: PromptReviewSnapshot, 
       layer: "L2",
       label: "plotline_assign",
       text: render("plotline_assign", { plotlines: PH.plotlines, hunks: PH.unassignedHunks, commits: PH.commits }),
+      cached: false,
+    },
+  ]);
+  push("brief", [
+    { layer: "L0", label: "instructions", text: l0, cached: false },
+    {
+      layer: "L4",
+      label: "brief",
+      text: render("brief", { brief_title: PH.briefTitle, source_material: PH.briefMaterial }),
       cached: false,
     },
   ]);

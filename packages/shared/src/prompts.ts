@@ -11,6 +11,7 @@
 export const PROMPT_TEMPLATE_NAMES = [
   "instructions",
   "reader",
+  "brief",
   "base_pack",
   "critic",
   "hunk_pass",
