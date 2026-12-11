@@ -351,11 +351,28 @@ test.describe("L3 guide mock shell", () => {
       // own control row so the answer's controls do not match.
       const toolbar = page.locator("#C-problem .chead .ctl").first();
       const examples = toolbar.getByRole("button", { name: "Use examples" });
+      // #479 regression guard: elementFromPoint at the action's centre must
+      // return the action (or its icon), never the heading — the heading box
+      // spans the full row over the out-of-flow actions, so inert hidden
+      // actions let `h2.ct` intercept their clicks and tooltips.
+      const hitIsExamples = (): Promise<boolean> =>
+        examples.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return !!hit && (hit === el || el.contains(hit));
+        });
       await expect.soft(toolbar).toHaveCSS("opacity", "0");
       await page.locator("#C-problem").hover();
       await expect.soft(toolbar).toHaveCSS("opacity", "1");
+      expect(await hitIsExamples(), "#479: revealed card action receives the hit at its centre").toBe(true);
       // Keyboard: focusing a control reveals the row via :focus-within.
       await page.mouse.move(0, 0);
+      // Hidden again, the action must still be the hit target: a click that
+      // hit-tests before moving the mouse must not deadlock on the heading.
+      await expect.soft(toolbar).toHaveCSS("opacity", "0");
+      await examples.scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+      expect(await hitIsExamples(), "#479: hidden card action is not covered by the heading").toBe(true);
       await examples.focus();
       await expect.soft(toolbar).toHaveCSS("opacity", "1");
       await expect.soft(examples).toBeEnabled();
