@@ -243,6 +243,19 @@ test.describe("J475 design brief", () => {
       prs: [repoAId, ...extraIds].map((repoId, i) => ({ repoId, pr: 200 + i })),
     });
     expect(tooManyRepos.status).toBe(400);
+    // Reloading re-expands the related stack from scratch (the removal
+    // above was in-page state only): paste the companion again and
+    // build the full four-PR set, so the brief that gets built is
+    // exactly the set the replay recording describes — every PR it
+    // cites is pinned in the pane.
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Build design brief" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-testid="brief-confirm"] .ci')).toHaveCount(2, { timeout: 30_000 });
+    await expect(page.locator('[data-testid="brief-confirm"]')).toContainText("Stack expanded from #12");
+    await page.getByLabel("Paste a companion PR URL").fill("https://github.com/acme/client/pull/42");
+    await page.getByRole("button", { name: "Add stack" }).click();
+    await expect(page.locator('[data-testid="brief-confirm"] .ci')).toHaveCount(4, { timeout: 60_000 });
+    await expect(page.getByText("4 of 15 PRs · 2 of 3 repos", { exact: true })).toBeVisible();
     // Build navigates to the new brief review.
     await page.getByTestId("brief-confirm-build").click();
     await page.waitForURL(/\/review\/rv_[0-9a-f]+/, { timeout: 60_000 });
@@ -256,7 +269,7 @@ test.describe("J475 design brief", () => {
     test.setTimeout(180_000);
     const s = service();
     const snap = await waitBriefDone(briefId);
-    expect((snap["brief"] as { prs: unknown[] }).prs.length).toBe(3);
+    expect((snap["brief"] as { prs: unknown[] }).prs.length).toBe(4);
     // Start page: brief row with tag + title only (repoA pre-selected).
     await page.addInitScript((id) => {
       try {
@@ -328,6 +341,11 @@ test.describe("J475 design brief", () => {
       const head = document.querySelector("#right .brief-group-head");
       const rows = [...document.querySelectorAll("#right .brief-pane .ci")];
       const right = document.querySelector("#right");
+      const first = rows[0];
+      const paneR = right?.getBoundingClientRect().right ?? 0;
+      const paneL = right?.getBoundingClientRect().left ?? 0;
+      const cw = first?.querySelector(".cw");
+      const slotMain = first?.querySelector(".slot-main");
       return {
         padTop: pane ? getComputedStyle(pane).paddingTop : null,
         gapTop:
@@ -336,6 +354,9 @@ test.describe("J475 design brief", () => {
         scrollW: right?.scrollWidth ?? -1,
         clientW: right?.clientWidth ?? -1,
         rowOverflow: rows.some((r) => r.scrollWidth > r.clientWidth + 1),
+        // Both row edges sit var(--space-4) inside the pane borders.
+        leftInset: cw ? Math.round(cw.getBoundingClientRect().left - paneL) : -1,
+        rightInset: slotMain ? Math.round(paneR - slotMain.getBoundingClientRect().right) : -1,
       };
     });
     expect(paneGeom.padTop).toBe("16px");
@@ -343,6 +364,8 @@ test.describe("J475 design brief", () => {
     expect(paneGeom.divider).toBe("1px");
     expect(paneGeom.scrollW).toBeLessThanOrEqual(paneGeom.clientW + 1);
     expect(paneGeom.rowOverflow).toBe(false);
+    expect(paneGeom.leftInset).toBe(16);
+    expect(paneGeom.rightInset).toBe(16);
     // Ask works on a brief card.
     await selectText(page, "#C-brief-problem", "obsolete fold");
     await page.locator('#selbar [data-act="ask"]').click();
