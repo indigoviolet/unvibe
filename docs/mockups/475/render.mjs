@@ -1,4 +1,4 @@
-/*global console process */
+/*global console process document getComputedStyle */
 // Render PNGs for docs/mockups/475 (issue #475, Design brief mockup).
 // Usage: node render.mjs  (run from docs/mockups/475/)
 // Offline: file:// with relative assets/ URLs; no request may leave the
