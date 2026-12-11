@@ -99,7 +99,7 @@ for (const width of [1440, 960]) {
     // verified visible above, and control boxes do not move with
     // hover (only their opacity changes).
     const onState = ["d", "e", "f", "g", "i"].includes(state);
-    const g = await page.evaluate((on) => {
+    const g = await page.evaluate(() => {
       const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
       const rows = [...document.querySelectorAll('[data-testid="pr-block"] .ci')]
         .filter((r) => r.querySelector(":scope > .frow.action-cell"));
@@ -151,7 +151,7 @@ for (const width of [1440, 960]) {
         overlaps,
         branchRowsClean: branchClean,
       };
-    }, onState);
+    });
     console.log(`geometry ${state}-${width}:`, JSON.stringify(g));
     const bad = g.rightSpread > 1 || g.overlaps.length > 0
       || (onState ? g.splitRows + g.caretSlotRows !== g.rows : g.splitRows + g.caretSlotRows !== 0)
