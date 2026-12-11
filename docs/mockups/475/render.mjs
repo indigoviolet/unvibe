@@ -26,7 +26,7 @@ if (gateBusy()) {
   process.exit(3);
 }
 
-const frames = ["start", "startmenu", "settings", "confirm", "brief", "reviews", "reviewshover"];
+const frames = ["start", "startmenu", "settings", "confirm", "brief", "brieffiles", "reviews", "reviewshover"];
 const widths = [1440, 960];
 
 const browser = await chromium.launch();
@@ -125,6 +125,46 @@ for (const width of widths) {
         process.exitCode = 1;
       }
     }
+    // Brief-pane geometry (#475 polish): on the brief frames the
+    // guide has no "Design brief ·" tagline under the <h1>, the pane
+    // keeps var(--space-4) (16px print Default) of padding under the
+    // tab bar before its first row, PR/file rows carry 1px hairline
+    // dividers between them, and nothing in the pane overflows it
+    // horizontally (scrollWidth <= clientWidth at this width).
+    if (f === "brief" || f === "brieffiles") {
+      const b = await page.evaluate(() => {
+        const pane = document.querySelector("#right .brief-pane");
+        const stick = document.querySelector("#right .rstick");
+        const firstRow = document.querySelector("#right .brief-pr, #right .brief-files-group");
+        const rows = [...document.querySelectorAll("#right .brief-pr")];
+        const files = [...document.querySelectorAll("#right .brief-file")];
+        const overflowers = pane
+          ? [...pane.querySelectorAll("*")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => `${el.className}:${el.scrollWidth}>${el.clientWidth}`)
+          : ["no-pane"];
+        return {
+          tagline: [...document.querySelectorAll("#page p")].some((p) => p.textContent.trim().startsWith("Design brief ·")),
+          paneScrollW: pane ? pane.scrollWidth : -1,
+          paneClientW: pane ? pane.clientWidth : -1,
+          rightScrollW: document.querySelector("#right")?.scrollWidth ?? -1,
+          rightClientW: document.querySelector("#right")?.clientWidth ?? -1,
+          gapTop: pane && stick && firstRow ? Math.round(firstRow.getBoundingClientRect().top - stick.getBoundingClientRect().bottom) : -1,
+          padTop: pane ? getComputedStyle(pane).paddingTop : null,
+          prDivider: rows.length > 1 ? getComputedStyle(rows[1]).borderTopWidth : null,
+          fileDivider: files.length > 3 ? getComputedStyle(files[3]).borderTopWidth : null,
+          overflowers,
+        };
+      });
+      console.log(`brief-pane @${width} frame=${f}:`, JSON.stringify(b));
+      const badBrief = b.tagline || b.overflowers.length > 0
+        || b.paneScrollW > b.paneClientW + 1 || b.rightScrollW > b.rightClientW + 1
+        || b.gapTop < 16 || b.padTop !== "16px"
+        || (f === "brief" && b.prDivider !== "1px")
+        || (f === "brieffiles" && b.fileDivider !== "1px");
+      if (badBrief) {
+        console.error(`BRIEF-PANE FAIL @${width} frame=${f}`);
+        process.exitCode = 1;
+      }
+    }
     // Hover reveal (#474 states d–g): force :hover on the row tagged
     // data-hover="1" via CDP (no mouse movement, survives the
     // full-page capture), so the split button / caret menu shows.
@@ -149,8 +189,17 @@ for (const width of widths) {
       return [...row.querySelectorAll(".uic-idlehold, .fmenu")].map((el) => getComputedStyle(el).opacity);
     });
     if (shown !== null && (shown.length === 0 || shown.some((o) => o !== "1"))) {
-      console.error(`OPACITY ASSERT FAILED @${width} frame=${f}:`, JSON.stringify(shown));
-      process.exitCode = 1;
+      // Brief-pane rows carry no reveal controls: their hover state is
+      // a background wash, asserted below instead of opacity.
+      const briefHover = await page.evaluate(() => {
+        const row = document.querySelector('[data-hover="1"]');
+        if (!row || !(row.classList.contains("brief-pr") || row.classList.contains("brief-file"))) return null;
+        return getComputedStyle(row).backgroundColor;
+      });
+      if (briefHover === null || briefHover === "rgba(0, 0, 0, 0)" || briefHover === "transparent") {
+        console.error(`OPACITY/HOVER ASSERT FAILED @${width} frame=${f}:`, JSON.stringify(shown), briefHover);
+        process.exitCode = 1;
+      }
     }
     await page.screenshot({ path: file, fullPage: true });
     console.log("wrote", file, JSON.stringify({ inter: fonts.inter, literata: fonts.literata, h1: fonts.h1 }));
