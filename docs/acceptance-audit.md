@@ -5770,3 +5770,53 @@ in the stored card and showed the error state.
   `sessionRemoved` applies the result after the flash; the kept
   (stored) list stays the fresh server list. No stored-shape change;
   DATA_FORMAT unchanged.
+
+## Addendum: #481 — brief confirm limits counter (branch `feat/481-brief-limits-red`)
+
+Owner request: the “N of 15 PRs · M of 3 repos” counter next to Build
+brief / Cancel on the brief confirm screen is noise while the set is
+small.
+
+- **Counter only at/over a limit, in danger red:** `BriefConfirmPage`
+  renders the counter (`data-testid="brief-confirm-count"`, keeping
+  `aria-live="polite"` and the `.hint` size) only once a limit is
+  reached (`totalPrs >= 15 || totalRepos >= 3`), coloured with the
+  existing danger text token `var(--warn)` — the token behind
+  `.ui-btn[data-variant="danger"]`, `.ui-badge[data-tone="error"]` and
+  `.uic-error` (`ui.css` / `prototype.css`), no new colours. The
+  over-limit alert (“Too many for one brief…”) uses the same token.
+  Exactly at a limit the counter is red with Build still enabled and
+  no alert; over a limit Build stays disabled as before. This
+  supersedes the #475 phase-1 “live count” wording above.
+- **Mockup first (#461):** `docs/mockups/475/` gains `confirm`
+  (under-limit clean footer), `confirm-atlimit` and
+  `confirm-overlimit` frames (generic `example-org/example-extra` /
+  `example-more` companions to reach 3–4 repos), and `render.mjs`
+  gains a limits gate: counter absent under; at/over, counter (and
+  alert, over) computed colour equals a `--warn` probe element,
+  `aria-live` kept, Build enabled at / disabled over. Rendered and
+  eyeballed at 1440 + 960, gates green, committed (`c9097c3`) before
+  the production change.
+- **Tests:** `j475-brief.spec.ts` gains “limits counter appears in
+  danger red only at or over a limit”: the fakes gain two stacked
+  repos (`acme/extra`, `acme/more`, registered by path; the fake
+  `gh` GraphQL stack cases now generate from `BRIEF_FAKE_PRS`) so the
+  real UI reaches 3 repos at-limit and 4 over. Asserts: counter
+  absent under (1 and 2 repos), present with the exact count and a
+  probe-compared `--warn` colour at 3 repos (Build enabled, no
+  alert), counter + alert both `--warn` with Build disabled at 4,
+  and the return to at-limit on removing the fourth repo. The four
+  pre-existing always-visible counter asserts now assert absence.
+  Evidence: `j475-brief.spec.ts` (real service). The catalogue
+  (`test:affected --list`) names no other journey for the brief
+  confirm screen (the tour brief spec is on-demand only).
+- **Side-by-sides:** `/home/venky/dev/unvibe/test-results/481-build/`
+  (`build-{under,atlimit,overlimit}-{1440,960}.png` next to
+  `mock-*.png` copies, captured from the real service through the
+  confirm UI with a temporary capture spec, deleted before commit;
+  tall-viewport captures so the tall at/over cards fit whole).
+  Every frame eyeballed: footer states and colours match the mockup
+  at both widths, no overlap.
+- **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
+  run; the one final `test:affected` runs after this commit (see
+  the report).
