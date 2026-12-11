@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseId, PROMPT_TEMPLATE_NAMES, tokenizeLinks } from "@unvibe/shared";
 import { fileURLToPath } from "node:url";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   loadTemplatesDirSync,
@@ -54,6 +56,62 @@ describe("parseTemplate front-matter validation", () => {
     const t = parseTemplate("x", `---\nrole: user\ntier: small\nvariables:\n  - anchor.quote\n  - card\n---\n\n{{anchor.quote}} {{card}}`);
     expect(t.variables).toEqual(["anchor.quote", "card"]);
     expect(t.usedVariables).toEqual(["anchor.quote", "card"]);
+  });
+});
+
+describe("{{include:<name>}} expansion (issue #476)", () => {
+  const includes = new Map([["writing", "## Shared\n\nShared guidance.\n"]]);
+
+  it("expands a directive standing alone on its line", () => {
+    const t = parseTemplate("x", tpl("Before.\n\n{{include:writing}}\n\nAfter."), includes);
+    expect(t.body).toBe("Before.\n\n## Shared\n\nShared guidance.\n\nAfter.");
+    expect(t.usedVariables).toEqual([]);
+  });
+
+  it("validates placeholders inside included text like the template's own", () => {
+    const withVar = new Map([["frag", "Value: {{v}}"]]);
+    const t = parseTemplate("x", tpl("{{include:frag}}", ["v"]), withVar);
+    expect(t.usedVariables).toEqual(["v"]);
+    expect(() => parseTemplate("x", tpl("{{include:frag}}", []), withVar)).toThrow(/not declared/);
+  });
+
+  it("fails loudly, naming the include, when it is missing", () => {
+    expect(() => parseTemplate("x", tpl("{{include:nope}}"), includes)).toThrow(/missing include "nope"/);
+    expect(() => parseTemplate("x", tpl("{{include:writing}}"))).toThrow(/missing include "writing"/);
+    try {
+      parseTemplate("x", tpl("{{include:nope}}"), includes);
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(TemplateLoadError);
+      expect((err as TemplateLoadError).issues[0].message).toContain("nope");
+    }
+  });
+
+  it("refuses nested includes", () => {
+    const nested = new Map([["outer", "Text.\n\n{{include:writing}}"]]);
+    expect(() => parseTemplate("x", tpl("{{include:outer}}"), nested)).toThrow(/nested includes/);
+  });
+
+  it("loads includes/ from a prompts dir, and fails when the file is gone", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "unvibe-prompts-"));
+    try {
+      fs.mkdirSync(path.join(dir, "includes"));
+      fs.writeFileSync(path.join(dir, "includes", "writing.md"), "Shared guidance.\n");
+      fs.writeFileSync(path.join(dir, "demo.md"), tpl("A.\n\n{{include:writing}}\n\nB."));
+      expect(loadTemplatesDirSync(dir).get("demo")?.body).toBe("A.\n\nShared guidance.\n\nB.");
+      fs.rmSync(path.join(dir, "includes", "writing.md"));
+      expect(() => loadTemplatesDirSync(dir)).toThrow(/missing include "writing"/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the repo instructions expand the shared writing guidance", () => {
+    const lib = loadTemplatesDirSync(REPO_PROMPTS);
+    const instructions = lib.get("instructions")?.body ?? "";
+    expect(instructions).not.toContain("{{include:");
+    expect(instructions).toContain("## Make it scan");
+    expect(instructions).toContain("## How to write");
   });
 });
 

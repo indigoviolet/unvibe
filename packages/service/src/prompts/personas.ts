@@ -28,7 +28,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { GUIDE_PERSONA_ID, type AccessMode, type Persona, type ReviewSnapshot } from "@unvibe/shared";
-import { loadTemplatesDirSync, renderTemplate, type TemplateLibrary } from "./index.js";
+import { loadIncludesSync, loadTemplatesDirSync, renderTemplate, type TemplateLibrary } from "./index.js";
 import { parseTemplate, TemplateLoadError } from "./loader.js";
 import { renderSystemPrompt } from "./access.js";
 
@@ -225,12 +225,15 @@ export function loadPersonaLibrarySync(promptsDir: string, personaId?: string): 
   if (personaId === undefined || personaId === GUIDE_PERSONA_ID) return lib;
   const dir = personaForkDir(promptsDir, personaId);
   if (!fs.existsSync(dir)) return lib;
+  // Issue #476: a forked copy carrying `{{include:<name>}}` expands from
+  // the shared includes (the fork folder holds no includes of its own).
+  const includes = loadIncludesSync(promptsDir);
   const issues: { template: string; message: string }[] = [];
   for (const name of forkedTemplateNames(lib, promptsDir, personaId)) {
     const raw = fs.readFileSync(path.join(dir, `${name}.md`), "utf8");
     let parsed: ReturnType<typeof parseTemplate>;
     try {
-      parsed = parseTemplate(name, raw);
+      parsed = parseTemplate(name, raw, includes);
     } catch (err) {
       if (err instanceof TemplateLoadError) {
         for (const issue of err.issues) {

@@ -28,6 +28,14 @@
  * - Every placeholder used must be declared; unused declarations are
  *   allowed at load time but must all be supplied at render time.
  *
+ * Includes (issue #476): a body may carry `{{include:<name>}}`, replaced
+ * at load time with `prompts/includes/<name>.md` (the caller supplies
+ * the include texts; `loadTemplatesDir[Sync]` reads the directory). A
+ * missing include fails the load loudly, naming it. Included text must
+ * not itself contain an include directive (one level only), and any
+ * `{{placeholder}}` inside included text is scanned and validated like
+ * the template's own.
+ *
  * Pure except for `loadTemplatesDir`, which reads a directory.
  * Rendering itself lives in `render.ts`.
  */
@@ -71,6 +79,45 @@ export const VARIABLE_PATH = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*
 
 /** Matches one placeholder; the scanner in `scanPlaceholders` enforces strictness. */
 const PLACEHOLDER = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s*\}\}/g;
+
+/** Matches one `{{include:<name>}}` directive (expanded before placeholder scanning). */
+const INCLUDE = /\{\{\s*include:([A-Za-z0-9_-]+)\s*\}\}/g;
+
+/**
+ * Expand every `{{include:<name>}}` in `body` from `includes` (name →
+ * text, e.g. the contents of `prompts/includes/`). The substituted text
+ * loses its trailing newlines, so a directive standing alone on a line
+ * leaves the surrounding line structure untouched. Throws
+ * TemplateLoadError naming the include when it is absent (or when no
+ * includes map was supplied at all), and refuses nested includes.
+ */
+export function expandIncludes(
+  templateName: string,
+  body: string,
+  includes: ReadonlyMap<string, string> | undefined,
+): string {
+  if (!/\{\{\s*include:/.test(body)) return body;
+  return body.replace(INCLUDE, (_m, name: string) => {
+    const content = includes?.get(name);
+    if (content === undefined) {
+      throw new TemplateLoadError([
+        {
+          template: templateName,
+          message: `missing include "${name}": no prompts/includes/${name}.md supplied`,
+        },
+      ]);
+    }
+    if (/\{\{\s*include:/.test(content)) {
+      throw new TemplateLoadError([
+        {
+          template: templateName,
+          message: `include "${name}" itself contains an include directive; nested includes are not supported`,
+        },
+      ]);
+    }
+    return normaliseLineEndings(content).replace(/\n+$/, "");
+  });
+}
 
 /** Normalise line endings to LF (deterministic bytes on macOS and Linux). */
 export function normaliseLineEndings(text: string): string {
@@ -220,10 +267,18 @@ function parseFrontMatter(templateName: string, raw: string): { fm: FrontMatter;
 
 /**
  * Parse and validate one template file. `raw` is the file's UTF-8 text.
- * Throws TemplateLoadError with every issue found.
+ * `includes` (name → text) expands any `{{include:<name>}}` directives
+ * before placeholder validation; a template using one without a map (or
+ * with an absent name) fails loudly. Throws TemplateLoadError with
+ * every issue found.
  */
-export function parseTemplate(name: string, raw: string): ParsedTemplate {
-  const { fm, body } = parseFrontMatter(name, normaliseLineEndings(raw));
+export function parseTemplate(
+  name: string,
+  raw: string,
+  includes?: ReadonlyMap<string, string>,
+): ParsedTemplate {
+  const { fm, body: fmBody } = parseFrontMatter(name, normaliseLineEndings(raw));
+  const body = expandIncludes(name, fmBody, includes);
   const usedVariables = scanPlaceholders(name, body);
   const declared = new Set(fm.variables);
   const undeclared = usedVariables.filter((v) => !declared.has(v));
