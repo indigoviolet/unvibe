@@ -1178,6 +1178,18 @@ test.describe("L1 start page PR lists (service)", () => {
       await expect.soft(rowAfter).toBeVisible({ timeout: 30_000 });
       await expect.soft(rowAfter.locator('[data-testid="pr-badges"]').getByRole("img", { name: "Merged" })).toBeVisible({ timeout: 30_000 });
       await expect.soft(rowAfter.locator('[data-testid="pr-badges"]').getByRole("img", { name: "Approved" })).toBeVisible();
+      // #474: the badges sit at the row's right edge (card padding
+      // only), after the hover-hidden Remove slot — never floating
+      // mid-row left of it.
+      const badgeEdge = await rowAfter.evaluate((row) => {
+        const badges = row.querySelectorAll('[data-testid="pr-badges"], [data-testid="stack-badge-wrap"]');
+        if (badges.length === 0) return null;
+        const right = Math.max(...[...badges].map((b) => b.getBoundingClientRect().right));
+        return row.getBoundingClientRect().right - right;
+      });
+      expect.soft(badgeEdge, "session-row badges at the right edge").not.toBeNull();
+      expect.soft(badgeEdge!, "session-row badges within card padding of the right edge").toBeLessThanOrEqual(13);
+      expect.soft(badgeEdge!).toBeGreaterThanOrEqual(0);
 
       // No extra gh calls beyond ingest + refresh (the lists were never
       // fetched, no polling on open): count this PR's views exactly.

@@ -977,21 +977,40 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
 .ci[data-testid^="session-"] .uic-idlehold { opacity: 0; transition: opacity .15s; }
 .ci[data-testid^="session-"]:hover .uic-idlehold, .ci[data-testid^="session-"]:focus-within .uic-idlehold { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .ci[data-testid^="session-"] .uic-idlehold { transition: none; } }
-/* #474 PR-row action cell: fixed [badge][main][caret] columns, so tags,
-   buttons and carets line up vertically across rows. The badge slot
-   collapses when empty (#475 fills it); slot-main content is
-   right-aligned so every main shares the caret slot's left edge; the
-   caret slot keeps its width whether the caret shows or not. The tag
-   and Building… are always visible; only the Build guide button and
-   the caret hide until hover or focus (always visible on touch). The
-   quiet button keeps no right padding in the cell, so the VISIBLE label
-   edge lines up with the tag pill's edge (not just the boxes).
-   Widths are measured (quiet-sm Build guide button / icon caret, real
-   fonts): changing the button content or icon must re-measure. */
-.action-cell .slot-badge:empty { display: none; }
-.action-cell .slot-main { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; width: 76px; }
-.action-cell .slot-main .ui-btn[data-variant="quiet"] { padding-right: 0; border-right-width: 0; }
-.action-cell .slot-caret { width: 42px; display: inline-flex; justify-content: flex-end; position: relative; }
+/* #474 PR-row action cell: [stack badge][PR badges][main action][caret
+   slot], so tags, buttons and carets line up vertically across rows.
+   The stack-badge and PR-badges slots sit LEFT of the main action and
+   each collapses when empty, so a stack badge plus PR state/decision
+   icons can never overlap it. The main action is ONE tight bordered
+   split button (`.splitbtn`: Build guide half + 24px chevron half,
+   flush with a 1px divider, rounded OUTER corners only, sm-control
+   height) when the Design brief flag is on, and the same bordered
+   secondary sm button alone when it is off — same height, border,
+   surface and font size. On reviewed (and Building…) rows the
+   chevron is its own compact bordered button in a 24px slot reserved
+   whenever the flag is on (plus 2px here, for ~6px total after the
+   review tag), so the tag never jumps on hover and the chevron's
+   right edge is flush with the split button's right edge on
+   unreviewed rows; every row's rightmost control shares that one
+   right edge. The tag and Building… are always visible; only the
+   Build guide button (plain or split) and the standalone chevron
+   hide until hover or focus (always visible on touch). Split-half
+   focus rings draw INSIDE the outer border (the wrapper clips
+   overflow). The caret menu item matches the button font size
+   (`.caret-menu`). The 24px chevron segment/slot is measured for the
+   16px `down` icon: changing the icon must re-measure. */
+.action-cell .slot-badge:empty, .action-cell .slot-prbadges:empty { display: none; }
+.action-cell .slot-prbadges { display: inline-flex; align-items: center; flex: none; }
+.action-cell .slot-main { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; flex: none; }
+.action-cell .splitbtn { display: inline-flex; align-items: stretch; height: var(--control-sm); box-sizing: border-box; border: var(--border-width) solid var(--line); border-radius: var(--radius-control); overflow: hidden; background: var(--surface); flex: none; }
+.action-cell .splitbtn .ui-btn { height: 100%; border: 0; border-radius: 0; background: transparent; }
+.action-cell .splitbtn .ui-btn:hover { background: var(--sunk); }
+.action-cell .splitbtn .splitbtn-caret { width: 24px; padding: 0; border-left: var(--border-width) solid var(--line); }
+.action-cell .splitbtn .splitbtn-caret[aria-expanded="true"] { background: var(--sunk); }
+.action-cell .slot-caret { width: 24px; display: inline-flex; justify-content: flex-end; position: relative; margin-left: 2px; flex: none; }
+.action-cell .caretbtn { width: 24px; padding: 0; }
+.action-cell .splitbtn .ui-btn:focus-visible, .action-cell .slot-caret .ui-btn:focus-visible { outline-offset: calc(-1 * var(--focus-offset, 2px)); }
+.caret-menu button { font-size: var(--text-xs); }
 .ci[data-testid^="change-"] .uic-idlehold { opacity: 0; transition: opacity .15s; }
 .ci[data-testid^="change-"]:hover .uic-idlehold, .ci[data-testid^="change-"]:focus-within .uic-idlehold { opacity: 1; }
 @media (hover: none) { .ci[data-testid^="change-"] .uic-idlehold { opacity: 1; } }

@@ -6,6 +6,11 @@
  * the stack query (21+22 chained) and the batched status query, plus an
  * offline fake `git` (fetch fails, ls-remote answers the probe).
  * No network beyond loopback.
+ *
+ * Badges (the overlap hard cases): 21 is stacked and APPROVED, 22 is
+ * stacked, draft and APPROVED; 23 is unstacked and APPROVED; 24 and 25
+ * carry no badges. The search nodes, `pr view` and the status query
+ * agree per PR.
  */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -17,11 +22,11 @@ function prNode(n: number, title: string, author: string, branch: string, extra 
 
 export function writeFakeGh474(binDir: string, logDir: string, headSha: string, pools?: { team?: string[] }): void {
   const authoring = [
-    prNode(21, "Build the first guide", "you", "feat-a"),
-    prNode(23, "Already has a review", "you", "reviewed-branch"),
+    prNode(21, "Build the first guide", "you", "feat-a", `,"reviewDecision":"APPROVED"`),
+    prNode(23, "Already has a review", "you", "reviewed-branch", `,"reviewDecision":"APPROVED"`),
   ];
   const direct = [
-    `{"__typename":"PullRequest","number":22,"title":"Please review this","author":{"login":"teammate"},"updatedAt":"2026-10-01T00:00:00Z","headRefName":"feat-b","additions":32,"deletions":22,"changedFiles":2,"url":"https://github.com/acme/app/pull/22","state":"OPEN","isDraft":false,"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"reviewer"}}]},"latestReviews":{"nodes":[]}}`,
+    `{"__typename":"PullRequest","number":22,"title":"Please review this","author":{"login":"teammate"},"updatedAt":"2026-10-01T00:00:00Z","headRefName":"feat-b","additions":32,"deletions":22,"changedFiles":2,"url":"https://github.com/acme/app/pull/22","state":"OPEN","isDraft":true,"reviewDecision":"APPROVED","reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"reviewer"}}]},"latestReviews":{"nodes":[]}}`,
     `{"__typename":"PullRequest","number":24,"title":"Fails to open","author":{"login":"teammate"},"updatedAt":"2026-10-01T00:00:00Z","headRefName":"broken-branch","additions":34,"deletions":24,"changedFiles":2,"url":"https://github.com/acme/app/pull/24","state":"OPEN","isDraft":false,"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"reviewer"}}]},"latestReviews":{"nodes":[]}}`,
   ];
   const team =
@@ -33,8 +38,16 @@ export function writeFakeGh474(binDir: string, logDir: string, headSha: string, 
     `{"number":21,"title":"Build the first guide","headRefName":"feat-a","baseRefName":"main","isCrossRepository":false,"stack":null,"stackEntry":null}`,
     `{"number":22,"title":"Please review this","headRefName":"feat-b","baseRefName":"feat-a","isCrossRepository":false,"stack":null,"stackEntry":null}`,
   ];
+  const statusFields: Record<number, { draft: boolean; decision: string }> = {
+    21: { draft: false, decision: "APPROVED" },
+    22: { draft: true, decision: "APPROVED" },
+    23: { draft: false, decision: "APPROVED" },
+  };
   const statusNodes = [21, 22, 23, 24, 25]
-    .map((n) => `"pr${n}":{"number":${n},"state":"OPEN","isDraft":false,"reviewDecision":"","headRefOid":"${headSha}","reviewRequests":{"nodes":[]},"latestReviews":{"nodes":[]}}`)
+    .map((n) => {
+      const f = statusFields[n] ?? { draft: false, decision: "" };
+      return `"pr${n}":{"number":${n},"state":"OPEN","isDraft":${f.draft},"reviewDecision":"${f.decision}","headRefOid":"${headSha}","reviewRequests":{"nodes":[]},"latestReviews":{"nodes":[]}}`;
+    })
     .join(",");
   const script = `#!/bin/sh
 LOG="${logDir}"
@@ -45,14 +58,18 @@ if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
   case "$n" in
     21|22|23|25)
       case "$n" in
-        21) T="Build the first guide" ;; 22) T="Please review this" ;; 23) T="Already has a review" ;; 25) T="Team asks too" ;;
+        21) T="Build the first guide"; D=false; DEC="APPROVED" ;;
+        22) T="Please review this"; D=true; DEC="APPROVED" ;;
+        23) T="Already has a review"; D=false; DEC="APPROVED" ;;
+        25) T="Team asks too"; D=false; DEC="" ;;
       esac
       # The list fixture authors 21 + 23 to you and the rest to
       # teammate; pr view must agree (the confirm screen reads this).
+      # Draft/decision agree with the search nodes too.
       case "$n" in
         21|23) A="you" ;; *) A="teammate" ;;
       esac
-      printf '{"title":"%s","body":"Body.","author":{"login":"%s"},"state":"OPEN","isDraft":false,"reviewRequests":[],"latestReviews":[],"baseRefName":"main","headRefName":"feature","headRefOid":"${headSha}"}\\n' "$T" "$A"
+      printf '{"title":"%s","body":"Body.","author":{"login":"%s"},"state":"OPEN","isDraft":%s,"reviewDecision":"%s","reviewRequests":[],"latestReviews":[],"baseRefName":"main","headRefName":"feature","headRefOid":"${headSha}"}\\n' "$T" "$A" "$D" "$DEC"
       exit 0
       ;;
     # 24 fails, slowly: a real failed ingest takes seconds (fetch, diff

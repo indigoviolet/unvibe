@@ -61,7 +61,7 @@ for (const width of [1440, 960]) {
 // Mockup states.
 for (const width of [1440, 960]) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
-  for (const state of ["a", "b", "c", "d", "e", "f", "g"]) {
+  for (const state of ["a", "b", "c", "d", "e", "f", "g", "h", "i"]) {
     await page.goto(`file://${process.cwd()}/index.html?state=${state}`, { waitUntil: "networkidle" });
     await page.addStyleTag({ content: "h1.spec,#mocknotes{display:none}" });
     // The start page scrolls inside main.col (the document itself fits
@@ -85,43 +85,79 @@ for (const width of [1440, 960]) {
       process.exit(6);
     }
     await page.waitForTimeout(500);
-    // Journey-style geometry assert (all states, both widths): every PR
-    // row's action cell has fixed [badge][main][caret] columns, so every
-    // review tag and every Build guide label right edge is equal (≤1px).
-    // Design brief on (d–g): every action row reserves the caret slot,
-    // so every slot's edges are equal and every present caret button's
-    // right edge is equal. Off (a–c): no caret exists anywhere, so no
-    // slot — the cell matches the real app exactly. Branch rows carry
-    // no action cell at all. Measured at rest (hover is forced only
-    // after this): the tags are verified visible above, and caret boxes
-    // do not move with hover (only their opacity changes).
-    const onState = ["d", "e", "f", "g"].includes(state);
-    const g = await page.evaluate((on) => {
-      const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right }; };
+    // Journey-style geometry assert (all states, both widths): every
+    // PR row's RIGHTMOST control (split button, plain button, reviewed
+    // chevron slot, or Building... text) shares one right edge (≤1px).
+    // Design brief on (d–g, i): every action row has either the split
+    // button or the reserved 24px chevron slot, the split halves are
+    // flush (≤1px) with a 23–27px chevron segment, the review tag sits
+    // ~6px (4–8px) left of its chevron, and every caret button's right
+    // edge equals its row's right edge. Off (a–c, h): no caret or split
+    // anywhere. Stack badge, PR badges, main and chevron slot pairwise
+    // never intersect. Branch rows carry no action cell at all.
+    // Measured at rest (hover is forced only after this): the tags are
+    // verified visible above, and control boxes do not move with
+    // hover (only their opacity changes).
+    const onState = ["d", "e", "f", "g", "i"].includes(state);
+    const g = await page.evaluate(() => {
+      const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
       const rows = [...document.querySelectorAll('[data-testid="pr-block"] .ci')]
         .filter((r) => r.querySelector(":scope > .frow.action-cell"));
-      const slots = rows.map((r) => r.querySelector(".slot-caret")).filter(Boolean);
-      const mains = rows.flatMap((r) =>
-        [...r.querySelectorAll(".slot-main .prtag, .slot-main .ui-btn")].map(box));
+      const rightmost = (r) => r.querySelector(".slot-caret") || r.querySelector(".splitbtn")
+        || r.querySelector(".slot-main .ui-btn") || r.querySelector(".slot-main .prtag")
+        || r.querySelector(".slot-main .hint");
+      const rights = rows.map((r) => box(rightmost(r)).r);
       const carets = [...document.querySelectorAll('[data-testid="pr-block"] button[aria-haspopup="menu"]')].map(box);
-      const spread = (bs, f) => { const v = bs.map(f); return Math.max(...v) - Math.min(...v); };
+      const splits = [...document.querySelectorAll('[data-testid="pr-block"] .splitbtn')];
+      const splitAdj = splits.map((s) => {
+        const m = box(s.querySelector(".splitbtn-main"));
+        const c = box(s.querySelector(".splitbtn-caret"));
+        return { adj: Math.abs(c.l - m.r), w: c.r - c.l };
+      });
+      const gaps = rows.flatMap((r) => {
+        const tag = r.querySelector(".slot-main .prtag");
+        const btn = r.querySelector(".caretbtn");
+        return tag && btn ? [box(btn).l - box(tag).r] : [];
+      });
+      const overlaps = [];
+      for (const r of rows) {
+        const parts = [
+          ["stack", r.querySelector('[data-testid="stack-badge"]')],
+          ["pr", r.querySelector('[data-testid="pr-badges"]')],
+          ["main", r.querySelector(".slot-main")],
+          ["caret-slot", r.querySelector(".slot-caret")],
+        ].filter((p) => p[1]);
+        for (let i = 0; i < parts.length; i++)
+          for (let j = i + 1; j < parts.length; j++) {
+            const a = box(parts[i][1]), b = box(parts[j][1]);
+            if (a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b) overlaps.push(`${parts[i][0]}~${parts[j][0]}`);
+          }
+      }
+      const spread = (vs) => (vs.length ? Math.max(...vs) - Math.min(...vs) : 0);
       const branchClean = [...document.querySelectorAll('[data-testid="pr-block"] .cj-branch')]
         .every((cj) => !cj.parentElement.querySelector(":scope > .frow"));
       return {
         rows: rows.length,
-        slotRows: slots.length,
-        slotsExpected: on ? rows.length : 0,
-        mainRightSpread: spread(mains, (b) => b.r),
-        slotLeftSpread: slots.length ? spread(slots.map(box), (b) => b.l) : 0,
-        slotRightSpread: slots.length ? spread(slots.map(box), (b) => b.r) : 0,
+        splitRows: splits.length,
+        caretSlotRows: rows.filter((r) => r.querySelector(".slot-caret")).length,
+        rightSpread: spread(rights),
         caretCount: carets.length,
-        caretRightSpread: carets.length ? spread(carets, (b) => b.r) : 0,
+        caretRightSpread: spread(carets.map((b) => b.r)),
+        splitAdjMax: splitAdj.length ? Math.max(...splitAdj.map((s) => s.adj)) : 0,
+        caretHalfWMin: splitAdj.length ? Math.min(...splitAdj.map((s) => s.w)) : 0,
+        caretHalfWMax: splitAdj.length ? Math.max(...splitAdj.map((s) => s.w)) : 0,
+        reviewCaretGapMin: gaps.length ? Math.min(...gaps) : 0,
+        reviewCaretGapMax: gaps.length ? Math.max(...gaps) : 0,
+        overlaps,
         branchRowsClean: branchClean,
       };
-    }, onState);
+    });
     console.log(`geometry ${state}-${width}:`, JSON.stringify(g));
-    const bad = g.mainRightSpread > 1 || g.slotLeftSpread > 1 || g.slotRightSpread > 1
-      || g.slotRows !== g.slotsExpected
+    const bad = g.rightSpread > 1 || g.overlaps.length > 0
+      || (onState ? g.splitRows + g.caretSlotRows !== g.rows : g.splitRows + g.caretSlotRows !== 0)
+      || (g.reviewCaretGapMax > 8 || (g.reviewCaretGapMax > 0 && g.reviewCaretGapMin < 4))
+      || g.splitAdjMax > 1
+      || (g.splitRows > 0 && (g.caretHalfWMin < 23 || g.caretHalfWMax > 27))
       || (g.caretCount > 0 && g.caretRightSpread > 1) || !g.branchRowsClean;
     if (bad) {
       console.error(`GEOMETRY FAIL in ${state}-${width}`);
@@ -139,7 +175,13 @@ for (const width of [1440, 960]) {
       const { root } = await cdp.send("DOM.getDocument", { depth: -1 });
       const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: '[data-hover="1"]' });
       await cdp.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
-      await page.waitForTimeout(400);
+      // Wait for the reveal transition to settle (opacity exactly 1 on
+      // every hover-revealed control in the hovered row) — never
+      // screenshot a caught-mid-transition frame.
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('[data-hover="1"] .uic-idlehold')]
+          .every((el) => getComputedStyle(el).opacity === "1"), null, { timeout: 5000 })
+        .catch(() => {});
     }
     await page.screenshot({ path: `${state}-${width}.png`, fullPage: true });
     console.log("wrote", `${state}-${width}.png`);

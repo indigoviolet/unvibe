@@ -2552,11 +2552,12 @@ export function SessionRow({
           )}
         </span>
       </div>
+      {/* #474: the PR badges sit AFTER Remove/Retry, at the row's right
+          edge with the other rows' right-side content — before, they
+          floated mid-row left of the hover-hidden (but layout-width)
+          Remove slot. The remove confirm pill is right-anchored to
+          the Remove slot and expands left, so it never covers them. */}
       <div className="frow" style={{ gap: 4, alignItems: "center" }}>
-        <PrBadges prState={s.prState} reviewDecision={s.reviewDecision} />
-        {stackInfo && s.prNumber !== undefined && onOpenStackPr ? (
-          <StackBadge info={stackInfo} currentNumber={s.prNumber} onOpenPr={onOpenStackPr} />
-        ) : null}
         {s.ingestStatus === "failed" && retrySession ? (
           <span className="uic-idlehold" data-testid="row-retry">
             <Button
@@ -2590,6 +2591,10 @@ export function SessionRow({
           idleAriaLabel="Remove this review"
           title="Remove this review"
         />
+        <PrBadges prState={s.prState} reviewDecision={s.reviewDecision} />
+        {stackInfo && s.prNumber !== undefined && onOpenStackPr ? (
+          <StackBadge info={stackInfo} currentNumber={s.prNumber} onOpenPr={onOpenStackPr} />
+        ) : null}
       </div>
     </div>
   );
@@ -2655,7 +2660,7 @@ function CaretMenu({
   const top = below + estH > window.innerHeight - 8 ? Math.max(8, (rect?.top ?? 0) - 4 - estH) : below;
   const left = rect ? Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)) : 8;
   return createPortal(
-    <div className="fmenu" role="menu" aria-label="Build options" ref={menuRef} style={{ position: "fixed", top, left, width }}>
+    <div className="fmenu caret-menu" role="menu" aria-label="Build options" ref={menuRef} style={{ position: "fixed", top, left, width, boxSizing: "border-box" }}>
       <button type="button" role="menuitem" onClick={onPick}>
         <span className="lbl">Build design brief</span>
       </button>
@@ -2708,9 +2713,38 @@ function ChangeRow({
   // reads Building… on the PR row, like a build just started there.
   const buildingThis = building || session?.ingestStatus === "loading";
   const showCaret = designBriefOn && onBuildBrief !== undefined;
-  const buildMain = (
+  // #474: with the Design brief flag on, ONE tight bordered split
+  // button — the Build guide half builds, the chevron half (24px,
+  // hairline divider) opens the caret menu; both halves are real
+  // buttons and stay keyboard-focusable. Flag off (or no brief
+  // handler): the same bordered button alone, same height/border/
+  // surface/font. Reviewed/building rows carry the chevron separately
+  // in the reserved `.slot-caret` below.
+  const buildMain = showCaret ? (
     <span className="uic-idlehold">
-      <Button variant="quiet" size="sm" type="button" onClick={() => onBuild(c, i)} disabled={building}>
+      <span className="splitbtn">
+        <Button variant="secondary" size="sm" className="splitbtn-main" type="button" onClick={() => onBuild(c, i)} disabled={building}>
+          Build guide
+        </Button>
+        <Button
+          ref={caretRef}
+          variant="secondary"
+          size="sm"
+          className="splitbtn-caret"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          aria-label="More build options"
+          title="More build options"
+          onClick={() => setMenuOpen((v) => !v)}
+        >
+          <Icon name="down" />
+        </Button>
+      </span>
+    </span>
+  ) : (
+    <span className="uic-idlehold">
+      <Button variant="secondary" size="sm" type="button" onClick={() => onBuild(c, i)} disabled={building}>
         Build guide
       </Button>
     </span>
@@ -2790,12 +2824,13 @@ function ChangeRow({
           </span>
         ) : null}
       </div>
-      {/* #474: PR rows always carry the fixed action cell
-          ([badge][main][caret]) so tags, buttons and carets line up
-          across rows. Branch rows are out of scope and keep the legacy
-          cell. The review tag and Building… are always visible; only the
-          Build guide button and the caret hide until hover or focus
-          (always visible on touch). */}
+      {/* #474: PR rows always carry the action cell
+          ([stack badge][PR badges][main][caret slot]) so tags, buttons
+          and carets line up across rows. Branch rows are out of scope
+          and keep the legacy cell. The review tag and Building… are
+          always visible; only the Build guide button (plain or split)
+          and the standalone caret hide until hover or focus (always
+          visible on touch). */}
       {c.kind === "pr" ? (
         <div className="frow action-cell" style={{ gap: 4, alignItems: "center" }}>
           <span className="slot-badge">
@@ -2803,11 +2838,16 @@ function ChangeRow({
               <StackBadge info={stackInfo} currentNumber={c.prNumber} onOpenPr={onOpenStackPr} />
             ) : null}
           </span>
-          {/* Right-aligned mains share one right edge (the queue note:
-              the tag pill and the button LABEL line up, not the boxes).
-              PR state/decision icons ride left of the main content. */}
-          <span className="slot-main">
+          {/* The stack badge and the PR state/decision icons sit LEFT of
+              the main action, each collapsing when empty, so neither
+              can overflow onto it. The main slot holds ONLY the main
+              action; every row's rightmost control (split/plain
+              button, or the reserved chevron slot below) ends flush
+              at the cell's shared right edge. */}
+          <span className="slot-prbadges">
             <PrBadges prState={c.prState} reviewDecision={c.reviewDecision} />
+          </span>
+          <span className="slot-main">
             {buildingThis ? (
               <span className="hint">Building…</span>
             ) : c.reviewId ? (
@@ -2816,14 +2856,19 @@ function ChangeRow({
               buildMain
             )}
           </span>
-          {designBriefOn ? (
+          {/* Reviewed/building rows (the split button carries its own
+              chevron half on unreviewed rows): the compact 24px
+              bordered chevron, its slot reserved whenever the flag is
+              on so the tag/Building… never jumps on hover. */}
+          {designBriefOn && (buildingThis || c.reviewId) ? (
             <span className="slot-caret">
               {showCaret ? (
                 <span className="uic-idlehold">
                   <Button
                     ref={caretRef}
-                    variant="quiet"
+                    variant="secondary"
                     size="sm"
+                    className="caretbtn"
                     type="button"
                     aria-haspopup="menu"
                     aria-expanded={menuOpen}
