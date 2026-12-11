@@ -3,7 +3,7 @@
  * J474 — start page "Build guide" action (#474).
  *
  * PR rows without a review grow a hover-revealed "Build guide" action in
- * a fixed [badge][main][caret] action cell. Clicking it creates the
+ * a fixed [stack badge][PR badges][main][caret] action cell. Clicking it creates the
  * review exactly as opening the PR would (same ingest path, default
  * Guide persona, automatic pipeline start) but stays on the start page:
  * the row reads "Building…" while the review is opening, then shows its
@@ -164,6 +164,35 @@ async function actionCellGeometry(page: Page): Promise<Record<string, number>> {
     };
   });
 }
+/** Pairwise overlaps between a row's stack badge, PR badges and its
+ * fixed-width main slot (which holds the Build guide button, the review
+ * tag or "Building…"). The badges sit LEFT of the slot, so no pair may
+ * intersect — the #474 overlap regression put the PR icons on top of
+ * the stack badge. */
+async function badgeOverlaps(page: Page, testId: string): Promise<string[]> {
+  return page.evaluate((id) => {
+    const row = document.querySelector(`[data-testid="${id}"]`);
+    if (!row) return [`row ${id} missing`];
+    const parts: [string, Element | null][] = [
+      ["stack", row.querySelector('[data-testid="stack-badge"]')],
+      ["pr", row.querySelector('[data-testid="pr-badges"]')],
+      ["slot-main", row.querySelector(".slot-main")],
+    ];
+    const present = parts.filter((p): p is [string, Element] => p[1] !== null);
+    const overlaps: string[] = [];
+    for (let i = 0; i < present.length; i++) {
+      for (let j = i + 1; j < present.length; j++) {
+        const a = present[i][1].getBoundingClientRect();
+        const b = present[j][1].getBoundingClientRect();
+        if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) {
+          overlaps.push(`${present[i][0]} overlaps ${present[j][0]} on ${id}`);
+        }
+      }
+    }
+    return overlaps;
+  }, testId);
+}
+
 /** Assert one geometry reading (an empty row set is 0 rows, never a pass). */
 function expectGeometry(g: Record<string, number>, onState: boolean): void {
   expect(g.rows).toBeGreaterThan(0);
@@ -180,6 +209,38 @@ function expectGeometry(g: Record<string, number>, onState: boolean): void {
 
 
 test.describe("J474 build guide (flag off)", () => {
+  test("stacked rows with PR badges do not overlap the hovered Build guide", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await serviceStart(page, repoId);
+    // 21: stack badge + Approved. 22: stack badge + Draft + Approved.
+    const row21 = page.locator('[data-testid="change-pr-21"]');
+    const row22 = page.locator('[data-testid="change-pr-22"]');
+    await expect(row21).toBeVisible({ timeout: 30000 });
+    await expect(row21.locator('[data-testid="stack-badge"]')).toContainText("1/2");
+    await expect(row21.locator('[data-testid="pr-badges"]').getByRole("img", { name: "Approved" })).toBeVisible();
+    await expect(row21.locator('[data-testid="pr-badges"]').getByRole("img", { name: "Draft" })).toHaveCount(0);
+    await expect(row22.locator('[data-testid="stack-badge"]')).toContainText("2/2");
+    await expect(row22.locator('[data-testid="pr-badges"]').getByRole("img", { name: "Draft" })).toBeVisible();
+    await expect(row22.locator('[data-testid="pr-badges"]').getByRole("img", { name: "Approved" })).toBeVisible();
+    // 23: badges with no stack badge (reviewed row). 25: neither badge.
+    const row23 = page.locator('[data-testid="change-pr-23"]');
+    await expect(row23.locator('[data-testid="stack-badge"]')).toHaveCount(0);
+    await expect(row23.locator('[data-testid="pr-badges"]').getByRole("img", { name: "Approved" })).toBeVisible();
+    const row25 = page.locator('[data-testid="change-pr-25"]');
+    await expect(row25.locator('[data-testid="stack-badge"]')).toHaveCount(0);
+    await expect(row25.locator('[data-testid="pr-badges"]')).toHaveCount(0);
+    // Hovered Build guide on the stacked + Approved row: the button,
+    // the stack badge and the PR badges pairwise do not intersect, and
+    // the main slot's right edge still lines up with every other row.
+    await row21.hover();
+    await expect(row21.getByRole("button", { name: "Build guide" })).toBeVisible({ timeout: 10000 });
+    for (const id of ["change-pr-21", "change-pr-22", "change-pr-23", "change-pr-25"]) {
+      expect(await badgeOverlaps(page, id), id).toEqual([]);
+    }
+    expectGeometry(await actionCellGeometry(page), false);
+  });
+
   test("rows group correctly and the action reveals on hover, with no caret", async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -213,7 +274,9 @@ test.describe("J474 build guide (flag off)", () => {
     await row21.hover();
     await row21.getByRole("button", { name: "Build guide" }).click();
     // Building… while the create is in flight; the page never navigates.
+    // The stacked + Approved badges stay clear of the Building… slot.
     await expect(row21).toContainText("Building…", { timeout: 15000 });
+    expect(await badgeOverlaps(page, "change-pr-21")).toEqual([]);
     await expect.poll(async () => page.url(), { timeout: 15000 }).not.toContain("/review/");
     await row22.hover();
     await row22.getByRole("button", { name: "Build guide" }).click();

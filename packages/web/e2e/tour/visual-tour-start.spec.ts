@@ -1162,9 +1162,12 @@ test.describe("J474 build guide action", () => {
       await page.goto(`${svc.origin}/?token=${svc.token}`);
       const row = page.locator('[data-testid="change-pr-21"]');
       await expect(row).toBeVisible({ timeout: 30000 });
-      // The stacked row carries its badge; hovering reveals the quiet
-      // Build guide action beside it (always visible on touch).
+      // The stacked row carries its badge, with the Approved PR badge
+      // beside it (left of the main action, never overlapping it);
+      // hovering reveals the quiet Build guide action beside them
+      // (always visible on touch).
       await expect(row.locator('[data-testid="stack-badge"]')).toContainText("1/2");
+      await expect(row.locator('[data-testid="pr-badges"]').getByRole("img", { name: "Approved" })).toBeVisible();
       await row.hover();
       await expect(row.getByRole("button", { name: "Build guide" })).toBeVisible({ timeout: 10000 });
       await expect(row.getByRole("button", { name: "More build options" })).toBeVisible({ timeout: 10000 });
