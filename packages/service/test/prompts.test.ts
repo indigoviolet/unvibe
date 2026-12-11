@@ -12,6 +12,7 @@ import {
   TemplateLoadError,
   TemplateRenderError,
 } from "../src/prompts/index.js";
+import { accessPolicyText } from "../src/prompts/access.js";
 
 const REPO_PROMPTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "prompts");
 
@@ -283,6 +284,21 @@ describe("repo prompts/ directory", () => {
     expect(brief).toContain("[acme/app#42](https://github.com/acme/app/pull/42)");
     expect(brief).toContain("never write the literal placeholder `owner/name`");
     expect(brief).not.toContain("[owner/name#N]");
+  });
+
+  it("brief prompt carries the access policy for both modes (#476)", () => {
+    const lib = loadTemplatesDirSync(REPO_PROMPTS);
+    const brief = lib.get("brief");
+    if (!brief) throw new Error("missing template brief");
+    expect(brief.variables).toContain("access_policy");
+    const values = { brief_title: "T", source_material: "M" };
+    const lockdown = renderTemplate(brief, { ...values, access_policy: accessPolicyText(lib, "lockdown") });
+    expect(lockdown).toContain(accessPolicyText(lib, "lockdown"));
+    expect(lockdown).toContain("no shell, no `gh`, no network");
+    const full = renderTemplate(brief, { ...values, access_policy: accessPolicyText(lib, "full") });
+    expect(full).toContain(accessPolicyText(lib, "full"));
+    expect(full).toContain("Never post, comment, approve, request changes, merge, close, label");
+    expect(full).not.toContain("no shell, no `gh`, no network");
   });
 
   it("resolvePromptsDir finds the repo prompts from the service package", () => {

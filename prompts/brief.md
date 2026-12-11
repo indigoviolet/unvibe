@@ -1,7 +1,7 @@
 ---
 role: user
 tier: small
-variables: [brief_title, source_material]
+variables: [brief_title, source_material, access_policy]
 ---
 
 # Design brief
@@ -45,6 +45,8 @@ the checkout to ground claims, but the brief itself shows no diffs.
   will observe, including anything that breaks or deprecates.
 - Section 5 tells the arc of the PRs and how they relate: which PR
   is the base, what each one adds, and how the companion work fits.
+
+{{access_policy}}
 
 ## Citations
 

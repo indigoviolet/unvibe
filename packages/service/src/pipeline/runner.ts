@@ -46,7 +46,7 @@ import { guideRevisionForSnapshot, toPromptSnapshot } from "../routes/prompts.js
 import { buildBasePack, buildLadder } from "../context/index.js";
 import { withGuideFocus } from "../prompts/personas.js";
 import { loadTemplatesDirSync, renderTemplate, resolvePromptsDir, type TemplateLibrary } from "../prompts/index.js";
-import { renderSystemPrompt } from "../prompts/access.js";
+import { accessPolicyText, renderSystemPrompt } from "../prompts/access.js";
 import {
   guidePersonaForReview,
   loadPersonaLibrarySync,
@@ -1371,11 +1371,20 @@ export class Pipeline {
       })
       .join("\n\n---\n\n");
     this.setStage(reviewId, "brief", "running");
+    // Issue #476: the brief rides runSmall with no system prompt, so the
+    // access policy travels in the user prompt — the same posture the
+    // job itself runs under (postureFor, as runSmall stamps it).
+    const settings = await this.effectiveSettings();
+    const access = postureFor(settings, "brief");
     const res = await this.runSmall({
       reviewId,
       kind: "brief",
       template: "brief",
-      variables: { brief_title: brief.title, source_material: material },
+      variables: {
+        brief_title: brief.title,
+        source_material: material,
+        access_policy: accessPolicyText(this.libFor(reviewId), access),
+      },
       priority: JOB_PRIORITY.visible,
       dedupeKey: { anchor: "brief", requestKind: "brief", baseVersion: "v1" },
       replay: { kind: "brief" },
