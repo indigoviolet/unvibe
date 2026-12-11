@@ -277,13 +277,20 @@ describe("repo prompts/ directory", () => {
     expect(reader).toContain("No inventories");
   });
 
-  it("brief citations copy the exact Cite as link, never the placeholder (#476)", () => {
+  it("brief citations copy the heading link, never the placeholder (#476, #482)", () => {
     const lib = loadTemplatesDirSync(REPO_PROMPTS);
     const brief = lib.get("brief")?.body ?? "";
-    expect(brief).toContain("copying the exact `Cite as:` link");
+    expect(brief).toContain("copying the exact link given for that PR in\nits heading");
     expect(brief).toContain("[acme/app#42](https://github.com/acme/app/pull/42)");
     expect(brief).toContain("never write the literal placeholder `owner/name`");
     expect(brief).not.toContain("[owner/name#N]");
+    // Issue #482: one link form (the `## The set` heading link); the
+    // separate `Cite as:` line is gone, and every PR mention — bold
+    // lead-ins included — uses the Markdown link, never bare `#N`.
+    expect(brief).not.toContain("Cite as:");
+    expect(brief).toContain("Every PR mention uses that\nMarkdown link");
+    expect(brief).toContain("`**[acme/app#42](https://github.com/acme/app/pull/42)**`");
+    expect(brief).toContain("— never a bare `#42`");
   });
 
   it("brief shares the writing guidance, d2 and title rules (#476)", () => {

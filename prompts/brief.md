@@ -66,11 +66,14 @@ not link to hunks — and keep diagrams to architecture and flow.
 
 ## Citations
 
-Cite pull requests by copying the exact `Cite as:` link given for
-that PR in `## The set` above — for example
+Cite pull requests by copying the exact link given for that PR in
+its heading in `## The set` above — for example
 `[acme/app#42](https://github.com/acme/app/pull/42)`. Copy the whole
 link verbatim; never write the literal placeholder `owner/name`, and
-never rebuild a PR link from memory. Cite files as code spans (for
+never rebuild a PR link from memory. Every PR mention uses that
+Markdown link — including bold list lead-ins in *The arc of the
+PRs*, e.g. `**[acme/app#42](https://github.com/acme/app/pull/42)**`
+— never a bare `#42`. Cite files as code spans (for
 example `src/urllib3/connection.py`). Never write `[[...]]` citation
 tokens and never write a trailing source list: links live inline in
 the prose, pointing at the PRs above.

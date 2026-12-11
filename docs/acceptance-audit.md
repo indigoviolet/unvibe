@@ -5770,3 +5770,18 @@ in the stored card and showed the error state.
   `sessionRemoved` applies the result after the flash; the kept
   (stored) list stays the fresh server list. No stored-shape change;
   DATA_FORMAT unchanged.
+
+## Addendum: #482 — brief PR references always link to the PR
+
+Generated briefs sometimes mentioned a pinned PR as a bare `#42`
+(typically a bold numbered-list lead-in in *The arc of the PRs*).
+Following the prompt-only pattern that already works on the Related
+PRs card: `enqueueBriefJob` now puts the ready-to-use
+`[owner/name#N](url)` link in each PR's `## The set` heading in the
+source material (one link form, superseding the separate #476
+`Cite as:` line), and the brief prompt's Citations section requires
+every PR mention — bold lead-ins included — to use that Markdown
+link, never a bare `#42`. Logged in `docs/prompt-tweaks.md`; the
+whole change is the single revertable commit
+`#482: prompt tweak — every PR mention is a link`. No stored-shape
+change; DATA_FORMAT unchanged.
