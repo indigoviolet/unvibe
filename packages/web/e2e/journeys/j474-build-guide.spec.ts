@@ -329,5 +329,10 @@ test.describe("J474 build guide (flag on)", () => {
     await page.waitForURL(/\/brief\/confirm\?repo=.*&pr=25/, { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Build design brief" })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-testid="brief-confirm"]')).toContainText("#25");
+    // #25 has no stack: a lone-PR set with the list's author and no
+    // expansion claim or badge.
+    await expect(page.locator('[data-testid="brief-confirm"]')).toContainText("From #25");
+    await expect(page.locator('[data-testid="brief-confirm"]')).toContainText("· teammate ·");
+    await expect(page.getByTestId("stack-badge")).toHaveCount(0);
   });
 });

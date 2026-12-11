@@ -171,6 +171,14 @@ test.describe("J475 design brief", () => {
     await expect(rows.nth(0)).toContainText("1/2");
     await expect(rows.nth(1)).toContainText("#12");
     await expect(rows.nth(1)).toContainText("started here");
+    // Authors come from `pr view`, matching the list fixtures.
+    await expect(rows.nth(0)).toContainText("· you ·");
+    await expect(rows.nth(1)).toContainText("· teammate ·");
+    // A real stack keeps the expansion copy and both badges.
+    await expect(page.locator('[data-testid="brief-confirm"]')).toContainText(
+      "Stack expanded from #12",
+    );
+    await expect(page.getByTestId("stack-badge")).toHaveCount(2);
     await expect(page.getByText("2 of 15 PRs · 1 of 3 repos", { exact: true })).toBeVisible();
     // The badge popover lists the stack as static text: its rows link
     // out already, so popover members are not dead buttons.
@@ -185,10 +193,26 @@ test.describe("J475 design brief", () => {
     await expect(page.locator('[data-testid="brief-confirm"] .ci')).toHaveCount(4, { timeout: 60_000 });
     await expect(page.getByText("Accept folded lines").first()).toBeVisible();
     await expect(page.getByText("4 of 15 PRs · 2 of 3 repos", { exact: true })).toBeVisible();
+    // Companion authors come from `pr view` too.
+    const rows4 = page.locator('[data-testid="brief-confirm"] .ci');
+    await expect(rows4.nth(2)).toContainText("· teammate ·");
+    await expect(rows4.nth(3)).toContainText("· you ·");
+    await expect(page.locator('[data-testid="brief-confirm"]')).toContainText(
+      "Stack expanded from the pasted PR",
+    );
+    await expect(page.getByTestId("stack-badge")).toHaveCount(4);
     // Remove one PR.
     await page.getByRole("button", { name: "Remove acme/related#11 from the set" }).click();
     await expect(page.locator('[data-testid="brief-confirm"] .ci')).toHaveCount(3);
     await expect(page.getByText("3 of 15 PRs · 2 of 3 repos", { exact: true })).toBeVisible();
+    // The related group is down to a lone PR: no expansion claim, no
+    // badge. The companion stack keeps both.
+    await expect(page.locator('[data-testid="brief-confirm"]')).toContainText("From #12");
+    await expect(page.locator('[data-testid="brief-confirm"]')).not.toContainText("Stack expanded from #12");
+    await expect(page.locator('[data-testid="brief-confirm"]')).toContainText(
+      "Stack expanded from the pasted PR",
+    );
+    await expect(page.getByTestId("stack-badge")).toHaveCount(2);
     // Limits are enforced server-side.
     const tooMany = await apiJson(s, "POST", "/api/briefs", {
       prs: Array.from({ length: 16 }, (_, i) => ({ repoId: repoAId, pr: 100 + i })),

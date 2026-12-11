@@ -5481,6 +5481,38 @@ waits for #474's split button to land.
   Verified: j475 green, tour green, pilot PASS ($0.0033 of $5).
   Final test:affected runs after this commit (see report).
 
+## Addendum: #475 phase 2 follow-up — frame review fixes (branch `feat/475-design-brief`)
+
+- **Author mismatch:** the confirm screen showed `teammate` where
+  the start page showed `you` (#23). The service reads
+  `author.login` from `gh pr view` correctly; the j474 fake's `pr
+  view` hardcoded `teammate` while its list fixture authors #21/#23
+  to `you`. Fixed at the source: the fake's `pr view` now returns
+  per-PR authors (21/23 `you`, rest `teammate`). j475's fakes gain
+  per-PR authors (`BriefFakePr.author`, mixed `you`/`teammate`) used
+  in `prViewPayload`.
+- **Lone-PR copy:** a one-PR set no longer claims a stack expansion
+  and shows no badge: the sub-line reads `From #N` (plus `· started
+  here` for the entry PR) and the `StackBadge` is omitted. Real
+  stacks keep `Stack expanded … · in stack order, base first.` plus
+  badges. No stored-shape change; DATA_FORMAT still 14.
+- **Tests:** j475 asserts per-row authors from `pr view`, the stack
+  copy + two badges on expansion, and after removing #11 the lone
+  `From #12` copy with no `Stack expanded from #12` and only the
+  companion stack's two badges. j474's caret test asserts the lone
+  #25 confirm shows `From #25`, the list's `teammate` author, and no
+  badges.
+- **Side-by-sides (re-shot):** `build-start-{1440,960}.png` and
+  `build-startmenu-{1440,960}.png` are full page from the top (tall
+  viewport, no scroll, so the sticky header renders once) with the
+  reveal transition settled; `build-confirm-from-caret-1440.png` now
+  comes from stacked row #21 (#21 + #22, `Stack expanded from #21`,
+  badges 1/2 + 2/2, authors `you`/`teammate` matching the start page),
+  and `build-confirm-lone-1440.png` from lone row #23 (`From #23`,
+  author `you`, no badge). Tags, Build guide label, badges and
+  carets share one right-edge column (j474 geometry holds ≤1px). No
+  mockup deviations.
+
 ## Addendum: #475 phase 2 — start caret entry + confirm popover fix (branch `feat/475-design-brief`)
 
 - **Wiring:** `StartPage` takes `onBuildDesignBrief(repoId, c)`; the

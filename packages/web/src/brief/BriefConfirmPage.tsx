@@ -228,8 +228,12 @@ export function BriefConfirmPage(): React.JSX.Element {
                       {g.repo.owner}/{g.repo.name}
                     </h2>
                     <p className="hint" style={{ margin: "0 0 6px" }}>
-                      Stack expanded{groups[0] === g ? ` from #${prNumber}` : " from the pasted PR"} · in stack
-                      order, base first.
+                      {g.prs.length > 1 ? (
+                        <>Stack expanded{groups[0] === g ? ` from #${prNumber}` : " from the pasted PR"} · in stack
+                        order, base first.</>
+                      ) : (
+                        <>From #{g.prs[0].pr}{g.prs[0].startedHere ? " · started here" : ""}.</>
+                      )}
                     </p>
                     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                       {g.prs.map((p) => (
@@ -256,7 +260,9 @@ export function BriefConfirmPage(): React.JSX.Element {
                             </button>
                           </div>
                           <div className="frow" style={{ gap: 6, alignItems: "center", flex: "none" }}>
-                            <StackBadge info={stackInfoFor(g, p.pr)} currentNumber={p.pr} />
+                            {g.prs.length > 1 ? (
+                              <StackBadge info={stackInfoFor(g, p.pr)} currentNumber={p.pr} />
+                            ) : null}
                             <Button
                               variant="quiet"
                               size="sm"

@@ -81,6 +81,7 @@ exec "${realGit}" "$@"
 export interface BriefFakePr {
   number: number;
   title: string;
+  author: string;
   head: string;
   base: string;
   body: string;
@@ -89,6 +90,7 @@ export interface BriefFakePr {
 const PR_11: BriefFakePr = {
   number: 11,
   title: "Folded base value",
+  author: "you",
   head: "rel-11",
   base: "main",
   body: "First paragraph of the folded base.\n\nSecond paragraph with details.",
@@ -96,6 +98,7 @@ const PR_11: BriefFakePr = {
 const PR_12: BriefFakePr = {
   number: 12,
   title: "Bump folded value on top",
+  author: "teammate",
   head: "rel-12",
   base: "rel-11",
   body: "Builds on the base value.\n\nAdds the top change.",
@@ -103,6 +106,7 @@ const PR_12: BriefFakePr = {
 const PR_41: BriefFakePr = {
   number: 41,
   title: "Accept folded lines",
+  author: "teammate",
   head: "cli-41",
   base: "main",
   body: "Client accepts folded lines.\n\nFirst step of the companion stack.",
@@ -110,6 +114,7 @@ const PR_41: BriefFakePr = {
 const PR_42: BriefFakePr = {
   number: 42,
   title: "Unfold before the jar",
+  author: "you",
   head: "cli-42",
   base: "cli-41",
   body: "Unfold continuation lines.\n\nSecond step of the companion stack.",
@@ -150,7 +155,7 @@ function prViewPayload(p: BriefFakePr, oid: string): string {
   return JSON.stringify({
     title: p.title,
     body: p.body,
-    author: { login: "teammate" },
+    author: { login: p.author },
     state: "OPEN",
     isDraft: false,
     reviewDecision: "",
