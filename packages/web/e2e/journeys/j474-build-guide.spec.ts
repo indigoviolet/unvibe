@@ -122,7 +122,13 @@ async function groupOf(page: Page, testId: string): Promise<string | null> {
   }, testId);
 }
 
-/** Right-edge alignment over the fixed action cell (the queue note: the\n * VISIBLE label edge — a DOM Range over the button text — against the\n * tag pill's border box, plus slot and caret edges). All spreads ≤1px. */
+/** Right-edge geometry over the action cell: every row's RIGHTMOST
+ * control (split button, plain button, reserved chevron slot, review
+ * tag or Building… text) shares one right edge (spread ≤1px). Flag on:
+ * every row carries exactly one caret (split half or standalone
+ * chevron), the split halves are flush (≤1px) with a 23–27px chevron
+ * segment (standalone chevron the same), and the review tag sits
+ * 4–8px left of its chevron. Branch rows carry no action cell. */
 async function actionCellGeometry(page: Page): Promise<Record<string, number>> {
   return page.evaluate(() => {
     const box = (el: { getBoundingClientRect: () => { left: number; right: number } }): { l: number; r: number } => {
@@ -132,34 +138,45 @@ async function actionCellGeometry(page: Page): Promise<Record<string, number>> {
     const rows = [...document.querySelectorAll('[data-testid="pr-block"] .ci')].filter((r) =>
       r.querySelector(":scope > .frow.action-cell"),
     );
-    const labels = [...document.querySelectorAll('[data-testid="pr-block"] .slot-main .ui-btn')].map((btn) => {
-      const range = document.createRange();
-      const text = [...btn.childNodes].find((n) => n.nodeType === 3 && n.textContent && n.textContent.trim() !== "");
-      range.selectNodeContents(text ?? btn);
-      return box(range);
-    });
-    const tags = [...document.querySelectorAll('[data-testid="pr-block"] .slot-main .prtag')].map(box);
-    const slots = rows
-      .map((r) => r.querySelector(".slot-caret"))
-      .filter((s): s is Element => s !== null)
-      .map(box);
+    const rightmost = (r: Element): Element =>
+      r.querySelector(".slot-caret") ??
+      r.querySelector(".splitbtn") ??
+      r.querySelector(".slot-main .ui-btn") ??
+      r.querySelector(".slot-main .prtag") ??
+      r.querySelector(".slot-main .hint") ??
+      r;
+    const rights = rows.map((r) => box(rightmost(r)).r);
     const carets = [...document.querySelectorAll('[data-testid="pr-block"] button[aria-haspopup="menu"]')].map(box);
-    const spread = (bs: { l: number; r: number }[], f: (b: { l: number; r: number }) => number): number => {
-      const v = bs.map(f);
-      return Math.max(...v) - Math.min(...v);
-    };
+    const splits = [...document.querySelectorAll('[data-testid="pr-block"] .splitbtn')];
+    const splitAdj = splits.map((s) => {
+      const m = box(s.querySelector(".splitbtn-main")!);
+      const c = box(s.querySelector(".splitbtn-caret")!);
+      return { adj: Math.abs(c.l - m.r), w: c.r - c.l };
+    });
+    const caretBtns = [...document.querySelectorAll('[data-testid="pr-block"] .caretbtn')].map(box);
+    const gaps = rows.flatMap((r) => {
+      const tag = r.querySelector(".slot-main .prtag");
+      const btn = r.querySelector(".caretbtn");
+      return tag && btn ? [box(btn).l - box(tag).r] : [];
+    });
+    const spread = (vs: number[]): number => (vs.length ? Math.max(...vs) - Math.min(...vs) : 0);
     const branchClean = [...document.querySelectorAll('[data-testid="pr-block"] .cj-branch')].every(
       (cj) => !cj.parentElement?.querySelector(":scope > .frow"),
     );
-    const mains = [...labels, ...tags].map((b) => b.r);
     return {
       rows: rows.length,
-      slotRows: slots.length,
-      labelTagSpread: mains.length ? Math.max(...mains) - Math.min(...mains) : 0,
-      slotLeftSpread: slots.length ? spread(slots, (b) => b.l) : 0,
-      slotRightSpread: slots.length ? spread(slots, (b) => b.r) : 0,
+      splitRows: splits.length,
+      caretSlotRows: rows.filter((r) => r.querySelector(".slot-caret")).length,
+      rightSpread: spread(rights),
       caretCount: carets.length,
-      caretRightSpread: carets.length ? spread(carets, (b) => b.r) : 0,
+      caretRightSpread: spread(carets.map((b) => b.r)),
+      splitAdjMax: splitAdj.length ? Math.max(...splitAdj.map((s) => s.adj)) : 0,
+      caretHalfWMin: splitAdj.length ? Math.min(...splitAdj.map((s) => s.w)) : 0,
+      caretHalfWMax: splitAdj.length ? Math.max(...splitAdj.map((s) => s.w)) : 0,
+      caretBtnWMin: caretBtns.length ? Math.min(...caretBtns.map((b) => b.r - b.l)) : 0,
+      caretBtnWMax: caretBtns.length ? Math.max(...caretBtns.map((b) => b.r - b.l)) : 0,
+      reviewCaretGapMin: gaps.length ? Math.min(...gaps) : 0,
+      reviewCaretGapMax: gaps.length ? Math.max(...gaps) : 0,
       branchClean: branchClean ? 1 : 0,
     };
   });
@@ -177,6 +194,7 @@ async function badgeOverlaps(page: Page, testId: string): Promise<string[]> {
       ["stack", row.querySelector('[data-testid="stack-badge"]')],
       ["pr", row.querySelector('[data-testid="pr-badges"]')],
       ["slot-main", row.querySelector(".slot-main")],
+      ["caret-slot", row.querySelector(".slot-caret")],
     ];
     const present = parts.filter((p): p is [string, Element] => p[1] !== null);
     const overlaps: string[] = [];
@@ -196,13 +214,27 @@ async function badgeOverlaps(page: Page, testId: string): Promise<string[]> {
 /** Assert one geometry reading (an empty row set is 0 rows, never a pass). */
 function expectGeometry(g: Record<string, number>, onState: boolean): void {
   expect(g.rows).toBeGreaterThan(0);
-  expect(g.labelTagSpread).toBeLessThanOrEqual(1);
-  expect(g.slotRows).toBe(onState ? g.rows : 0);
+  expect(g.rightSpread).toBeLessThanOrEqual(1);
   if (onState) {
-    expect(g.slotLeftSpread).toBeLessThanOrEqual(1);
-    expect(g.slotRightSpread).toBeLessThanOrEqual(1);
-    expect(g.caretCount).toBeGreaterThan(0);
+    // Every row: split button (unreviewed) or reserved chevron slot
+    // (reviewed/building), exactly one caret whose right edge is the
+    // row's shared right edge; split halves flush, chevron ~24px.
+    expect(g.splitRows).toBeGreaterThan(0);
+    expect(g.caretSlotRows).toBeGreaterThan(0);
+    expect(g.splitRows + g.caretSlotRows).toBe(g.rows);
+    expect(g.caretCount).toBe(g.rows);
     expect(g.caretRightSpread).toBeLessThanOrEqual(1);
+    expect(g.splitAdjMax).toBeLessThanOrEqual(1);
+    expect(g.caretHalfWMin).toBeGreaterThanOrEqual(23);
+    expect(g.caretHalfWMax).toBeLessThanOrEqual(27);
+    expect(g.caretBtnWMin).toBeGreaterThanOrEqual(23);
+    expect(g.caretBtnWMax).toBeLessThanOrEqual(27);
+    expect(g.reviewCaretGapMax).toBeLessThanOrEqual(8);
+    expect(g.reviewCaretGapMin).toBeGreaterThanOrEqual(4);
+  } else {
+    expect(g.splitRows).toBe(0);
+    expect(g.caretSlotRows).toBe(0);
+    expect(g.caretCount).toBe(0);
   }
   expect(g.branchClean).toBe(1);
 }
@@ -235,6 +267,19 @@ test.describe("J474 build guide (flag off)", () => {
     // the main slot's right edge still lines up with every other row.
     await row21.hover();
     await expect(row21.getByRole("button", { name: "Build guide" })).toBeVisible({ timeout: 10000 });
+    // Brief OFF: the plain BORDERED button (1px border), at the same
+    // height as any secondary sm control (the session row's Remove).
+    const plain = await page.evaluate(() => {
+      const btn = document.querySelector('[data-testid="change-pr-21"] .slot-main .ui-btn');
+      const remove = document.querySelector('[data-testid^="session-"] button[aria-label="Remove this review"]');
+      return {
+        border: btn ? getComputedStyle(btn).borderTopWidth : "",
+        h: btn?.getBoundingClientRect().height ?? 0,
+        rh: remove?.getBoundingClientRect().height ?? 0,
+      };
+    });
+    expect(plain.border).toBe("1px");
+    expect(Math.abs(plain.h - plain.rh)).toBeLessThanOrEqual(1);
     for (const id of ["change-pr-21", "change-pr-22", "change-pr-23", "change-pr-25"]) {
       expect(await badgeOverlaps(page, id), id).toEqual([]);
     }
@@ -256,7 +301,7 @@ test.describe("J474 build guide (flag off)", () => {
     await expect(page.locator('[data-testid="pr-block"] .cj-branch').first()).toBeVisible();
     await expect(page.locator('[data-testid="pr-block"] .cj-branch').getByRole("button", { name: "Build guide" })).toHaveCount(0);
     await expect(page.locator('[data-testid="pr-block"] button[aria-haspopup="menu"]')).toHaveCount(0);
-    // Hover reveals the quiet action; the reviewed row keeps its tag.
+    // Hover reveals the bordered action; the reviewed row keeps its tag.
     const row = page.locator('[data-testid="change-pr-21"]');
     await row.hover();
     await expect(row.getByRole("button", { name: "Build guide" })).toBeVisible({ timeout: 10000 });
@@ -371,20 +416,63 @@ test.describe("J474 build guide (flag on)", () => {
       await expect(r.locator(".prtag")).toBeVisible({ timeout: 10000 });
       await expect(r.getByRole("button", { name: "More build options" })).toBeVisible({ timeout: 10000 });
     }
-    // Full fixed-column geometry at 1440, then 960 (visible label
-    // edges via Range rects, tag pills, slots, carets, branch rows).
-    // Runs on the start page: the menu click below navigates away to
-    // the confirm screen, which has no pr-block rows.
+    // Full action-cell geometry at 1440, then 960 (shared right edge,
+    // split halves flush, chevron widths, review→caret gap, branch
+    // rows). Runs on the start page: the menu click below navigates
+    // away to the confirm screen, which has no pr-block rows.
     for (const width of [1440, 960] as const) {
       await page.setViewportSize({ width, height: 900 });
       await page.waitForTimeout(500);
       expectGeometry(await actionCellGeometry(page), true);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
-    // The split caret opens the one-item menu; picking it calls through.
+    // The tight split button on the unreviewed row: both halves are
+    // real, keyboard-focusable buttons; a 1px divider borders the
+    // caret half; the whole button is sm-control height.
     const row = page.locator('[data-testid="change-pr-25"]');
     await row.hover();
-    await row.getByRole("button", { name: "More build options" }).click();
+    await expect(row.locator(".splitbtn")).toBeVisible({ timeout: 10000 });
+    const buildHalf = row.getByRole("button", { name: "Build guide" });
+    const caretHalf = row.getByRole("button", { name: "More build options" });
+    await expect(buildHalf).toBeVisible();
+    await expect(caretHalf).toBeVisible();
+    const splitStyle = await row.locator(".splitbtn").evaluate((wrap) => {
+      const caret = wrap.querySelector(".splitbtn-caret")!;
+      const remove = document.querySelector('[data-testid^="session-"] button[aria-label="Remove this review"]');
+      return {
+        divider: getComputedStyle(caret).borderLeftWidth,
+        h: wrap.getBoundingClientRect().height,
+        rh: remove?.getBoundingClientRect().height ?? 0,
+        font: getComputedStyle(wrap.querySelector(".splitbtn-main")!).fontSize,
+        caretFont: getComputedStyle(caret).fontSize,
+      };
+    });
+    expect(splitStyle.divider).toBe("1px");
+    expect(Math.abs(splitStyle.h - splitStyle.rh)).toBeLessThanOrEqual(1);
+    expect(splitStyle.caretFont).toBe(splitStyle.font);
+    await buildHalf.focus();
+    await expect(buildHalf).toBeFocused();
+    await caretHalf.focus();
+    await expect(caretHalf).toBeFocused();
+    // The split caret opens the one-item menu anchored tightly under
+    // the button (menu right edge == caret right edge, a few px
+    // below), at the same compact font size; Escape closes it.
+    await caretHalf.click();
+    const menuItem = page.getByRole("menuitem", { name: "Build design brief" });
+    await expect(menuItem).toBeVisible({ timeout: 10000 });
+    const [menuBox, caretBox] = await Promise.all([menuItem.boundingBox(), caretHalf.boundingBox()]);
+    expect(menuBox).not.toBeNull();
+    expect(caretBox).not.toBeNull();
+    expect(Math.abs(menuBox!.x + menuBox!.width - (caretBox!.x + caretBox!.width))).toBeLessThanOrEqual(2);
+    expect(menuBox!.y - (caretBox!.y + caretBox!.height)).toBeGreaterThanOrEqual(0);
+    expect(menuBox!.y - (caretBox!.y + caretBox!.height)).toBeLessThanOrEqual(6);
+    const menuFont = await menuItem.evaluate((el) => getComputedStyle(el).fontSize);
+    expect(menuFont).toBe(splitStyle.font);
+    await page.keyboard.press("Escape");
+    await expect(menuItem).toHaveCount(0);
+    await expect(caretHalf).toHaveAttribute("aria-expanded", "false");
+    // Reopen and pick it: the menu calls through to the confirm screen.
+    await caretHalf.click();
     await expect(page.getByRole("menuitem", { name: "Build design brief" })).toBeVisible({ timeout: 10000 });
     await page.getByRole("menuitem", { name: "Build design brief" }).click();
     // The real #475 handler: the menu item opens the brief confirm
