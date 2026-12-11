@@ -17,7 +17,7 @@ afterEach(() => {
 /** Settings with the Markdown-docs gate as given (issue #422). */
 function mockSettings(markdownDocs: boolean): void {
   vi.spyOn(api, "settings").mockResolvedValue({
-    experimental: { explainTerms: false, markdownDocs },
+    experimental: { explainTerms: false, markdownDocs, designBrief: false },
   } as unknown as Awaited<ReturnType<typeof api.settings>>);
 }
 

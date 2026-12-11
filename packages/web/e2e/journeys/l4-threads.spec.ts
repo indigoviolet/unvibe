@@ -284,7 +284,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     // the Explain-terms gate on (issue #422).
     await apiJson(svc, "PUT", "/api/settings", {
       autoGoDeeper: true,
-      experimental: { explainTerms: true, markdownDocs: false },
+      experimental: { explainTerms: true, markdownDocs: false, designBrief: false },
     });
   });
   test.afterAll(async () => {

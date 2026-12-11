@@ -29,6 +29,7 @@ export function ExperimentalSection({
   const current: ExperimentalSettings = settings.experimental ?? {
     explainTerms: false,
     markdownDocs: false,
+    designBrief: false,
   };
 
   const toggle = async (leaf: keyof ExperimentalSettings): Promise<void> => {
