@@ -1428,8 +1428,10 @@ export interface ResumeReviewResponse {
   pendingStages: PipelineStage[];
 }
 
-/** Pipeline stages (PRD §11): reader → base → critic → hunk pass. Issue #475 adds the brief stage (a brief review's only stage). */
-export type PipelineStage = "reader" | "base" | "critic" | "hunk-pass" | "go-deeper" | "brief";
+/** Pipeline stages (PRD §11): reader → base → critic → hunk pass. Issue #475's
+ * brief stage travels as a dynamic key (like `setStage`'s string stage):
+ * it never coexists with the five, so no literal enumerates it. */
+export type PipelineStage = "reader" | "base" | "critic" | "hunk-pass" | "go-deeper";
 
 /**
  * M3 pipeline (PRD §16): per-review token totals + cache-hit rate.

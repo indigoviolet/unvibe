@@ -4233,7 +4233,7 @@ export class Pipeline {
       if (r && !r.cards.some((x) => x.pending)) {
         if (!draft.pipeline) {
           draft.pipeline = {
-            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending", brief: "pending" },
+            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending" },
           };
         }
         (draft.pipeline.stages as Record<string, string>)["go-deeper"] = "done";
@@ -4559,7 +4559,7 @@ export class Pipeline {
       .mutate(reviewId, (draft) => {
         if (!draft.pipeline) {
           draft.pipeline = {
-            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending", brief: "pending" },
+            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending" },
           };
         }
       }, "pipeline-init")
@@ -4590,7 +4590,7 @@ export class Pipeline {
       .mutate(reviewId, (draft) => {
         if (!draft.pipeline) {
           draft.pipeline = {
-            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending", brief: "pending" },
+            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending" },
           };
         }
         (draft.pipeline.stages as Record<string, string>)[stage] = state;

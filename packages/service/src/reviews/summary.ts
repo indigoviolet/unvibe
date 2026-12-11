@@ -99,8 +99,8 @@ export function deriveReviewSummary(
   let pipelineError: string | undefined;
   if (kind === "brief") {
     if (stages?.brief === "error") {
-      const errs = snapshot.pipeline?.errors;
-      pipelineError = (errs?.brief as string | undefined) ?? "The brief run failed";
+      const errs = snapshot.pipeline?.errors as Record<string, string | undefined> | undefined;
+      pipelineError = errs?.brief ?? "The brief run failed";
     }
   } else if (stages !== undefined && core.some((v) => v === "error")) {
     const errs = snapshot.pipeline?.errors;
