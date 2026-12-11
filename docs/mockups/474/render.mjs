@@ -1,4 +1,4 @@
-/*global console process */
+/*global console process document getComputedStyle */
 // Render PNGs for docs/mockups/474 (issue #474, Build guide action).
 // Usage: node render.mjs  (run from docs/mockups/474/)
 // Source: the built mock app must be serving at http://127.0.0.1:5948/
