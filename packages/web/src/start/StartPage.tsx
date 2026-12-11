@@ -1393,6 +1393,10 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (c: Rep
    * page stays put and refreshes its lists so the row swaps to its
    * review tag once the review exists. Per-row keys keep several builds
    * independent; the job queue's per-provider concurrency still applies.
+   * The start page otherwise never refetches on ingest completion (it
+   * follows job events), so the build waits for the new review to
+   * settle (bounded) and refreshes once more — without this the row
+   * would read Building… forever.
    */
   const buildGuide = useCallback(
     (c: RepoChange, i: number) => {
@@ -1410,16 +1414,33 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (c: Rep
       };
       void (async () => {
         try {
-          await api.createReview({
+          const snap = await api.createReview({
             repoId: selectedId,
             pr: c.prNumber,
             branch: c.branch,
             title: c.title,
             ...(c.author ? { author: c.author } : {}),
           });
+          const id = snap.review.id;
           await loadSessions();
           // Surface the new review id so the row swaps Building… for
           // its tag (the service marks pressed rows, loading ones too).
+          await loadLists(selectedId);
+          // Wait for the ingest to settle, then land the final state.
+          const deadline = Date.now() + 120_000;
+          for (;;) {
+            let settled = true;
+            try {
+              const list = await api.reviews();
+              const found = list.reviews.find((r) => r.id === id);
+              settled = !found || found.ingestStatus !== "loading";
+            } catch {
+              break;
+            }
+            if (settled || Date.now() > deadline) break;
+            await new Promise((r) => setTimeout(r, 2000));
+          }
+          await loadSessions();
           await loadLists(selectedId);
         } catch (err) {
           toast(`Couldn't start the guide: ${friendlyError(err)}`);
@@ -1458,13 +1479,21 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (c: Rep
   // #352: failed rows offer Retry next to Remove. It re-runs the failed
   // ingest (#92), then reloads the list so the row reads loading. A
   // rejection toasts — the row keeps showing the error line.
+  // #474: the row flips to loading optimistically, so the Reviews row
+  // reads Opening… (and the PR row Building…) for the whole retry —
+  // without this the client only reloads after the retry resolves and
+  // a slow retry never shows its working state.
   const retrySession = useCallback(
     async (id: string) => {
+      setSessions((prev) =>
+        prev ? prev.map((s) => (s.id === id ? { ...s, ingestStatus: "loading", ingestStep: "fetching" } : s)) : prev,
+      );
       try {
         await api.retryReview(id);
-        await loadSessions();
       } catch (err) {
         toast(`Couldn't retry the review: ${friendlyError(err)}`);
+      } finally {
+        await loadSessions();
       }
     },
     [loadSessions],

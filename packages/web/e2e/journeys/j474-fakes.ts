@@ -3,9 +3,9 @@
  *
  * One scratch repo (acme/app): list searches (authoring 21+23, requested
  * 22+24 direct and 25 team), `pr view` (24 fails so its ingest fails),
- * the stack query (21+22 chained) and the batched status query, plus a
- * fake `git` whose diff-family calls sleep so the ingesting window stays
- * observable. No network beyond loopback.
+ * the stack query (21+22 chained) and the batched status query, plus an
+ * offline fake `git` (fetch fails, ls-remote answers the probe).
+ * No network beyond loopback.
  */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -77,12 +77,13 @@ echo "fake gh: unexpected call: $*" >&2; exit 1
   writeFileSync(path.join(binDir, "gh"), script, { mode: 0o755 });
 }
 
-/** Fake `git`: diff-family calls sleep (the ingesting window stays open); fetch / ls-remote fail offline. */
+/** Fake `git`: fetch fails offline (best-effort); ls-remote answers the
+ * readiness probe so the page stays clean. No sleeps: the UI observes
+ * the whole ingest through the session's loading state (PR rows read
+ * Building… until it settles) and the optimistic retry flip, so the
+ * windows stay observable at full speed. */
 export function writeFakeGit474(binDir: string, realGit: string, headSha: string): void {
   const script = `#!/bin/sh
-case "$1" in
-  diff|log|show|merge-base) sleep 2 ;;
-esac
 case "$1" in
   fetch)
     echo "fake git: fetch stubbed offline (e2e)" >&2

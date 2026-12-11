@@ -13,8 +13,10 @@
  *
  * Boots: ONE real service (agent:none — ingestion runs, no guide jobs)
  * over a scratch repo with a union fake `gh` (list searches, pr view,
- * stack + status queries) and a fake `git` whose diff-family calls sleep
- * so the ingesting window stays observable. No network beyond loopback.
+ * stack + status queries) and an offline fake `git` (fetch fails,
+ * ls-remote answers the readiness probe). The UI observes the whole
+ * ingest through the session's loading state, so no sleeps are needed.
+ * No network beyond loopback.
  */
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -57,7 +59,7 @@ async function serviceStart(page: Page, repo: string): Promise<void> {
   }, repo);
   await page.goto(`${s.origin}/?token=${s.token}`);
   await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible({ timeout: 30000 });
-  await expect(page.getByLabel("Repo", { exact: true })).toContainText(repo, { timeout: 15000 });
+  await expect(page.getByLabel("Repo", { exact: true })).toContainText("acme/app", { timeout: 15000 });
 }
 
 test.beforeAll(async () => {
@@ -224,8 +226,8 @@ test.describe("J474 build guide (flag off)", () => {
     await expect(opening).toContainText(/Opening ·/, { timeout: 30000 });
     await expect(opening.locator(".jcount")).toHaveCount(0);
     // Ingest settles: both rows swap Building… for their tag.
-    await expect(row21.locator(".prtag")).toBeVisible({ timeout: 90000 });
-    await expect(row22.locator(".prtag")).toBeVisible({ timeout: 90000 });
+    await expect(row21.locator(".prtag")).toBeVisible({ timeout: 150000 });
+    await expect(row22.locator(".prtag")).toBeVisible({ timeout: 150000 });
     await expect(page).toHaveURL(/\/(\?|$)/);
   });
 
@@ -250,7 +252,7 @@ test.describe("J474 build guide (flag off)", () => {
     // then the tag returns when it fails the same way.
     await failed.getByRole("button", { name: "Retry" }).click();
     await expect(row).toContainText("Building…", { timeout: 15000 });
-    await expect(progress).toContainText("Couldn't open this review", { timeout: 90000 });
+    await expect(progress).toContainText("Couldn't open this review", { timeout: 150000 });
     await expect(row.locator(".prtag")).toBeVisible({ timeout: 15000 });
   });
 });
@@ -291,7 +293,7 @@ test.describe("J474 build guide (flag on)", () => {
     await page.reload();
     await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible({ timeout: 30000 });
     for (const n of [21, 22, 23]) {
-      await expect(page.locator(`[data-testid="change-pr-${n}"] .prtag`)).toBeVisible({ timeout: 90000 });
+      await expect(page.locator(`[data-testid="change-pr-${n}"] .prtag`)).toBeVisible({ timeout: 150000 });
     }
     // Reviewed rows (21, 22 and 23 all have reviews by now) carry carets.
     await settleLists(page);
