@@ -62,26 +62,37 @@
   .startbody .doc, .start-doc { max-width: 760px; }
   .barwrap .guidex { padding: 22px 40px 140px; max-width: 860px; }
   .confirmbody { padding: 24px; }
-  /* #475 polish (proposed; mirrors the production rules added next to
-     `a.brief-ref` in prototype.css): the brief source pane matches the
-     Start rows — PR title primary, hairline dividers, var(--space-4)
-     under the tab bar, state pills are the existing .ui-badge tones
-     (open=ok, merged=merged, closed=error, draft=outline). */
-  .brief-pane { display: flex; flex-direction: column; padding: var(--space-4) var(--space-2) 40px; min-width: 0; }
-  .brief-pr { padding: var(--space-3) var(--space-2); min-width: 0; }
-  .brief-pr + .brief-pr { border-top: 1px solid var(--line); }
-  .brief-pr:hover { background: var(--sunk); }
-  .brief-pr-title { color: var(--ink); font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.45; overflow-wrap: anywhere; }
-  .brief-pr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: var(--space-1); color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; min-width: 0; }
-  .brief-pr-ref { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
-  .brief-pr-ref:hover, .brief-pr-ref:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
-  .brief-pr-ref .ic { width: 12px; height: 12px; flex: none; }
-  .brief-files-group + .brief-files-group { margin-top: var(--space-4); }
-  .brief-files-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin: 0 0 var(--space-1); padding: 0 var(--space-2); font-size: var(--text-xs); font-weight: var(--weight-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); overflow-wrap: anywhere; }
-  .brief-files-count { color: var(--text-muted); font-weight: var(--weight-normal); text-transform: none; letter-spacing: 0; }
-  .brief-file { padding: var(--space-2) var(--space-2); font-family: var(--mono); font-size: 12.5px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
-  .brief-file + .brief-file { border-top: 1px solid var(--line); }
-  .brief-file:hover { background: var(--sunk); }
+  /* #475 polish (revised by owner decision): the brief's PRs tab
+     reuses the Start page's ChangeRow verbatim (.ci/.cj/.cw/.cx2,
+     .action-cell, .prtag, PrBadges) — no bespoke PR list. The
+     action-cell + change-row reveal rules below are the production
+     rules from prototype.css (assets/app.css predates them); the
+     fixed start-page slot widths above are overridden inside the
+     pane, where the slots collapse as they do in production. The
+     pane keeps var(--space-4) under the tab bar; its var(--space-1)
+     side padding plus each row's own padding put the row text at
+     var(--space-4), aligned with the tab strip and group headings. */
+  .brief-pane-head { padding: var(--space-3) var(--space-4); font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--ink); }
+  .brief-pane { display: flex; flex-direction: column; padding: var(--space-4) var(--space-1) 40px; min-width: 0; }
+  .brief-pane-group + .brief-pane-group { margin-top: var(--space-4); }
+  .brief-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin: 0 0 var(--space-1); padding: 0 var(--space-3); font-size: var(--text-xs); font-weight: var(--weight-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); overflow-wrap: anywhere; }
+  .brief-pane .action-cell .slot-badge, .brief-pane .action-cell .slot-main, .brief-pane .action-cell .slot-caret { width: auto; }
+  .action-cell .slot-badge:empty, .action-cell .slot-prbadges:empty { display: none; }
+  .action-cell .slot-prbadges { display: inline-flex; align-items: center; flex: none; }
+  .action-cell .slot-main { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; flex: none; }
+  .action-cell .splitbtn { display: inline-flex; align-items: stretch; height: var(--control-sm); box-sizing: border-box; border: var(--border-width) solid var(--line); border-radius: var(--radius-control); overflow: hidden; background: var(--surface); flex: none; }
+  .action-cell .splitbtn .ui-btn { height: 100%; border: 0; border-radius: 0; background: transparent; }
+  .action-cell .splitbtn .ui-btn:hover { background: var(--sunk); }
+  .action-cell .splitbtn .splitbtn-caret { width: 24px; padding: 0; border-left: var(--border-width) solid var(--line); }
+  .action-cell .splitbtn .splitbtn-caret[aria-expanded="true"] { background: var(--sunk); }
+  .action-cell .slot-caret { width: 24px; display: inline-flex; justify-content: flex-end; position: relative; margin-left: 2px; flex: none; }
+  .action-cell .caretbtn { width: 24px; padding: 0; }
+  .action-cell .splitbtn .ui-btn:focus-visible, .action-cell .slot-caret .ui-btn:focus-visible { outline-offset: calc(-1 * var(--focus-offset, 2px)); }
+  .caret-menu button { font-size: var(--text-xs); }
+  .ci[data-testid^="change-"] .uic-idlehold { opacity: 0; transition: opacity .15s; }
+  .ci[data-testid^="change-"]:hover .uic-idlehold, .ci[data-testid^="change-"]:focus-within .uic-idlehold { opacity: 1; }
+  @media (hover: none) { .ci[data-testid^="change-"] .uic-idlehold { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .ci[data-testid^="change-"] .uic-idlehold { transition: none; } }
 </style>
 </head>
 <body>
@@ -112,7 +123,7 @@ const P = {
   understand: '<path d="M10 15l-3 3l-3 -3"></path><path d="M7 6v12"></path><path d="M14 18.333c0 .369 .298 .667 .667 .667h2.666a.667 .667 0 0 0 .667 -.667v-2.666a.667 .667 0 0 0 -.667 -.667h-2.666a.667 .667 0 0 0 -.667 .667v2.666"></path><path d="M14 10.833c0 .645 .522 1.167 1.167 1.167h4.666c.645 0 1.167 -.522 1.167 -1.167v-4.666c0 -.645 -.522 -1.167 -1.167 -1.167h-4.666c-.645 0 -1.167 .522 -1.167 1.167v4.666"></path>',
   robot: '<path d="M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2"></path><path d="M9 16c1 .667 2 1 3 1s2 -.333 3 -1"></path><path d="M9 7l-1 -4"></path><path d="M15 7l1 -4"></path><path d="M12 12h.01"></path><path d="M9 12h.01"></path><path d="M15 12h.01"></path>',
   x: '<path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path>',
-  ext: '<path d="M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6"></path><path d="M11 13l9 -9"></path><path d="M15 4h5v5"></path>',
+  prmerged: '<path d="M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M15 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M7 8l0 8"></path><path d="M7 8a4 4 0 0 0 4 4h4"></path>',
 };
 /* The start-page wordmark is the built app's inline SVG, copied
    verbatim from a real render (decorative, identical on every
@@ -124,7 +135,7 @@ const TOPBAR = `<header class="top"><a class="brand" href="#" title="Back to the
    The two urllib3 PRs' grouping into one stack is illustrative.
    The companion repo is the clearly-generic
    example-org/example-client. */
-const U5020 = { repo: "urllib3/urllib3", n: 5020, title: "Unfold obsolete folded response headers", author: "octo-dev", state: "merged" };
+const U5020 = { repo: "urllib3/urllib3", n: 5020, title: "Unfold obsolete folded response headers", author: "octo-dev", state: "merged", branch: "fix-obs-fold" };
 const U5177 = { repo: "urllib3/urllib3", n: 5177, title: "replace bare CR/LF and NUL in response header values with SP", author: "teammate", state: "merged" };
 const E41 = { repo: "example-org/example-client", n: 41, title: "Accept folded continuation lines from legacy servers", author: "octo-dev", state: "open" };
 const E42 = { repo: "example-org/example-client", n: 42, title: "Handle multi-line Set-Cookie continuation lines and folded trailer headers when the server still folds headers the obsolete way instead of sending single lines", author: "teammate", state: "open" };
@@ -276,7 +287,7 @@ function frameConfirm() {
 function briefBar() {
   return `<div class="rbar" id="reviewbar"><div class="rid">
     <a class="ib" href="#" aria-label="Back to the start page" title="Back to the start page">${IC(P.home)}</a>
-    <span class="m475-briefid"><span class="t" title="Folded response headers, end to end">Folded response headers, end to end</span><span class="prtag">brief</span><span class="hint">4 PRs · 2 repos</span></span>
+    <span class="m475-briefid"><span class="t" title="Folded response headers, end to end">Folded response headers, end to end</span><span class="prtag">brief</span></span>
     <a class="ib" href="#" aria-label="Debug" title="Debug">${IC(P.bug)}</a>
     <button class="ib" type="button" data-copy-guide="true" data-tip="Copy brief as Markdown" aria-label="Copy brief as Markdown">${IC(P.copy)}</button>
   </div><span class="seg" role="group" aria-label="Panes"><button type="button" aria-pressed="true">Guide</button><button id="toggleRight" type="button" aria-pressed="true">Source</button></span>
@@ -286,21 +297,31 @@ function briefCard(id, title, body) {
   return `<section data-variant="raised" class="ui-card gutter" id="C-${id}"><div class="ui-card-header chead"><button class="ib" type="button" data-tip="Collapse" aria-label="Collapse">${IC(P.chev)}</button><h2 class="ct">${title}</h2>
   <div class="ctl"><button class="ib" type="button" data-tip="Help me understand" aria-label="Help me understand">${IC(P.understand)}</button><button class="ib" type="button" data-tip="Copy as Markdown" aria-label="Copy as Markdown">${IC(P.copy)}</button><button class="ib" type="button" data-tip="Run a persona on this card" aria-label="Run a persona on this card">${IC(P.robot)}</button></div></div>${body}</section>`;
 }
-/* #475 polish: state pills reuse the existing .ui-badge tones (the
-   PrBadges colours: open=accent/ok, merged=note, closed=warn/error,
-   draft=secondary/outline), rendered lowercase as in the brief pane. */
-const STATE_TONE_475 = { open: "ok", merged: "merged", closed: "error", draft: "outline" };
-function briefPrRow475(p, hover) {
-  return `<div class="brief-pr"${hover ? ' data-hover="1"' : ""}><div class="brief-pr-title">${esc(p.title)}</div><div class="brief-pr-meta"><a class="brief-pr-ref" href="${prUrl(p)}" target="_blank" rel="noreferrer">${esc(p.repo)}#${p.n}${IC(P.ext)}</a><span class="ui-badge" data-tone="${STATE_TONE_475[p.state] || "outline"}">${esc(p.state)}</span><span>by ${esc(p.author)}</span><span>pinned at current head</span></div></div>`;
+/* #475 polish (revised): the PRs tab renders the Start page's shared
+   ChangeRow verbatim — meta line with the #N GitHub link, title button,
+   PrBadges (merged icon; open shows none), and the action cell: review
+   pill when reviewed, Building… while a guide builds, the plain
+   bordered Build guide button (hover-revealed) otherwise. No Design
+   brief caret inside a brief. Rows group under their repo heading. */
+function briefChangeRow475(p, opts) {
+  const badges = p.state === "merged"
+    ? `<span role="img" aria-label="Merged" data-tip="Merged" style="color: var(--note); display: inline-flex; flex: none;">${IC(P.prmerged)}</span>`
+    : "";
+  const main = opts.building
+    ? '<span class="hint">Building…</span>'
+    : opts.review
+      ? '<span class="prtag">review</span>'
+      : '<span class="uic-idlehold"><button type="button" data-variant="secondary" data-size="sm" class="ui-btn">Build guide</button></span>';
+  return `<div class="ci" data-testid="change-pr-${p.n}"${opts.hover ? ' data-hover="1"' : ""}><div class="cj"><span class="cw"><a href="${prUrl(p)}" target="_blank" rel="noreferrer" aria-label="Open PR #${p.n} on GitHub">#${p.n}</a>${p.branch ? ` · ${esc(p.branch)}` : ""} · ${esc(p.author)}</span><button class="cj-open" type="button" title="${esc(p.title)}"><span class="cx2">${esc(p.title)}</span></button></div><div class="frow action-cell" style="gap: 4px; align-items: center;"><span class="slot-badge"></span><span class="slot-prbadges">${badges}</span><span class="slot-main">${main}</span></div></div>`;
 }
-const BRIEF_FILES_475 = [
-  { repo: "urllib3/urllib3", files: ["src/urllib3/connection.py", "src/urllib3/connectionpool.py", "src/urllib3/_collections.py", "src/urllib3/util.py", "src/urllib3/contrib/pyopenssl.py", "test/test_response.py", "test/test_headers.py"] },
-  { repo: "example-org/example-client", files: ["src/client/headers.py", "src/client/cookies.py", "src/client/__init__.py", "tests/test_folded_headers.py", "README.md"] },
-];
-function briefFilesPane475(hoverFirst) {
-  return `<div class="brief-pane">${BRIEF_FILES_475.map((g, gi) => `<div class="brief-files-group"><h3 class="brief-files-head"><span>${esc(g.repo)}</span><span class="brief-files-count">${g.files.length} file${g.files.length === 1 ? "" : "s"}</span></h3>${g.files.map((f, fi) => `<div class="brief-file"${hoverFirst && gi === 0 && fi === 0 ? ' data-hover="1"' : ""}>${esc(f)}</div>`).join("")}</div>`).join("")}</div>`;
+function briefPrsPane475() {
+  const group = (repo, rows) => `<div class="brief-pane-group"><h3 class="brief-group-head"><span>${esc(repo)}</span></h3>${rows}</div>`;
+  return `<div class="brief-pane">`
+    + group("urllib3/urllib3", briefChangeRow475(U5020, { review: true }) + briefChangeRow475(U5177, { hover: true }))
+    + group("example-org/example-client", briefChangeRow475(E41, {}) + briefChangeRow475(E42, { building: true }))
+    + `</div>`;
 }
-function frameBrief(prsTab = true) {
+function frameBrief() {
   const toc = ["problem", "solution", "decisions", "consequences", "arc"];
   const tocTitles = { problem: "The problem", solution: "The proposed solution", decisions: "Decisions made along the way", consequences: "User-facing consequences", arc: "The arc of the PRs" };
   const guide = `<div class="doc"><div class="title-row"><h1 class="title">Folded response headers, end to end</h1></div>
@@ -311,17 +332,9 @@ function frameBrief(prsTab = true) {
   ${briefCard("consequences", "User-facing consequences", `<div class="blk"><p class="prose">After these PRs, header values observed by callers never contain a raw fold: multi-line values arrive with one space where the break was, and bare line breaks and NUL bytes in values become spaces too. Cookie handling sees single-line <code>Set-Cookie</code> values, so jars and forwarding proxies no longer re-emit raw line breaks. The client library accepts the same legacy servers without changing its public API — unfolding happens before parsing, so existing integrations keep working.</p></div>`)}
   ${briefCard("arc", "The arc of the PRs", `<div class="blk"><p class="prose">${prRef(U5020)} is the base of the urllib3 stack: it establishes the unfold-into-one-space rule and the shared rewrite. ${prRef(U5177)} builds directly on top of it, extending the same normalisation to bare line breaks and NUL bytes. The companion stack mirrors the work from the consumer side — ${prRef(E41)} first accepts folded lines from legacy servers, then ${prRef(E42)} unfolds them before they reach the jar. Together the four PRs close the loop: the server side stops emitting raw folds into values, and the client side stops trusting that it never will.</p></div>`)}
   </div>`;
-  const src = prsTab
-    ? `<div class="rstick"><div class="tabs" role="tablist"><button class="tab" role="tab" type="button" aria-selected="true">PRs</button><button class="tab" role="tab" type="button" aria-selected="false">Files</button></div></div>
-    <div class="brief-pane">
-    ${[U5020, U5177, E41, E42].map((p, i) => briefPrRow475(p, i === 0)).join("")}
-  </div>`
-    : `<div class="rstick"><div class="tabs" role="tablist"><button class="tab" role="tab" type="button" aria-selected="false">PRs</button><button class="tab" role="tab" type="button" aria-selected="true">Files</button></div></div>
-    ${briefFilesPane475(true)}`;
-  return `<div class="app with-reviewbar">${briefBar()}<div class="cols" style="grid-template-columns: minmax(0px, 1fr) 6px 605px;"><main class="col" id="page">${guide}</main><div id="handle" role="separator" aria-orientation="vertical" aria-label="Resize source pane" tabindex="0"></div><section class="col" id="right" aria-label="Pinned PRs and files">${src}</section></div></div>`;
-}
-function frameBriefFiles() {
-  return frameBrief(false);
+  const src = `<div class="rstick"><div class="brief-pane-head">PRs</div></div>
+    ${briefPrsPane475()}`;
+  return `<div class="app with-reviewbar">${briefBar()}<div class="cols" style="grid-template-columns: minmax(0px, 1fr) 6px 605px;"><main class="col" id="page">${guide}</main><div id="handle" role="separator" aria-orientation="vertical" aria-label="Resize source pane" tabindex="0"></div><section class="col" id="right" aria-label="Pinned PRs">${src}</section></div></div>`;
 }
 
 /* Screen D: the brief's row in the start-page Reviews list. Reuses the
@@ -349,7 +362,6 @@ const FRAMES = {
   settings: { title: "A · Settings Experimental: the Design brief gate", app: frameSettings },
   confirm: { title: "B · Confirm: two stacks, companion paste, Build", app: frameConfirm },
   brief: { title: "C · Brief guide: five sections, no diffs, no Submit", app: frameBrief },
-  brieffiles: { title: "C · Brief guide: source pane Files tab (repo groups with counts)", app: frameBriefFiles },
   reviews: { title: "D · Reviews list: the brief row", app: frameReviews },
   reviewshover: { title: "D · Reviews list, brief row hovered → Remove revealed", app: frameReviewsHover },
 };
@@ -360,8 +372,8 @@ $("#notes").innerHTML = `
   <h2>What this mockup decides</h2>
   <p><b>Start (A).</b> The brief starts only from the PR list. Rows with no review use the #474 split button (“Build guide” | caret → “Build design brief”); rows that already have a review use a compact caret/menu button with the single item “Build design brief”. The start frames build on #474’s real logged-in start page (verbatim snapshot, commit a180273): Reviews, the open-PR input, and the full “PRs and branches” card are identical; the only additions are the stack badges, the #5177 row, the split button and the caret. Split button, caret and menu markup is copied verbatim from #474 (commit 3f6d158: same classes, aria attributes, icon and relative anchoring), composed into #474’s fixed action-cell columns [badge][main][caret slot]: the badge slot is fixed at 40px (#475 fills it; it collapses in #474), the caret slot stays 40px on every row, and #475 fixes the main slot at 88px (Build guide width) with right-aligned contents so badges, tags and Build-guide labels all share right edges. Tags stay always visible; only carets and Build guide hide until hover. The render script copies #474’s rest-visibility and geometry asserts and adds the badge column (equal badge right edges). The start frame shows the split closed and hover-revealed on #5177, and the start-menu frame shows the caret menu open on the reviewed #5020 row, leading to the confirm screen. The settings gate row (Experimental → Design brief, on) is the switch; with the gate off the entries hide.</p>
   <p><b>Confirm (B).</b> One short intro line (“Confirm the PRs to include. Each is pinned at its current head.”). Groups are per repo, in stack order base-first, each PR removable, with a position chip (1/2) and a “started here” note on the entry PR. The companion input reuses the open-PR input + button pattern; a repo that isn't cloned is cloned when added. Build brief is primary, Cancel secondary, with an unobtrusive “4 of 15 PRs · 2 of 3 repos” limit count.</p>
-  <p><b>Brief page (C).</b> The guide column, cards, contents nav and card affordances (Help me understand, Copy as Markdown, Run a persona) apply as-is; the five sections carry design prose, not code review. No “Re-do with” anywhere on a brief; Submit stays hidden; no “new commits” marker — the brief stays pinned to what it was built from. Citations are PR refs plus the occasional file. The source pane offers PRs (pinned heads) and Files — no Submit tab anywhere.</p>
-  <p><b>Brief page polish (#475 follow-up).</b> The redundant “Design brief · …” tagline under the <i>&lt;h1&gt;</i> is gone: the review bar already carries the <i>brief</i> pill and the PR/repo counts, and the right pane lists the PRs. The source pane now matches the Start rows: <i>var(--space-4)</i> padding under the tab bar, hairline dividers between PR rows, and a subtle hover wash. The hierarchy flips — the PR title is the primary line (ink, semibold, wraps cleanly, including the long companion title) — above a muted meta row: the <i>owner/repo#N</i> link (accent, no underline at rest, underline on hover, external-link icon), a lowercase state pill reusing the existing <i>.ui-badge</i> tones (open=ok, merged=merged, closed=error, draft=outline — the PrBadges colours), the author, and “pinned at current head”. The Files tab has the same top padding, per-repo group headers with a file count, and monospace file rows separated by hairlines. At 960 the long title and the repo links wrap inside the pane — nothing overflows or scrolls sideways.</p>
+  <p><b>Brief page (C).</b> The guide column, cards, contents nav and card affordances (Help me understand, Copy as Markdown, Run a persona) apply as-is; the five sections carry design prose, not code review. No “Re-do with” anywhere on a brief; Submit stays hidden; no “new commits” marker — the brief stays pinned to what it was built from. Citations are PR refs plus the occasional file. The source pane is a plain PRs list (pinned heads) — no Files tab, no Submit anywhere.</p>
+  <p><b>Brief page polish (#475 follow-up, owner decisions).</b> The redundant “Design brief · …” tagline under the <i>&lt;h1&gt;</i> is gone, and the review bar now keeps just the title and the <i>brief</i> pill (no “N PRs · M repos” count): the right pane lists the PRs. The source pane has no tab switcher and no Files tab — a plain <i>PRs</i> header with <i>var(--space-4)</i> padding under it, then the Start page’s shared ChangeRow for each pinned PR (the exact component, extracted so both hosts render it): the <i>#N</i> GitHub link in the meta line (no underline at rest), the title button, the PrBadges state icons, and the action cell — the plain bordered <i>Build guide</i> button on hover, <i>Building…</i> while a guide builds, the <i>review</i> pill once reviewed. No Design-brief caret inside a brief. Clicking Build guide builds that PR’s guide in the background and the page stays on the brief; clicking the row opens (or creates) that PR’s review. Rows group under a repo heading when the set spans more than one repo (the mock’s two-repo set). At 960 the long companion title wraps/clamps inside the shared row and the action cell keeps its width — nothing overflows the pane or scrolls sideways.</p>
   <p><b>Reviews list (D).</b> A brief is one row: the <i>brief</i> pill reusing .prtag plus the title only — no meta line, no “Covers …” line — matching the normal row's structure as closely as the real classes allow.</p>
   <h2>Frames</h2>
   <table><tr><th>File</th><th>Shows</th></tr>
@@ -370,11 +382,10 @@ $("#notes").innerHTML = `
   <tr><td>settings-1440.png / settings-960.png</td><td>Experimental section with the new Design brief row, on.</td></tr>
   
   <tr><td>confirm-1440.png / confirm-960.png</td><td>Two repo groups in stack order (incl. the long companion title #42, truncating), short intro, companion paste input with clone-on-add help, Build brief with the “4 of 15 PRs · 2 of 3 repos” limit count.</td></tr>
-  <tr><td>brief-1440.png / brief-960.png</td><td>Five-section guide (no tagline under the title), PR-ref + file citations, polished pinned-PR source pane (PRs tab, first row hovered), no Submit.</td></tr>
-  <tr><td>brieffiles-1440.png / brieffiles-960.png</td><td>Same brief page with the source pane on its Files tab: per-repo group headers with file counts, monospace file rows with hairline dividers (first row hovered).</td></tr>
+  <tr><td>brief-1440.png / brief-960.png</td><td>Five-section guide (no tagline under the title, no PR/repo count in the bar), PR-ref + file citations, source pane with a plain PRs header and the shared ChangeRows grouped by repo (reviewed pill, hovered Build guide, Building…), no Submit, no Files tab.</td></tr>
   <tr><td>reviews-1440.png / reviews-960.png</td><td>Brief row (<i>brief</i> pill + title only) above the normal #5020 review row.</td></tr><tr><td>reviews-hover-1440.png / reviews-hover-960.png</td><td>Same page with the brief row hovered: the hover-revealed Remove appears in the reserved space, proving the tag sits where the app puts tags.</td></tr></table>
   <h2>Data</h2>
-  <p>urllib3 numbers, titles and states are real public urllib3 PRs: #5020 (merged, shown with the bundled demo's exact title), #5177 (merged), and #5036 (closed, cited as the rejected alternative). Every author shown is a neutral login. The two urllib3 PRs' grouping into one stack is illustrative. The companion repo is the clearly-generic example-org/example-client with neutral logins. The long title (#42) is invented to exercise wrapping. The Files-tab paths are illustrative demo-style paths. Nothing comes from any private repository.</p>
+  <p>urllib3 numbers, titles and states are real public urllib3 PRs: #5020 (merged, shown with the bundled demo's exact title), #5177 (merged), and #5036 (closed, cited as the rejected alternative). Every author shown is a neutral login. The two urllib3 PRs' grouping into one stack is illustrative. The companion repo is the clearly-generic example-org/example-client with neutral logins. The long title (#42) is invented to exercise wrapping in the shared row. Nothing comes from any private repository.</p>
   <h2>Owner decisions (v1, recorded on the issue)</h2>
   <p>Briefs start only from the PR list (no review-bar entry). Split button on rows without a review (“Build guide” | caret → “Build design brief”, #474 states d–g); compact caret/menu with the single item on rows that already have a review. No post-build editing (build a new brief). No new-commit handling — briefs stay pinned, no marker. Ask/Explain/personas apply as-is, no “Re-do with” on briefs. Reviews row is <i>brief</i> tag + title only. One-PR briefs allowed. Limits: 3 repos, 15 PRs. Uncloned companions clone on add. A brief never becomes a PR's default review; reached from its front-page row or the start action. Submit hidden. Pilot cap $5 after mockup approval.</p>
   <h2>Open design questions</h2>
