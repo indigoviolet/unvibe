@@ -13,7 +13,7 @@ import { registerJobs } from "./jobs.js";
 import { registerPrompts, toPromptSnapshot } from "./prompts.js";
 import { registerReadiness } from "./readiness.js";
 import { registerRepos } from "./repos.js";
-import { registerBriefs, type BriefsRouteDeps } from "./briefs.js";
+import { registerBriefs } from "./briefs.js";
 import { registerDiagrams } from "./diagrams.js";
 import { registerReviews, type ReviewsRouteDeps } from "./reviews.js";
 import { registerSettings } from "./settings.js";

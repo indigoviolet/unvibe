@@ -232,7 +232,7 @@ export function BriefConfirmPage(): React.JSX.Element {
                       order, base first.
                     </p>
                     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                      {g.prs.map((p, i) => (
+                      {g.prs.map((p) => (
                         <div className="ci" key={p.pr}>
                           <div className="cj" style={{ minWidth: 0 }}>
                             <span className="cw">

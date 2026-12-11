@@ -30,7 +30,7 @@ import {
   writeFakeShell,
 } from "./journey-helpers.js";
 import { writeFakeGitBrief } from "./j475-brief-fakes.js";
-import { BRIEF_FAKE_PRS, makeStackRepo, writeFakeGhBrief } from "./j475-brief-fakes.js";
+import { makeStackRepo, writeFakeGhBrief } from "./j475-brief-fakes.js";
 
 test.use({ channel: "chromium" });
 test.beforeEach(async ({ page }) => {

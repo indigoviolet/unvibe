@@ -31,7 +31,6 @@ import type { RouteDeps } from "./deps.js";
 import { fetchRepoStacks } from "../repos/stacks.js";
 import type { Pipeline } from "../pipeline/index.js";
 import { markReviewOpened } from "../reviews/index.js";
-import { isNoneRunner } from "../agent/factory.js";
 
 export interface BriefsRouteDeps {
   pipeline?: Pipeline;

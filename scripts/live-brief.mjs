@@ -1,4 +1,4 @@
-/*global console process setTimeout Buffer */
+/*global console process setTimeout clearTimeout Buffer */
 // Live design-brief pilot (issue #475), run as:
 //   mise run test:live:brief [--provider pi] [--model muse-spark-1.3-contributor] --cap 5
 //
