@@ -1387,6 +1387,28 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (c: Rep
   );
 
   /**
+   * #474: wait for one review's ingest to leave loading (bounded).
+   * The start page otherwise never refetches on ingest completion (it
+   * follows job events), so callers refresh once more after this.
+   * Transient list-fetch errors never end the wait early.
+   */
+  const awaitReviewSettled = useCallback(async (id: string): Promise<void> => {
+    const deadline = Date.now() + 120_000;
+    for (;;) {
+      let settled = false;
+      try {
+        const list = await api.reviews();
+        const found = list.reviews.find((r) => r.id === id);
+        settled = !found || found.ingestStatus !== "loading";
+      } catch {
+        // Keep waiting through transient failures.
+      }
+      if (settled || Date.now() > deadline) return;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }, []);
+
+  /**
    * #474: build a guide for a PR row without navigating away. The
    * create call is exactly the one opening the PR would make (same
    * ingest path, default Guide persona, automatic pipeline start); the
@@ -1427,19 +1449,7 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (c: Rep
           // its tag (the service marks pressed rows, loading ones too).
           await loadLists(selectedId);
           // Wait for the ingest to settle, then land the final state.
-          const deadline = Date.now() + 120_000;
-          for (;;) {
-            let settled = true;
-            try {
-              const list = await api.reviews();
-              const found = list.reviews.find((r) => r.id === id);
-              settled = !found || found.ingestStatus !== "loading";
-            } catch {
-              break;
-            }
-            if (settled || Date.now() > deadline) break;
-            await new Promise((r) => setTimeout(r, 2000));
-          }
+          await awaitReviewSettled(id);
           await loadSessions();
           await loadLists(selectedId);
         } catch (err) {
@@ -1449,7 +1459,7 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (c: Rep
         }
       })();
     },
-    [selectedId, building, loadSessions, loadLists],
+    [selectedId, building, loadSessions, loadLists, awaitReviewSettled],
   );
 
   // #346: removing a review is the shared inline confirm. The work
@@ -1490,13 +1500,14 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (c: Rep
       );
       try {
         await api.retryReview(id);
+        await awaitReviewSettled(id);
       } catch (err) {
         toast(`Couldn't retry the review: ${friendlyError(err)}`);
       } finally {
         await loadSessions();
       }
     },
-    [loadSessions],
+    [loadSessions, awaitReviewSettled],
   );
 
   const recheck = useCallback(async () => {

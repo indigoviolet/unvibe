@@ -50,6 +50,9 @@ if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
       printf '{"title":"%s","body":"Body.","author":{"login":"teammate"},"state":"OPEN","isDraft":false,"reviewRequests":[],"latestReviews":[],"baseRefName":"main","headRefName":"feature","headRefOid":"${headSha}"}\\n' "$T"
       exit 0
       ;;
+    # 24 fails, slowly: a real failed ingest takes seconds (fetch, diff
+    # attempts), so the retry's working state stays observable.
+    24) sleep 4; echo "fake gh: pr view $n is down (e2e)" >&2; exit 1 ;;
     *) echo "fake gh: pr view $n is down (e2e)" >&2; exit 1 ;;
   esac
 fi

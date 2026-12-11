@@ -257,6 +257,25 @@ test.describe("J474 build guide (flag off)", () => {
   });
 });
 
+/** Wait until reviews are no longer ingesting (readiness, not just row
+ * presence: tags attach as soon as the row exists, so tag assertions
+ * must follow a settled ingest, never a fresh create). */
+async function awaitSettled(prs: number[], timeoutMs = 180_000): Promise<void> {
+  const s = service();
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const list = await apiJson(s, "GET", "/api/reviews");
+    const reviews = (list.json as { reviews: { prNumber?: number; ingestStatus: string }[] }).reviews;
+    const pending = prs.filter((n) => {
+      const found = reviews.find((r) => r.prNumber === n);
+      return !found || found.ingestStatus === "loading";
+    });
+    if (pending.length === 0) return;
+    if (Date.now() > deadline) throw new Error(`reviews never settled: ${pending.join(",")}`);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
 test.describe("J474 build guide (flag on)", () => {
   test.beforeEach(async ({ page }) => {
     // Flag on with a test-only menu handler (seam for #475, which wires
@@ -290,6 +309,8 @@ test.describe("J474 build guide (flag on)", () => {
     for (const [n, title] of [[21, "Build the first guide"], [22, "Please review this"]] as const) {
       await apiJson(service(), "POST", "/api/reviews", { repoId, pr: n, title });
     }
+    // Settle first: tags attach at creation, so only a settled ingest proves the end state.
+    await awaitSettled([21, 22, 23]);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible({ timeout: 30000 });
     for (const n of [21, 22, 23]) {
