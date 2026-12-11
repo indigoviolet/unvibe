@@ -9,7 +9,7 @@
  * #222 reuses) opens file tabs for `code:` refs: one tab per file at a
  * commit, each with a close button.
  */
-import { isDocumentReview } from "@unvibe/shared";
+import { isBriefReview, isDocumentReview } from "@unvibe/shared";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { useDiffCommentBindings } from "../comments/DiffComments.js";
@@ -26,6 +26,7 @@ import { descriptionPaneName } from "./description/paneName.js";
 import { DiffView } from "./diff/DiffView.js";
 import { REVEAL_EVENT } from "./diff/revealSource.js";
 import { FileView } from "./file/FileView.js";
+import { BriefSourcePane } from "./BriefSourcePane.js";
 import { OPEN_FILE_EVENT, openFileKey, type OpenFileRequest } from "./file/openFile.js";
 
 export type SourceTab = "desc" | "diff" | "submit";
@@ -161,6 +162,12 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
         </p>
       </div>
     );
+  }
+
+  // Issue #475: a brief's source pane holds only the PRs and Files
+  // tabs (pinned heads, no diffs) — never description, diff or Submit.
+  if (snapshot && isBriefReview(snapshot)) {
+    return <BriefSourcePane brief={snapshot.brief} />;
   }
 
   return (

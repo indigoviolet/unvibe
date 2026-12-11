@@ -2234,6 +2234,74 @@ export function SessionRow({
   // #352: failed rows offer Retry next to Remove (same hover/focus
   // reveal); it re-runs the failed ingest, then the row reads loading.
   const [retrying, setRetrying] = useState(false);
+  // Issue #475: a brief row shows the brief tag and the title only — no
+  // meta line, no covers line, no hunks progress (briefs pin heads and
+  // never refresh). Loading/failed briefs still name their phase.
+  if (s.kind === "brief") {
+    return (
+      <div key={s.id} className="ci" data-testid={`session-${s.id}`}>
+        <div className="cj" onClick={canOpen ? onOpen : undefined}>
+          <button
+            className="cj-open"
+            type="button"
+            disabled={!canOpen}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen();
+            }}
+            title={`${s.title} (brief)`}
+          >
+            <span className="cx2">{s.title}</span>
+          </button>
+          {s.ingestStatus !== "ready" ? (
+            <span className="hint" role="status" data-testid="row-progress">
+              {s.ingestStatus === "loading" ? (
+                <>
+                  Opening · {ingestStepLabel(s.ingestStep)} <ProcessingDots />
+                </>
+              ) : (
+                <>{s.ingestError ? `Couldn't build this brief: ${s.ingestError}` : "Couldn't build this brief"}</>
+              )}
+            </span>
+          ) : null}
+        </div>
+        <div className="frow" style={{ gap: 4, alignItems: "center" }}>
+          <span className="prtag">brief</span>
+          {s.ingestStatus === "failed" && retrySession ? (
+            <span className="uic-idlehold" data-testid="row-retry">
+              <Button
+                variant="secondary"
+                size="sm"
+                type="button"
+                disabled={retrying || deleting !== null}
+                title={`Retry building ${s.title}`}
+                onClick={() => {
+                  setRetrying(true);
+                  void retrySession(s.id).finally(() => setRetrying(false));
+                }}
+              >
+                {retrying ? "Retrying…" : "Retry"}
+              </Button>
+            </span>
+          ) : null}
+          <InlineConfirm
+            action="Remove"
+            confirmAction="remove review"
+            runningLabel="Removing…"
+            danger
+            disabled={deleting !== null}
+            open={confirmDelete === s.id}
+            onOpenChange={(v) => setConfirmDelete(v ? s.id : null)}
+            onConfirm={() => removeSession(s.id)}
+            onDone={() => sessionRemoved(s.id)}
+            formatError={friendlyError}
+            idleAriaLabel="Remove this review"
+            title="Remove this brief"
+          />
+        </div>
+      </div>
+    );
+  }
   return (
     <div key={s.id} className="ci" data-testid={`session-${s.id}`} style={faded ? { opacity: 0.55 } : undefined}>
       <div className="cj" onClick={canOpen ? onOpen : undefined}>

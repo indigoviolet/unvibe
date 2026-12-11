@@ -14,6 +14,10 @@ import type {
   CreateCommentRequest,
   CreateCommentResponse,
   CreateDocumentRequest,
+  BriefExpandRequest,
+  BriefExpandResponse,
+  CreateBriefRequest,
+  CreateBriefResponse,
   CreateReviewRequest,
   CreateReviewResponse,
   DeleteContributionResponse,
@@ -345,6 +349,12 @@ const realApi = {
     post(`/api/repos/${encodeURIComponent(id)}/review-statuses`),
   createReview: (body: CreateReviewRequest): Promise<CreateReviewResponse> =>
     post("/api/reviews", body),
+  /** Issue #475: expand one PR to its stack for the brief confirm screen. */
+  briefsExpand: (body: BriefExpandRequest): Promise<BriefExpandResponse> =>
+    post("/api/briefs/expand", body),
+  /** Issue #475: build a design brief across the confirmed PR set. */
+  createBrief: (body: CreateBriefRequest): Promise<CreateBriefResponse> =>
+    post("/api/briefs", body),
   /** Issue #222: create a document review (answered with its ready snapshot). */
   createDocument: (body: CreateDocumentRequest): Promise<ReviewSnapshot> =>
     post("/api/reviews", body),

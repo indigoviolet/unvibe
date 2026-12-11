@@ -8,6 +8,7 @@ import { syncUiThemeFromSettings } from "./theme/theme.js";
 import { RouteShellBoundary } from "./components/ErrorBoundary.js";
 import { DebugPageRoute, DemoDebugRedirect } from "./debug/DebugPage.js";
 import { OpenConfirmPage } from "./open/OpenConfirmPage.js";
+import { BriefConfirmPage } from "./brief/BriefConfirmPage.js";
 import { ReviewRoute } from "./ReviewRoute.js";
 import { SettingsPage } from "./settings/SettingsPage.js";
 import { StartPage } from "./start/StartPage.js";
@@ -89,6 +90,8 @@ export function App() {
         <Route path="/documents" element={<DocumentsPage />} />
         {/* #335: the confirm step for plain `/open?pr=…` links (the service redirects here when no review exists yet). */}
         <Route path="/open/confirm" element={<OpenConfirmPage />} />
+        {/* #475: the confirm step before building a design brief. */}
+        <Route path="/brief/confirm" element={<BriefConfirmPage />} />
         {/* Splat: the guide keeps its page in the URL (`/review/:id/page/:pageId`). */}
         {/* Static `debug` outranks the splat: the per-review debug page. */}
         <Route path="/review/:id/debug" element={<DebugPageRoute />} />

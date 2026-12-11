@@ -340,6 +340,9 @@ code { font-family: var(--mono); font-size: .86em; }
 .rbar .rid .docid { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; max-width: 100%; height: var(--control-sm); box-sizing: border-box; color: inherit; }
 .rbar .rid .docid .ic { flex: none; }
 .rbar .rid .docid .docname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* Issue #475: brief identity — title, brief pill and N PRs · M repos. */
+.rbar .rid .briefid { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; max-width: 100%; height: var(--control-sm); box-sizing: border-box; color: inherit; }
+.rbar .rid .briefid .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .rbar .rid .ib { flex: none; }
 /* Review bar (#245): every control is one height, the theme's small control
    height (the same as the PR link, Comments and Submit buttons): icon
