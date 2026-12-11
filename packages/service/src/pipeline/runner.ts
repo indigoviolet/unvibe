@@ -1425,6 +1425,7 @@ export class Pipeline {
         root.cards = [];
       }
       root.cards.push(...cards);
+      if (draft.brief) draft.brief.title = briefTitle;
     });
     // The Reviews row and the guide heading read the stored + root
     // title: rename to what the brief run named itself.

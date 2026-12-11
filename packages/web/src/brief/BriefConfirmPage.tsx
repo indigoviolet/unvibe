@@ -72,7 +72,7 @@ export function BriefConfirmPage(): React.JSX.Element {
         setGroups([
           {
             repo: expanded.repo,
-            prs: expanded.prs.map((p, i) => ({ ...p, startedHere: i === 0 && p.pr === prNumber })),
+            prs: expanded.prs.map((p) => ({ ...p, startedHere: p.pr === prNumber })),
           },
         ]);
       } catch (err) {
