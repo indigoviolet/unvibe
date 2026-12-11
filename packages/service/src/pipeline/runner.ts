@@ -29,7 +29,7 @@ import type {
   ReviewSnapshot,
   TokenUsage,
 } from "@unvibe/shared";
-import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, formatRelatedPrsSection, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt, unfuseFirstHeading } from "@unvibe/shared";
+import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, formatRelatedPrsSection, isBriefReview, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt, unfuseFirstHeading } from "@unvibe/shared";
 import { postureFor } from "@unvibe/shared";
 import { hasLeadingNarration, stripLeadingNarration } from "@unvibe/shared";
 import { GUIDE_PERSONA_ID } from "@unvibe/shared";
@@ -58,6 +58,7 @@ import type { SettingsStore } from "../settings/index.js";
 import { guidePick, resolveEffectiveSettings } from "../settings/index.js";
 import type { ModelCatalog } from "../settings/index.js";
 import type { ReviewStore } from "../state/store.js";
+import type { DatabaseSync } from "../store/index.js";
 import type { CommandRunner } from "../exec/index.js";
 import { validateReply } from "../validate/index.js";
 import { lookupForSnapshot, resolveCodeFileExistence } from "./lookup.js";
@@ -92,6 +93,10 @@ export interface PipelineOptions {
   commands: CommandRunner;
   dataDir: string;
   promptsDir?: string;
+  /** Reviews DB handle (issue #475): the brief run renames the review
+   * row + stored title to what the brief run named itself. Absent =
+   * keep the placeholder title. */
+  db?: DatabaseSync;
   mcpBaseUrl?: string;
   fixturesDir?: string;
   /** M5 shared context (PRD §9.3–§9.5): change lists, contributions, growth. */
@@ -1340,6 +1345,108 @@ export class Pipeline {
    * the caller applies it with `applyConsolidation`. A small-model job, so
    * it carries only the contribution list — never the review, never the log.
    */
+  /**
+   * Issue #475: build the design brief — one synthesis turn over every
+   * pinned PR (description, commits, diffs), stored as the five section
+   * cards on the root page. Runs through runSmall like every other
+   * single-turn job (parse + validate + repair + usage), with the
+   * review's checkout as cwd so the agent can read code to ground
+   * claims. The five headings are fixed; anything else fails the stage.
+   */
+  async enqueueBriefJob(reviewId: string): Promise<Job> {
+    const snapshot = this.opts.reviews.getSnapshot(reviewId);
+    const brief = snapshot?.brief;
+    if (!snapshot || !brief) throw new Error(`unknown brief review ${reviewId}`);
+    const material = brief.prs
+      .map((p) => {
+        const head = `## ${p.owner}/${p.name}#${p.prNumber} — ${p.title}${p.state ? ` (${p.state})` : ""}`;
+        const url = `URL: https://github.com/${p.owner}/${p.name}/pull/${p.prNumber}`;
+        const desc = `Description:\n${p.description ?? "(no description)"}`;
+        const commits = `Commits (oldest first):\n${(p.commits ?? []).length > 0 ? (p.commits ?? []).map((c) => `- ${c}`).join("\n") : "(none listed)"}`;
+        const diff = `Diff:\n${p.diff ?? "(no diff)"}`;
+        return [head, url, desc, commits, diff].join("\n\n");
+      })
+      .join("\n\n---\n\n");
+    this.setStage(reviewId, "brief", "running");
+    const res = await this.runSmall({
+      reviewId,
+      kind: "brief",
+      template: "brief",
+      variables: { brief_title: brief.title, source_material: material },
+      priority: JOB_PRIORITY.visible,
+      dedupeKey: { anchor: "brief", requestKind: "brief", baseVersion: "v1" },
+      replay: { kind: "brief" },
+    });
+    const sections = [
+      "The problem",
+      "The proposed solution",
+      "Decisions made along the way",
+      "User-facing consequences",
+      "The arc of the PRs",
+    ];
+    const byTitle = new Map(
+      res.cards.map((c) => [(c.title ?? "").trim().toLowerCase(), c] as const),
+    );
+    const ids: Record<string, string> = {
+      "The problem": "brief-problem",
+      "The proposed solution": "brief-solution",
+      "Decisions made along the way": "brief-decisions",
+      "User-facing consequences": "brief-consequences",
+      "The arc of the PRs": "brief-arc",
+    };
+    const cards: { id: string; pageId: string; title: string | null; collapsed: boolean; revision: number; blocks: typeof res.cards[number]["blocks"]; undoStack: never[] }[] = [];
+    for (const title of sections) {
+      const parsed = byTitle.get(title.toLowerCase());
+      if (!parsed || parsed.blocks.length === 0) {
+        throw new Error(`brief run did not return the "${title}" section`);
+      }
+      cards.push({
+        id: ids[title],
+        pageId: "root",
+        title,
+        collapsed: false,
+        revision: 1,
+        blocks: parsed.blocks,
+        undoStack: [],
+      });
+    }
+    const briefTitle =
+      typeof (res.data as Record<string, unknown> | null)?.title === "string" &&
+      ((res.data as Record<string, unknown>).title as string).trim() !== ""
+        ? ((res.data as Record<string, unknown>).title as string).trim()
+        : brief.title;
+    await this.opts.reviews.mutate(reviewId, (draft) => {
+      let root = draft.pages.find((p) => p.id === "root");
+      if (!root) {
+        root = { id: "root", kind: "root", title: briefTitle, cards: [] };
+        draft.pages.unshift(root);
+      } else {
+        root.title = briefTitle;
+        root.cards = [];
+      }
+      root.cards.push(...cards);
+    });
+    // The Reviews row and the guide heading read the stored + root
+    // title: rename to what the brief run named itself.
+    if (this.opts.db) {
+      try {
+        const db = this.opts.db;
+        const row = db
+          .prepare("SELECT data FROM reviews WHERE id = ?")
+          .get(reviewId) as { data: string } | undefined;
+        if (row) {
+          const data = JSON.parse(row.data) as Record<string, unknown>;
+          data.title = briefTitle;
+          db.prepare("UPDATE reviews SET title = ?, data = ? WHERE id = ?").run(briefTitle, JSON.stringify(data), reviewId);
+        }
+      } catch {
+        // Best effort: the placeholder title stays.
+      }
+    }
+    this.setStage(reviewId, "brief", "done");
+    return res.job;
+  }
+
   async runConsolidateTask(
     reviewId: string,
     contributionsText: string,
@@ -1373,6 +1480,18 @@ export class Pipeline {
     // mutates it (comments/diff/versions specs rely on this).
     if (isNoneRunner(this.opts.runner)) return;
     this.ensurePipelineField(reviewId);
+    // Issue #475: a brief runs only the brief stage (one synthesis
+    // turn over every pinned PR), never the reader pipeline.
+    if (isBriefReview(snapshot)) {
+      this.setStage(reviewId, "brief", "pending");
+      try {
+        await this.enqueueBriefJob(reviewId);
+      } catch (err) {
+        this.setStage(reviewId, "brief", "error", err instanceof Error ? err.message : String(err));
+        throw err;
+      }
+      return;
+    }
     this.setStage(reviewId, "reader", "pending");
     this.setStage(reviewId, "base", "pending");
     this.setStage(reviewId, "critic", "pending");
@@ -1405,6 +1524,14 @@ export class Pipeline {
       return { jobIds: [], pendingStages };
     }
     this.ensurePipelineField(reviewId);
+    // Issue #475: resume a brief the same way it starts — one brief
+    // stage, retried when it is not done.
+    if (isBriefReview(snapshot)) {
+      const briefStage = ((snapshot.pipeline?.stages ?? {}) as Record<string, string>).brief ?? "pending";
+      const jobIds: string[] = [];
+      if (briefStage !== "done") jobIds.push((await this.enqueueBriefJob(reviewId)).id);
+      return { jobIds, pendingStages: briefStage === "done" ? [] : ["brief"] };
+    }
     const stages = this.stageStates(reviewId);
     const jobIds: string[] = [];
     if (stages.reader !== "done") {
@@ -4105,7 +4232,7 @@ export class Pipeline {
       if (r && !r.cards.some((x) => x.pending)) {
         if (!draft.pipeline) {
           draft.pipeline = {
-            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending" },
+            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending", brief: "pending" },
           };
         }
         (draft.pipeline.stages as Record<string, string>)["go-deeper"] = "done";
@@ -4431,7 +4558,7 @@ export class Pipeline {
       .mutate(reviewId, (draft) => {
         if (!draft.pipeline) {
           draft.pipeline = {
-            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending" },
+            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending", brief: "pending" },
           };
         }
       }, "pipeline-init")
@@ -4462,7 +4589,7 @@ export class Pipeline {
       .mutate(reviewId, (draft) => {
         if (!draft.pipeline) {
           draft.pipeline = {
-            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending" },
+            stages: { reader: "pending", base: "pending", critic: "pending", "hunk-pass": "pending", "go-deeper": "pending", brief: "pending" },
           };
         }
         (draft.pipeline.stages as Record<string, string>)[stage] = state;

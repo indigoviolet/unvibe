@@ -50,6 +50,8 @@ export interface BriefPr {
   title: string;
   /** Head branch name, when known. */
   branch?: string;
+  /** PR author login at build time, for the confirm rows and pinned list. */
+  author?: string;
   /** Pinned head SHA at build time. Never refreshed. */
   headSha: string;
   baseRef?: string;
@@ -1124,6 +1126,7 @@ export const DEFAULT_REVIEW_VIEW_PREFS: ReviewViewPrefs = {
 
 export type JobKind =
   | "reader"
+  | "brief"
   | "critic"
   | "hunk-pass"
   | "concept"

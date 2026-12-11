@@ -10,6 +10,7 @@
  */
 import {
   hasNewCommits,
+  isBriefReview,
   isDefaultGuideTitle,
   isDocumentReview,
   isWebReview,
@@ -20,7 +21,7 @@ import {
 } from "@unvibe/shared";
 import type { DatabaseSync } from "../store/index.js";
 
-export type SummaryKind = "change" | "document" | "web";
+export type SummaryKind = "change" | "document" | "web" | "brief";
 
 /** Derived summary values, minus `last_opened` (written only on open). */
 export interface DerivedSummary {
@@ -60,7 +61,13 @@ export function deriveReviewSummary(
   snapshot: ReviewSnapshot,
   storedTitle: string,
 ): DerivedSummary {
-  const kind: SummaryKind = isWebReview(snapshot) ? "web" : isDocumentReview(snapshot) ? "document" : "change";
+  const kind: SummaryKind = isBriefReview(snapshot)
+    ? "brief"
+    : isWebReview(snapshot)
+      ? "web"
+      : isDocumentReview(snapshot)
+        ? "document"
+        : "change";
   const files = snapshot.files ?? [];
   const totalHunks = files.reduce((n, f) => n + (f.hunks?.length ?? 0), 0);
   const reviewedHunks = (snapshot.hunkStates ?? []).filter((s) => s.reviewed).length;
@@ -86,9 +93,16 @@ export function deriveReviewSummary(
     | Record<string, "pending" | "running" | "done" | "error">
     | undefined;
   const core = CORE_STAGES.map((s) => stages?.[s] ?? "pending");
-  const guideReady = stages !== undefined && core.every((v) => v === "done");
+  // Issue #475: a brief's only core stage is the brief run itself.
+  const guideReady =
+    kind === "brief" ? stages?.brief === "done" : stages !== undefined && core.every((v) => v === "done");
   let pipelineError: string | undefined;
-  if (stages !== undefined && core.some((v) => v === "error")) {
+  if (kind === "brief") {
+    if (stages?.brief === "error") {
+      const errs = snapshot.pipeline?.errors;
+      pipelineError = (errs?.brief as string | undefined) ?? "The brief run failed";
+    }
+  } else if (stages !== undefined && core.some((v) => v === "error")) {
     const errs = snapshot.pipeline?.errors;
     const first = errs ? Object.values(errs)[0] : undefined;
     pipelineError = typeof first === "string" ? first : "A pipeline stage failed";

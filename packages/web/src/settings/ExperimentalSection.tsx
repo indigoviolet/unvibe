@@ -1,5 +1,5 @@
 /**
- * Experimental features (issue #422): gates for unfinished work. Both
+ * Experimental features (issue #422): gates for unfinished work. All
  * toggles are off by default and take effect without a restart — the
  * gated surfaces read settings when they render.
  *
@@ -9,6 +9,9 @@
  * - Markdown docs: document reviews. Off, every document entry point
  *   hides (the top-bar link, the document form and list, doc creation)
  *   while existing doc reviews stay in storage. On, they work.
+ * - Design brief (#475): one retrospective guide across several PRs.
+ *   Off, every brief entry point hides while existing briefs stay in
+ *   storage. On, briefs can be built from the PR list.
  */
 import { useState } from "react";
 import type { ExperimentalSettings, Settings } from "@unvibe/shared";
@@ -78,6 +81,20 @@ export function ExperimentalSection({
               checked={current.markdownDocs === true}
               disabled={toggling !== null}
               onChange={() => void toggle("markdownDocs")}
+            />
+          </UiField>
+          <UiField
+            label="Design brief"
+            htmlFor="experimental-design-brief"
+            help="When on, PR rows offer Build design brief: Unvibe expands the PR's stack, lets one companion stack be added, and builds one retrospective guide across the set. When off, the brief entry points hide."
+          >
+            <Checkbox
+              id="experimental-design-brief"
+              testId="experimental-design-brief"
+              ariaLabel="Design brief"
+              checked={current.designBrief === true}
+              disabled={toggling !== null}
+              onChange={() => void toggle("designBrief")}
             />
           </UiField>
         </div>
