@@ -3,7 +3,8 @@
  * J474 — start page "Build guide" action (#474).
  *
  * PR rows without a review grow a hover-revealed "Build guide" action in
- * a fixed [stack badge][PR badges][main][caret] action cell. Clicking it creates the
+ * a fixed [main][caret] action cell (the stack/PR badges sit inline on
+ * the meta line). Clicking it creates the
  * review exactly as opening the PR would (same ingest path, default
  * Guide persona, automatic pipeline start) but stays on the start page:
  * the row reads "Building…" while the review is opening, then shows its
@@ -181,11 +182,11 @@ async function actionCellGeometry(page: Page): Promise<Record<string, number>> {
     };
   });
 }
-/** Pairwise overlaps between a row's stack badge, PR badges and its
- * fixed-width main slot (which holds the Build guide button, the review
- * tag or "Building…"). The badges sit LEFT of the slot, so no pair may
- * intersect — the #474 overlap regression put the PR icons on top of
- * the stack badge. */
+/** Pairwise overlaps between a row's stack badge, PR badges, its main
+ * slot (which holds the Build guide button, the review tag or
+ * "Building…"), caret slot and title. The badges sit inline on the
+ * meta line, so no pair may intersect — the #474 overlap regression
+ * put the PR icons on top of the stack badge. */
 async function badgeOverlaps(page: Page, testId: string): Promise<string[]> {
   return page.evaluate((id) => {
     const row = document.querySelector(`[data-testid="${id}"]`);
@@ -195,6 +196,7 @@ async function badgeOverlaps(page: Page, testId: string): Promise<string[]> {
       ["pr", row.querySelector('[data-testid="pr-badges"]')],
       ["slot-main", row.querySelector(".slot-main")],
       ["caret-slot", row.querySelector(".slot-caret")],
+      ["title", row.querySelector(".cx2")],
     ];
     const present = parts.filter((p): p is [string, Element] => p[1] !== null);
     const overlaps: string[] = [];
@@ -208,6 +210,38 @@ async function badgeOverlaps(page: Page, testId: string): Promise<string[]> {
       }
     }
     return overlaps;
+  }, testId);
+}
+
+/** #475: badges sit on the row's top metadata line — inside `.cw`,
+ * vertically centred in its line box, never overlapping the title or
+ * the right-side action, and never inside the action cell. */
+async function badgeMetaProblems(page: Page, testId: string): Promise<string[]> {
+  return page.evaluate((id) => {
+    const row = document.querySelector(`[data-testid="${id}"]`);
+    if (!row) return [`row ${id} missing`];
+    const problems: string[] = [];
+    const cw = row.querySelector(".cw");
+    const badges = [...row.querySelectorAll('[data-testid="stack-badge"], [data-testid="pr-badges"]')];
+    const intersects = (a: DOMRect, b: DOMRect): boolean =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const b of badges) {
+      if (!cw || !cw.contains(b)) {
+        problems.push(`${id}: badge outside the meta line`);
+        continue;
+      }
+      const bb = b.getBoundingClientRect();
+      const cb = cw.getBoundingClientRect();
+      const cy = bb.top + bb.height / 2;
+      if (cy < cb.top - 1 || cy > cb.bottom + 1) problems.push(`${id}: badge off the meta line box`);
+      for (const sel of [".slot-main", ".slot-caret", ".cx2"]) {
+        const other = row.querySelector(sel);
+        if (other && intersects(bb, other.getBoundingClientRect())) problems.push(`${id}: badge overlaps ${sel}`);
+      }
+      const cell = row.querySelector(".frow.action-cell");
+      if (cell && cell.contains(b)) problems.push(`${id}: badge inside the action cell`);
+    }
+    return problems;
   }, testId);
 }
 
@@ -282,6 +316,7 @@ test.describe("J474 build guide (flag off)", () => {
     expect(Math.abs(plain.h - plain.rh)).toBeLessThanOrEqual(1);
     for (const id of ["change-pr-21", "change-pr-22", "change-pr-23", "change-pr-25"]) {
       expect(await badgeOverlaps(page, id), id).toEqual([]);
+      expect(await badgeMetaProblems(page, id), id).toEqual([]);
     }
     expectGeometry(await actionCellGeometry(page), false);
   });
@@ -424,6 +459,10 @@ test.describe("J474 build guide (flag on)", () => {
       await page.setViewportSize({ width, height: 900 });
       await page.waitForTimeout(500);
       expectGeometry(await actionCellGeometry(page), true);
+      for (const id of ["change-pr-21", "change-pr-22", "change-pr-23"]) {
+        expect(await badgeMetaProblems(page, id), `${id} @${width}`).toEqual([]);
+        expect(await badgeOverlaps(page, id), `${id} @${width}`).toEqual([]);
+      }
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     // The tight split button on the unreviewed row: both halves are

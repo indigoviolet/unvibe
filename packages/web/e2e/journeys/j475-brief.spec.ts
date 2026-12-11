@@ -1,4 +1,4 @@
-// covers: design brief — gate, confirm expansion, companion clone, limits, build, brief row, five-section page, ask, no-submit, never-default routing
+// covers: design brief — gate, confirm expansion, companion clone, limits, build, brief row, five-section page, shared-row source pane (no Files tab), ask, no-submit, never-default routing
 /**
  * J475 — Design brief, phase 1 (#475).
  *
@@ -288,29 +288,61 @@ test.describe("J475 design brief", () => {
     ]) {
       await expect(page.locator(".chead .ct", { hasText: title })).toBeVisible({ timeout: 30_000 });
     }
-    // Source pane: PRs|Files tabs, no Diff or Submit tabs.
-    await expect(page.locator('#right [role="tablist"]')).toContainText("PRs");
-    await expect(page.locator('#right [role="tablist"]')).toContainText("Files");
-    await expect(page.locator('#right [role="tablist"]')).not.toContainText("Diff");
-    await expect(page.locator('#right [role="tablist"]')).not.toContainText("Submit");
-    await expect(page.locator('#right a[href*="/pull/12"]')).toBeVisible();
-    // PR states read lowercase everywhere briefs show them (mockup).
-    const paneText = await page.locator("#right").textContent();
-    expect(paneText ?? "").toContain("open");
-    expect(paneText ?? "").not.toMatch(/OPEN|MERGED|CLOSED/);
-    // Pinned list is inset like the tabs (mockup geometry): the first
-    // pinned link lines up with the first tab's label.
-    const inset = await page.evaluate(() => {
-      const tab = document.querySelector('#right .tabs .tab');
-      const first = document.querySelector('#right a[href*="/pull/"]');
-      if (!tab || !first) return null;
+    // Header polish: no redundant tagline under the <h1>, and the
+    // review bar keeps just the title + brief pill (no PR/repo count).
+    const tagline = await page.evaluate(() =>
+      [...document.querySelectorAll("#page p")].some((p) => p.textContent.trim().startsWith("Design brief ·")),
+    );
+    expect(tagline).toBe(false);
+    await expect(page.locator("#reviewbar .briefid")).not.toContainText(/\d+ PRs · \d+ repos/);
+    // Source pane: a plain PRs header, NO tab switcher and NO Files
+    // tab, then the Start page's shared ChangeRow per pinned PR,
+    // grouped under owner/name headings (this set spans two repos).
+    await expect(page.locator("#right .brief-pane-head")).toHaveText("PRs");
+    await expect(page.locator('#right [role="tablist"]')).toHaveCount(0);
+    await expect(page.locator("#right").getByRole("button", { name: "Files" })).toHaveCount(0);
+    await expect(page.locator("#right .brief-group-head")).toHaveCount(2);
+    await expect(page.locator("#right .brief-group-head").nth(0)).toContainText("acme/related");
+    await expect(page.locator("#right .brief-group-head").nth(1)).toContainText("acme/client");
+    // The shared row: same testid/classes as Start-page PR rows, the
+    // #N GitHub ref in the meta line, title primary, and an action
+    // cell holding ONLY the action (no badge slots, no brief caret).
+    const row12 = page.locator('#right [data-testid="change-pr-12"]');
+    await expect(row12).toBeVisible();
+    await expect(row12.locator(".cx2")).toHaveText("Bump folded value on top");
+    const ref = row12.locator('.cw a[href*="/pull/12"]');
+    await expect(ref).toHaveText("#12");
+    await expect(ref).toHaveAttribute("href", "https://github.com/acme/related/pull/12");
+    await expect(ref).toHaveAttribute("target", "_blank");
+    await expect(row12.locator(".slot-badge, .slot-prbadges")).toHaveCount(0);
+    await expect(page.locator('#right button[aria-haspopup="menu"]')).toHaveCount(0);
+    await expect(page.locator('#right [data-testid="change-pr-42"] .cx2')).toHaveText(
+      "Unfold continuation lines before the cookie jar ever sees them",
+    );
+    // Pane geometry (mockup): var(--space-4) of padding under the PRs
+    // header, 1px hairline dividers between rows, and nothing in the
+    // pane overflows it horizontally.
+    const paneGeom = await page.evaluate(() => {
+      const pane = document.querySelector("#right .brief-pane");
+      const stick = document.querySelector("#right .rstick");
+      const head = document.querySelector("#right .brief-group-head");
+      const rows = [...document.querySelectorAll("#right .brief-pane .ci")];
+      const right = document.querySelector("#right");
       return {
-        tabs: Math.round(tab.getBoundingClientRect().left),
-        link: Math.round(first.getBoundingClientRect().left),
+        padTop: pane ? getComputedStyle(pane).paddingTop : null,
+        gapTop:
+          stick && head ? Math.round(head.getBoundingClientRect().top - stick.getBoundingClientRect().bottom) : -1,
+        divider: rows.length > 1 ? getComputedStyle(rows[1]).borderTopWidth : null,
+        scrollW: right?.scrollWidth ?? -1,
+        clientW: right?.clientWidth ?? -1,
+        rowOverflow: rows.some((r) => r.scrollWidth > r.clientWidth + 1),
       };
     });
-    expect(inset).not.toBeNull();
-    expect(Math.abs((inset?.link ?? 0) - (inset?.tabs ?? 0))).toBeLessThanOrEqual(4);
+    expect(paneGeom.padTop).toBe("16px");
+    expect(paneGeom.gapTop).toBeGreaterThanOrEqual(16);
+    expect(paneGeom.divider).toBe("1px");
+    expect(paneGeom.scrollW).toBeLessThanOrEqual(paneGeom.clientW + 1);
+    expect(paneGeom.rowOverflow).toBe(false);
     // Ask works on a brief card.
     await selectText(page, "#C-brief-problem", "obsolete fold");
     await page.locator('#selbar [data-act="ask"]').click();
@@ -323,6 +355,39 @@ test.describe("J475 design brief", () => {
     });
     // Personas apply as-is: the card persona menu is present.
     await expect(page.locator('#C-brief-problem [data-persona-menu="brief-problem"]')).toBeVisible();
+  });
+
+  test("PRs tab Build guide builds in the background; row click opens that PR's review", async ({ page }) => {
+    test.setTimeout(300_000);
+    const s = service();
+    await page.goto(`${s.origin}/review/${briefId}?token=${s.token}`);
+    await expect(page.locator("#reviewbar .briefid .t")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("#C-brief-problem")).toBeVisible({ timeout: 30_000 });
+    // The shared row's Build guide builds that PR's own guide without
+    // leaving the brief: Building… in the action cell, then the
+    // review pill, page still on the brief.
+    const row41 = page.locator('#right [data-testid="change-pr-41"]');
+    await expect(row41).toBeVisible({ timeout: 30_000 });
+    await expect(row41.locator('.cw a[href*="/pull/41"]')).toHaveAttribute(
+      "href",
+      "https://github.com/acme/client/pull/41",
+    );
+    await row41.hover();
+    await row41.getByRole("button", { name: "Build guide" }).click();
+    await expect(row41).toContainText("Building…", { timeout: 15_000 });
+    await expect(row41.locator(".prtag")).toHaveText("review", { timeout: 180_000 });
+    expect(page.url()).toContain(`/review/${briefId}`);
+    await expect(page.locator("#C-brief-problem")).toBeVisible();
+    // Clicking a row (not the GitHub ref) opens that PR's own review,
+    // creating it as the Start page would.
+    const row42 = page.locator('#right [data-testid="change-pr-42"]');
+    await row42.locator(".cj-open").click();
+    // The brief's own URL already matches /review/rv_…: wait for the
+    // URL to actually leave it (the create is in flight meanwhile).
+    await page.waitForURL((url) => url.pathname.startsWith("/review/") && !url.pathname.includes(briefId), {
+      timeout: 60_000,
+    });
+    expect(page.url()).toMatch(/\/review\/rv_[0-9a-f]+/);
   });
 
   test("a brief never becomes a PR's default review", async () => {

@@ -203,7 +203,9 @@ test.describe("L1 start page shell (mock)", () => {
 
       const demo = page.locator('[data-testid="session-demo"]');
       await expect.soft(demo).toContainText("Unfold obsolete folded response headers");
-      await expect.soft(demo).toContainText("urllib3/urllib3");
+      // #475: scoped visible rows drop the `owner/name ·` prefix — the
+      // meta line starts at `#5020` (orphan rows keep the prefix).
+      await expect.soft(demo.locator(".cw")).toContainText(/^#5020 ·/);
       await expect.soft(demo).toContainText("#5020");
       await expect.soft(demo).toContainText("hunks reviewed");
       // A finished guide shows no state text and no working indicator (#225).
@@ -332,6 +334,9 @@ test.describe("L1 start page shell (mock)", () => {
       await expect.soft(group.locator('[data-testid="orphan-sessions-label"]')).toContainText("no longer in your list");
       const row = group.locator('[data-testid="session-r-gone"]');
       await expect.soft(row).toContainText("gone/gone");
+      // #475: orphan rows keep the `owner/name ·` prefix (only scoped
+      // visibleSessions rows drop it).
+      await expect.soft(row.locator(".cw")).toContainText(/^gone\/gone ·/);
       await expect.soft(row).toContainText("Work on a removed checkout");
       // Open works.
       await row.locator("button.cj-open").click();
@@ -1178,18 +1183,33 @@ test.describe("L1 start page PR lists (service)", () => {
       await expect.soft(rowAfter).toBeVisible({ timeout: 30_000 });
       await expect.soft(rowAfter.locator('[data-testid="pr-badges"]').getByRole("img", { name: "Merged" })).toBeVisible({ timeout: 30_000 });
       await expect.soft(rowAfter.locator('[data-testid="pr-badges"]').getByRole("img", { name: "Approved" })).toBeVisible();
-      // #474: the badges sit at the row's right edge (card padding
-      // only), after the hover-hidden Remove slot — never floating
-      // mid-row left of it.
-      const badgeEdge = await rowAfter.evaluate((row) => {
-        const badges = row.querySelectorAll('[data-testid="pr-badges"], [data-testid="stack-badge-wrap"]');
-        if (badges.length === 0) return null;
-        const right = Math.max(...[...badges].map((b) => b.getBoundingClientRect().right));
-        return row.getBoundingClientRect().right - right;
+      // #475: the badges sit inline on the row's top metadata line
+      // (inside `.cw`, same line box as the meta text), never on the
+      // right side, which holds only Retry/Remove. The scoped list
+      // also drops the `owner/name ·` prefix: the meta line starts
+      // at `#N`.
+      const metaLayout = await rowAfter.evaluate((row) => {
+        const cw = row.querySelector(".cw");
+        const badges = [...row.querySelectorAll('[data-testid="pr-badges"], [data-testid="stack-badge-wrap"]')];
+        const cell = row.querySelector(":scope > .frow");
+        if (!cw || badges.length === 0) return null;
+        const cb = cw.getBoundingClientRect();
+        return {
+          startsWithNumber: (cw.textContent ?? "").trim().startsWith("#"),
+          allInMeta: badges.every((b) => cw.contains(b)),
+          inRightCell: badges.some((b) => cell?.contains(b)),
+          sameLine: badges.every((b) => {
+            const r = b.getBoundingClientRect();
+            const cy = r.top + r.height / 2;
+            return cy >= cb.top - 1 && cy <= cb.bottom + 1;
+          }),
+        };
       });
-      expect.soft(badgeEdge, "session-row badges at the right edge").not.toBeNull();
-      expect.soft(badgeEdge!, "session-row badges within card padding of the right edge").toBeLessThanOrEqual(13);
-      expect.soft(badgeEdge!).toBeGreaterThanOrEqual(0);
+      expect.soft(metaLayout, "session-row badges on the meta line").not.toBeNull();
+      expect.soft(metaLayout!.startsWithNumber, "scoped meta line starts at #N (no owner/name prefix)").toBe(true);
+      expect.soft(metaLayout!.allInMeta, "badges inside the meta line").toBe(true);
+      expect.soft(metaLayout!.inRightCell, "no badges in the right-side action cell").toBe(false);
+      expect.soft(metaLayout!.sameLine, "badges centred on the meta line box").toBe(true);
 
       // No extra gh calls beyond ingest + refresh (the lists were never
       // fetched, no polling on open): count this PR's views exactly.
