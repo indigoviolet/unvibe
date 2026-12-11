@@ -2660,7 +2660,7 @@ function CaretMenu({
   const top = below + estH > window.innerHeight - 8 ? Math.max(8, (rect?.top ?? 0) - 4 - estH) : below;
   const left = rect ? Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)) : 8;
   return createPortal(
-    <div className="fmenu caret-menu" role="menu" aria-label="Build options" ref={menuRef} style={{ position: "fixed", top, left, width }}>
+    <div className="fmenu caret-menu" role="menu" aria-label="Build options" ref={menuRef} style={{ position: "fixed", top, left, width, boxSizing: "border-box" }}>
       <button type="button" role="menuitem" onClick={onPick}>
         <span className="lbl">Build design brief</span>
       </button>
