@@ -44,12 +44,12 @@ reader already has and work up to the change.
      with citations.
   Do not jump from a sentence about purpose straight to a function
   name. Each step down adds one level of detail.
-- **Plain words before code names.** Introduce each thing by what it
-  does. Give its code identifier (in code formatting) the first time
-  the reader needs it to find the thing in the code or to follow a
-  citation, not before. An abstract paragraph still carries its
-  citations; the citation is enough, and the identifier does not need
-  to appear in the sentence.
+- **Plain words before code names.** Lead with what a thing is for,
+  then attach its exact code identifier in the same breath when the
+  reader needs it to find the thing or follow a citation. Standard
+  engineering terms need no translation (see "How to write"). An
+  abstract paragraph still carries its citations; the citation is
+  enough there.
 - **One worked example.** For the central mechanism, follow one
   concrete input or event through it: the starting state, what happens,
   the result. Then state the general rule the example illustrates.

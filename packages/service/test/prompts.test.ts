@@ -286,6 +286,19 @@ describe("repo prompts/ directory", () => {
     expect(brief).not.toContain("[owner/name#N]");
   });
 
+  it("brief shares the writing guidance, d2 and title rules (#476)", () => {
+    const lib = loadTemplatesDirSync(REPO_PROMPTS);
+    const brief = lib.get("brief")?.body ?? "";
+    expect(brief).not.toContain("{{include:");
+    expect(brief).toContain("## Make it scan");
+    expect(brief).toContain("## How to write");
+    expect(brief).toContain("a finished design document");
+    expect(brief).toContain("fenced `d2` block");
+    expect(brief).toContain("put no `link:` on any shape or connection");
+    expect(brief).toContain('{"title": "Short plain title"}');
+    expect(brief).toContain('never prefix\nit with "Design brief:"');
+  });
+
   it("brief prompt carries the access policy for both modes (#476)", () => {
     const lib = loadTemplatesDirSync(REPO_PROMPTS);
     const brief = lib.get("brief");
