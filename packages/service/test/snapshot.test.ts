@@ -116,8 +116,8 @@ describe("snapshot build", () => {
         templates: { name: string }[];
         expanded: { name: string; expanded: string }[];
       };
-      expect(body.templates).toHaveLength(16);
-      expect(body.expanded).toHaveLength(16);
+      expect(body.templates).toHaveLength(17);
+      expect(body.expanded).toHaveLength(17);
       const card = body.expanded.find((e) => e.name === "persona_card")!;
       expect(card.expanded).toContain("The problem");
       expect(card.expanded).toContain("[[card:problem]]");

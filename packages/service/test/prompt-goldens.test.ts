@@ -43,6 +43,10 @@ function goldenValues(): Record<string, RenderValues> {
   return {
     instructions: {},
     reader: { source, diff_inline: diff, repo_path: "/tmp/unvibe-wt/branch", reviewed_context: "(No prior-review baseline: explain the whole change; write no Changes-since-X section.)", related_prs: "" },
+    brief: {
+      brief_title: "Folded response headers, end to end",
+      source_material: "## acme/related#11 — Folded base value (OPEN)\nURL: https://github.com/acme/related/pull/11\n\nDescription:\nFolded base.\n\nCommits (oldest first):\n- abc1234 base work\n\nDiff:\n--- a/src/app.py\n+++ b/src/app.py\n@@\n+def beta():\n+    return 2",
+    },
     base_pack: { source, diff_inline: diff, pinned_code: pinned, guide, concepts, hunk_summaries: hunkSummaries },
     critic: {},
     hunk_pass: {
