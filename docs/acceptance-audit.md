@@ -164,12 +164,20 @@ UI); nothing below was edited by this pass.
   tabs), drag resize, arrow keys on handle — met (`e2e/diff.spec.ts`,
   `journeys/l17-submit-tab.spec.ts`; walk shows pane + tabs).
   Default split is even at every width (#479: source pane =
-  (window − 6px handle) / 2 until the user drags; a dragged width
-  persists in `localStorage["unvibe.paneWidth"]`, and a stored
-  old-default px width from before #479 is honoured as-is until the
-  user drags or clears site data — no migration) — met
-  (`journeys/l15-topbar.spec.ts` even-split + drag test,
-  `journeys/j475-brief.spec.ts` brief-page split measure;
+  (window − 6px handle) / 2 until the user resizes; only a real user
+  resize — drag, Arrow keys, Split widen — persists, under
+  `localStorage["unvibe.paneWidth.v2"]`; the pre-#479 key, which
+  auto-saved the old computed default on every open, is deliberately
+  unread, so every install gets the even default once. The displayed
+  width is clamped to the current window on load and on resize
+  without overwriting the stored width (a wide stored pane shrinks
+  on a narrow window and restores on widening). Card headings wrap
+  over the full heading-row width — the hover actions are out of
+  flow (#479 follow-up), so short headings stay on one line in a
+  477px guide) — met
+  (`journeys/l15-topbar.spec.ts` even-split + drag + stored-clamp
+  test, `journeys/j475-brief.spec.ts` brief-page split measure,
+  `journeys/l6-diff.spec.ts` plotline clamp at 900px;
   `docs/mockups/479/`).
 - Docked ≥900px, overlay below — met (`App.tsx` responsive layout,
   covered by `guide.spec.ts` viewport cases).

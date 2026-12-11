@@ -264,10 +264,29 @@ test.describe("L15 top-bar visual pass", () => {
     await page.keyboard.press("ArrowRight");
     await expectEven("1440 after Arrow keys back");
 
+    // A stored wide pane (717px here, persisted by the drags above)
+    // opens clamped on a narrow window — display clamps to the 900px
+    // window's max (900 − 420 = 480px; guide 414px) without
+    // overwriting the stored value — and restores on widening.
+    const storedBefore = await page.evaluate(() => localStorage.getItem("unvibe.paneWidth.v2"));
+    expect(storedBefore, "drag persisted a width").not.toBeNull();
+    await page.setViewportSize({ width: 900, height: 900 });
+    await expect
+      .poll(async () => (await split())?.source ?? -1, { timeout: 15_000 })
+      .toBeCloseTo(480, 0);
+    const clamped = await split();
+    expect(Math.abs(clamped!.guide - 414), `900px clamped guide=${clamped!.guide}`).toBeLessThanOrEqual(2);
+    expect(
+      await page.evaluate(() => localStorage.getItem("unvibe.paneWidth.v2")),
+      "stored width not overwritten by the display clamp",
+    ).toBe(storedBefore);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expectEven("1440 restored after widening");
+
     // 960px default: the drags above persisted an even-at-1440 px
     // width (by design — a dragged width is kept), so clear the stored
     // width and reload at the narrow width to measure its default.
-    await page.evaluate(() => localStorage.removeItem("unvibe.paneWidth"));
+    await page.evaluate(() => localStorage.removeItem("unvibe.paneWidth.v2"));
     await page.setViewportSize({ width: 960, height: 900 });
     await page.reload();
     await expect(page.locator("#page .doc h1.title")).toContainText("Unfold", { timeout: 30_000 });

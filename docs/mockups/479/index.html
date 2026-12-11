@@ -20,6 +20,12 @@
   .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75;
     stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; flex: none; }
   .chead .ctl { opacity: 1; pointer-events: auto; }
+  /* #479 follow-up: the production fix takes the card actions out of
+     flow (absolute in the heading row) so they reserve no width
+     beside the title; the mock mirrors it so the panes below show
+     headings at their production widths. */
+  .chead { position: relative; }
+  .chead .ctl { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 1; }
   /* Brief-pane rows, trimmed from the #475 mockup's production rules. */
   .brief-pane-head { padding: var(--space-3) var(--space-4); font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--ink); }
   .brief-pane { display: flex; flex-direction: column; padding: var(--space-4) 0 40px; min-width: 0; }
@@ -147,8 +153,8 @@ $("#app").innerHTML = F.app();
 $("#optbar").innerHTML = `<b>Mockup · #479</b><span>${esc(F.title)}</span><span>·</span><span>frame: ${esc(frame)}</span><span style="flex:1"></span><span class="hint">demo + public data only · light Default</span>`;
 $("#notes").innerHTML = `
   <h2>What this mockup decides</h2>
-  <p><b>Default split (#479).</b> On guide and design-brief pages the two panes divide the window in half by default, at every width. The source pane's default width is half of (window − 6px handle): at 1440px each pane is 717px, at 960px each is 477px. The old default (<code>max(400, min(820, w × 0.42))</code> px for the source pane) is gone. Dragging the handle (pointer or Arrow keys, clamped as before) still overrides the default, and a width the user dragged to is still persisted in <code>localStorage["unvibe.paneWidth"]</code> and restored on the next open.</p>
-  <p><b>Stored-width caveat.</b> The old code also persisted its computed default on every open, so an existing install may already hold a stored px width from the old default rather than from a drag. That stored value is honoured as-is (no migration): such an install keeps its old width until the user drags the handle once or clears site data. Fresh installs and cleared storage get the even split.</p>
+  <p><b>Default split (#479).</b> On guide and design-brief pages the two panes divide the window in half by default, at every width. The source pane's default width is half of (window − 6px handle): at 1440px each pane is 717px, at 960px each is 477px. The old default (<code>max(400, min(820, w × 0.42))</code> px for the source pane) is gone. Dragging the handle (pointer or Arrow keys, clamped as before) still overrides the default, and a width from a real user resize is persisted (see below) and restored on the next open.</p>
+  <p><b>Stored width (#479 follow-up, supervisor review).</b> The old code persisted its computed default on every open, which would have kept every existing install on the old width. Instead the width persists ONLY on a real user resize (drag, Arrow keys, Split widen), under a new key (<code>unvibe.paneWidth.v2</code>); the old key is not read, so everyone gets the even default once and a width dragged after that sticks. The displayed width is also clamped to the current window on load and resize without overwriting the stored value (shrink for display, restore on widening). Card headings wrap over the full heading-row width: the hover actions sit out of flow (absolute, as in the production fix), so a short heading like “The problem” stays on one line at 477px.</p>
   <h2>Frames</h2>
   <table><tr><th>File</th><th>Shows</th></tr>
   <tr><td>guide-1440.png / guide-960.png</td><td>PR-review guide page: guide cards left, Diff source pane right, panes evenly split at both widths; the guide column keeps a readable measure at 960px.</td></tr>

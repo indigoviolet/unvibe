@@ -121,20 +121,30 @@ describe("AppShell pane toggles", () => {
   });
 
   it("restores the split width after a full-width source pane", async () => {
+    // Seed the width a previous user drag would have stored (the #479
+    // v2 key; jsdom's 1024px window clamps the display to ≤604px).
+    localStorage.setItem("unvibe.paneWidth.v2", "500");
     await renderShell();
-    const before = localStorage.getItem("unvibe.paneWidth");
-    expect(before).not.toBeNull();
     const cols = document.querySelector(".cols") as HTMLElement;
     const twoPane = cols.style.gridTemplateColumns;
-    expect(twoPane).toMatch(/6px/);
+    expect(twoPane).toContain("500px");
     // Source-only: single column, and the stored split width is untouched.
     await fireEvent.click(guideSeg());
     expect(cols.style.gridTemplateColumns).toBe("minmax(0, 1fr)");
-    expect(localStorage.getItem("unvibe.paneWidth")).toBe(before);
+    expect(localStorage.getItem("unvibe.paneWidth.v2")).toBe("500");
     // Back to both: the previous split width returns.
     await fireEvent.click(guideSeg());
     expect(cols.style.gridTemplateColumns).toBe(twoPane);
-    expect(localStorage.getItem("unvibe.paneWidth")).toBe(before);
+    expect(localStorage.getItem("unvibe.paneWidth.v2")).toBe("500");
+  });
+
+  it("does not persist the computed default on mount (#479)", async () => {
+    await renderShell();
+    // No drag, no Arrow resize: nothing is stored under either key, so
+    // the next open recomputes the even default for its window. (The
+    // pre-#479 key auto-saved the old default and is not read.)
+    expect(localStorage.getItem("unvibe.paneWidth.v2")).toBeNull();
+    expect(localStorage.getItem("unvibe.paneWidth")).toBeNull();
   });
 
   it("reveal from guide-only opens source without hiding the guide", async () => {

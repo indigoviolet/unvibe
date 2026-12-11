@@ -1656,14 +1656,9 @@ test.describe("L6 demo diff work", () => {
       expect.soft(await secondName.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(false);
       await expect.soft(secondName).not.toHaveAttribute("data-tip");
       await page.setViewportSize({ width: 900, height: 900 });
-      // #479: the stored pane width from the 1440 open (717px, the even
-      // default) would leave the guide ~177px here and the plotlines
-      // card overflows under the source pane, so the name hover below
-      // never lands. One ArrowRight press re-clamps the pane to this
-      // window's max (480px; guide 414px) — still far narrower than
-      // the 1440 open, so the two-line clamp still engages.
-      await page.locator("#handle").focus();
-      await page.keyboard.press("ArrowRight");
+      // #479 follow-up: the stored 717px pane display-clamps to this
+      // window's max (480px; guide 414px) with no test-side resize —
+      // the two-line clamp below engages on that narrower guide.
       await expect
         .poll(() => nameEl.evaluate((el) => el.scrollHeight > el.clientHeight + 1), { timeout: 10_000 })
         .toBe(true);
