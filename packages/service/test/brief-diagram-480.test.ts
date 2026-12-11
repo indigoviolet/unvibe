@@ -241,6 +241,12 @@ describe("brief inline diagrams (#480)", () => {
       const solution = snap.pages.find((p) => p.id === "root")!.cards.find((c) => c.id === "brief-solution")!;
       expect(JSON.stringify(solution.blocks)).toContain("The fix, with its flow.");
       expect(agents.prompts.some((p) => p.text.includes(SEED_MARKER))).toBe(true);
+      // Issue #482: each PR heading in the brief's source material
+      // carries the ready-to-use link (the one link form; no separate
+      // `Cite as:` line), so the brief copies it verbatim.
+      const briefPrompt = agents.prompts.find((p) => p.text.includes(SEED_MARKER))!.text;
+      expect(briefPrompt).toContain("## [acme/app#42](https://github.com/acme/app/pull/42) — Fold headers");
+      expect(briefPrompt).not.toContain("Cite as:");
     } finally {
       await app.close();
     }

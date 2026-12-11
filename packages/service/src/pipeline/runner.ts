@@ -29,7 +29,7 @@ import type {
   ReviewSnapshot,
   TokenUsage,
 } from "@unvibe/shared";
-import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, formatRelatedPrsSection, isBriefReview, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt, unfuseFirstHeading } from "@unvibe/shared";
+import { canonicalizeTarget, checkReaderShape, cleanCardTitle, collectTargets, DEFAULT_GUIDE_TITLE, DEFAULT_HIDE_LEVEL, flattenCardBlocks, formatGlossaryForPrompt, formatRelatedPrsSection, githubPrUrl, isBriefReview, isDocumentReview, JOB_PRIORITY, normalizeGlossary, normalizePlotlines, parseCards, parseCardsPartial, parseHunkReply, parseId, PLOTLINE_ASSIGN_CAP, READER_MIN_GO_DEEPER, READER_STOPPED_EARLY_MESSAGE, resolveHunkScore, selectHunkSummaryTargets, shouldHideAtLevel, splitReply, trailingDegradedReason, trailingRepairPrompt, unfuseFirstHeading } from "@unvibe/shared";
 import { postureFor } from "@unvibe/shared";
 import { hasLeadingNarration, stripLeadingNarration } from "@unvibe/shared";
 import { GUIDE_PERSONA_ID } from "@unvibe/shared";
@@ -1392,15 +1392,17 @@ export class Pipeline {
     if (!snapshot || !brief) throw new Error(`unknown brief review ${reviewId}`);
     const material = brief.prs
       .map((p) => {
-        const head = `## ${p.owner}/${p.name}#${p.prNumber} — ${p.title}${p.state ? ` (${p.state})` : ""}`;
-        // Issue #476: the exact ready-to-use link for this PR, so the
-        // brief copies it verbatim instead of rebuilding the URL (or
-        // copying the prompt's placeholder) from memory.
-        const cite = `Cite as: [${p.owner}/${p.name}#${p.prNumber}](https://github.com/${p.owner}/${p.name}/pull/${p.prNumber})`;
+        // Issue #482 (superseding the #476 `Cite as:` line): the PR
+        // heading itself carries the ready-to-use link, in the same
+        // `[owner/name#N](url)` form `formatRelatedPrsSection` lists
+        // related PRs in, so the brief copies it verbatim instead of
+        // rebuilding the URL (or copying the prompt's placeholder)
+        // from memory. One link form, not two.
+        const head = `## [${p.owner}/${p.name}#${p.prNumber}](${githubPrUrl(p.owner, p.name, p.prNumber)}) — ${p.title}${p.state ? ` (${p.state})` : ""}`;
         const desc = `Description:\n${p.description ?? "(no description)"}`;
         const commits = `Commits (oldest first):\n${(p.commits ?? []).length > 0 ? (p.commits ?? []).map((c) => `- ${c}`).join("\n") : "(none listed)"}`;
         const diff = `Diff:\n${p.diff ?? "(no diff)"}`;
-        return [head, cite, desc, commits, diff].join("\n\n");
+        return [head, desc, commits, diff].join("\n\n");
       })
       .join("\n\n---\n\n");
     this.setStage(reviewId, "brief", "running");

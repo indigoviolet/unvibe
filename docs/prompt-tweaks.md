@@ -102,3 +102,27 @@ the access-policy plumbing, which are separate commits.
 Separate commits on the same branch (not part of the revert above):
 the mechanical `{{include:<name>}}` extraction, the exact `Cite as:`
 citation-link fix, and the `{{access_policy}}` plumbing for briefs.
+
+## 2026-12-11 — every PR mention in a brief is a link (#482)
+
+**Problem:** generated briefs sometimes mentioned a pinned PR as a
+bare `#42`, especially in bold numbered-list lead-ins in *The arc of
+the PRs* (`1. **#42 (base main)**`), instead of a Markdown link.
+
+**Content-tweak commit:** `#482: prompt tweak — every PR mention is a
+link` (this entry's commit; revert by the commit subject).
+
+**Roll back:** `git revert <that commit>` — it is self-contained (the
+brief prompt's Citations sentence, the linked PR headings in the
+brief job's source material, and the tests/docs pinning them), so
+reverting it restores the plain headings, the separate `Cite as:`
+line and the previous prompt wording in one step.
+
+**What changed:** the brief prompt now says every PR mention uses the
+Markdown link — including bold list lead-ins in *The arc of the PRs*
+(e.g. `**[acme/app#42](https://github.com/acme/app/pull/42)**`) —
+never a bare `#42`. To make the link copyable, `enqueueBriefJob` puts
+it in each PR's `## The set` heading itself (the same
+`[owner/name#N](url)` form the Related PRs card uses), replacing the
+separate `Cite as:` line: one link form, not two. This supersedes the
+exact-`Cite as:` fix noted above.
