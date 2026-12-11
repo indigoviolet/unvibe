@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { DataFormatStatusResponse } from "@unvibe/shared";
 import { DataFormatNotice } from "./data-format/DataFormatNotice.js";
-import { BrowserRouter, HashRouter, Navigate, Route, Routes } from "react-router";
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useNavigate } from "react-router";
 import { STATIC_DEMO } from "./demo.js";
 import { api } from "./api/client.js";
 import { syncUiThemeFromSettings } from "./theme/theme.js";
@@ -14,6 +14,19 @@ import { SettingsPage } from "./settings/SettingsPage.js";
 import { StartPage } from "./start/StartPage.js";
 import { DocumentsPage } from "./start/DocumentsPage.js";
 import { DoctorPage } from "./doctor/DoctorPage.js";
+
+/** Issue #475 phase 2: the start page with the real brief entry. */
+function StartWithBrief(): React.JSX.Element {
+  const navigate = useNavigate();
+  return (
+    <StartPage
+      onBuildDesignBrief={(repoId, c) => {
+        if (c.prNumber === undefined) return;
+        navigate(`/brief/confirm?repo=${encodeURIComponent(repoId)}&pr=${c.prNumber}`);
+      }}
+    />
+  );
+}
 
 export function App() {
   // #311: a stored-format mismatch gates the whole app on the reset
@@ -86,7 +99,7 @@ export function App() {
     <BrowserRouter>
       <RouteShellBoundary>
         <Routes>
-        <Route path="/" element={<StartPage />} />
+        <Route path="/" element={<StartWithBrief />} />
         <Route path="/documents" element={<DocumentsPage />} />
         {/* #335: the confirm step for plain `/open?pr=…` links (the service redirects here when no review exists yet). */}
         <Route path="/open/confirm" element={<OpenConfirmPage />} />

@@ -626,25 +626,7 @@ function AuthorCombobox({
   );
 }
 
-/**
- * Journey seam for the Design-brief caret menu (#474; #475 wires the
- * real handler through the `onBuildDesignBrief` prop). When the
- * Settings → Experimental → Design brief flag is on but no prop was
- * passed, the start page looks for `window.__unvibeBuildBrief` (set by
- * journeys via `addInitScript`) so the menu and its geometry stay
- * covered until #475 lands. Absent in production: no menu renders.
- */
-function testBuildBriefHandler(): ((c: RepoChange) => void) | undefined {
-  try {
-    const w = window as unknown as { __unvibeBuildBrief?: unknown };
-    if (typeof w.__unvibeBuildBrief === "function") return w.__unvibeBuildBrief as (c: RepoChange) => void;
-  } catch {
-    // No window (tests) or no hook: no menu.
-  }
-  return undefined;
-}
-
-export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (c: RepoChange) => void }): React.JSX.Element {
+export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId: string, c: RepoChange) => void }): React.JSX.Element {
   const navigate = useNavigate();
   // Issue #468: persona emoji for alternate-review rows (null while loading).
   const personas = usePersonas();
@@ -723,11 +705,6 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (c: Rep
       cancelled = true;
     };
   }, []);
-  // #475 phase 2 passes the real handler; until then the test seam above
-  // covers the menu. The caret renders only when the flag is on AND a
-  // handler is present (with the flag off the slot is not reserved).
-  const onBuildBrief = onBuildDesignBrief ?? testBuildBriefHandler();
-
   // Prior sessions (front-screen list, filtered to the selected repo
   // and to change reviews below — document reviews live on /documents).
   // #383: the last successful list is kept like the PR lists (#90) and
@@ -1653,6 +1630,12 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (c: Rep
   const detected = repos.filter((r) => r.detected && r.id !== "demo");
   const realRepos = repos.filter((r) => r.id !== "demo");
   const selected = realRepos.find((r) => r.id === selectedId) ?? null;
+  // Issue #475: the real confirm-screen entry. The caret renders only
+  // when the flag is on AND a handler is present (with the flag off
+  // the slot is not reserved). Rows belong to the selected repo, whose
+  // id the rows themselves do not carry — close over it here.
+  const onBuildBrief =
+    onBuildDesignBrief && selected ? (c: RepoChange) => onBuildDesignBrief(selected.id, c) : undefined;
   const problems = (readiness ?? []).filter((c) => c.status !== "ok");
   const ghProblem = problems.find((c) => c.id === "gh");
   const mainProblem = problems.find((c) => c.id === "agent:main");
@@ -2705,7 +2688,7 @@ function ChangeRow({
   session?: ReviewSummary;
   /** #474/#475: the Design-brief experimental gate. */
   designBriefOn: boolean;
-  /** #475 phase 2 wires the real confirm; journeys use the test seam. */
+  /** Issue #475: open the brief confirm screen for this row's PR. */
   onBuildBrief?: (c: RepoChange) => void;
   /** #474: start a guide for this row without navigating away. */
   onBuild: (c: RepoChange, i: number) => void;
@@ -2911,7 +2894,7 @@ function ChangeSection({
   sessions: ReviewSummary[] | null;
   /** #474/#475: the Design-brief experimental gate. */
   designBriefOn: boolean;
-  /** #475 phase 2 wires the real confirm; journeys use the test seam. */
+  /** Issue #475: open the brief confirm screen for this row's PR. */
   onBuildBrief?: (c: RepoChange) => void;
   /** #474: start a guide for a row without navigating away. */
   onBuild: (c: RepoChange, i: number) => void;

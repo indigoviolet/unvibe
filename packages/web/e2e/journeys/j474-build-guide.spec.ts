@@ -277,22 +277,6 @@ async function awaitSettled(prs: number[], timeoutMs = 180_000): Promise<void> {
 }
 
 test.describe("J474 build guide (flag on)", () => {
-  test.beforeEach(async ({ page }) => {
-    // Flag on with a test-only menu handler (seam for #475, which wires
-    // the real confirm screen). The caret renders only with the handler.
-    await page.addInitScript(() => {
-      try {
-        (window as unknown as Record<string, unknown>).__unvibeBuildBriefCalls = [];
-        (window as unknown as Record<string, unknown>).__unvibeBuildBrief = (c: { prNumber?: number; branch?: string }) =>
-          ((window as unknown as { __unvibeBuildBriefCalls: unknown[] }).__unvibeBuildBriefCalls.push(
-            c.prNumber ?? c.branch,
-          ));
-      } catch {
-        // Ignore.
-      }
-    });
-  });
-
   test("split button plus caret menu, and a caret on every reviewed row", async ({ page }) => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -324,22 +308,26 @@ test.describe("J474 build guide (flag on)", () => {
       await expect(r.locator(".prtag")).toBeVisible({ timeout: 10000 });
       await expect(r.getByRole("button", { name: "More build options" })).toBeVisible({ timeout: 10000 });
     }
+    // Full fixed-column geometry at 1440, then 960 (visible label
+    // edges via Range rects, tag pills, slots, carets, branch rows).
+    // Runs on the start page: the menu click below navigates away to
+    // the confirm screen, which has no pr-block rows.
+    for (const width of [1440, 960] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(500);
+      expectGeometry(await actionCellGeometry(page), true);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     // The split caret opens the one-item menu; picking it calls through.
     const row = page.locator('[data-testid="change-pr-25"]');
     await row.hover();
     await row.getByRole("button", { name: "More build options" }).click();
     await expect(page.getByRole("menuitem", { name: "Build design brief" })).toBeVisible({ timeout: 10000 });
     await page.getByRole("menuitem", { name: "Build design brief" }).click();
-    const calls = await page.evaluate(
-      () => (window as unknown as { __unvibeBuildBriefCalls?: unknown[] }).__unvibeBuildBriefCalls ?? [],
-    );
-    expect(calls).toEqual([25]);
-    // Full fixed-column geometry at 1440, then 960 (visible label
-    // edges via Range rects, tag pills, slots, carets, branch rows).
-    for (const width of [1440, 960] as const) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.waitForTimeout(500);
-      expectGeometry(await actionCellGeometry(page), true);
-    }
+    // The real #475 handler: the menu item opens the brief confirm
+    // screen for that PR, stack-expanded.
+    await page.waitForURL(/\/brief\/confirm\?repo=.*&pr=25/, { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Build design brief" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-testid="brief-confirm"]')).toContainText("#25");
   });
 });

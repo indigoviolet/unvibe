@@ -256,11 +256,7 @@ export function BriefConfirmPage(): React.JSX.Element {
                             </button>
                           </div>
                           <div className="frow" style={{ gap: 6, alignItems: "center", flex: "none" }}>
-                            <StackBadge
-                              info={stackInfoFor(g, p.pr)}
-                              currentNumber={p.pr}
-                              onOpenPr={() => {}}
-                            />
+                            <StackBadge info={stackInfoFor(g, p.pr)} currentNumber={p.pr} />
                             <Button
                               variant="quiet"
                               size="sm"

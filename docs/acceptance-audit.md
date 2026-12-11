@@ -5480,3 +5480,46 @@ waits for #474's split button to land.
   #474's split-button/caret markup verbatim (phase-2 wiring pending).
   Verified: j475 green, tour green, pilot PASS ($0.0033 of $5).
   Final test:affected runs after this commit (see report).
+
+## Addendum: #475 phase 2 — start caret entry + confirm popover fix (branch `feat/475-design-brief`)
+
+- **Wiring:** `StartPage` takes `onBuildDesignBrief(repoId, c)`; the
+  new `StartWithBrief` route host navigates to
+  `/brief/confirm?repo=&pr=` for PR rows (branch rows never get
+  carets). The `window.__unvibeBuildBrief` test seam and its journey
+  setup are deleted; the caret renders only when the flag is on AND
+  the real handler is present. The tour start-frame seam is deleted
+  the same way.
+- **Journey conversion:** `j474-build-guide.spec.ts` "split button
+  plus caret menu" now clicks through to the confirm screen and
+  asserts `/brief/confirm?repo=&pr=25` plus the expanded `#25` set.
+  The start-page geometry loop moved before the navigation (the
+  confirm page has no `pr-block` rows); an early version of this
+  conversion failed exactly there (`rows` 0) and was fixed by
+  reordering, no timeout change.
+- **Confirm popover fix:** the confirm screen's `StackBadge` passed
+  `onOpenPr={() => {}}`, so popover members were clickable buttons
+  that did nothing. `StackBadge.onOpenPr` is now optional; without
+  it members render as static text (same testids, no pointer
+  cursor). The confirm screen passes no handler — its rows already
+  link out. j475 asserts the popover has no buttons. Start page and
+  review bar keep the review-opening handler.
+- **Stored shapes:** additive only (optional prop, removed no-op).
+  DATA_FORMAT unchanged (still 14).
+- **Tests:** j474 4/4 green (real service, agent:none + fake
+  gh/git). j475 extended with the popover assert — runs in the final
+  test:affected below.
+- **Side-by-sides:** `test-results/475-build/build-start-{1440,960}.png`
+  (hovered unreviewed row: Build guide + caret, opaque after the
+  reveal transition settles), `build-startmenu-{1440,960}.png`
+  (caret menu open on the reviewed row), `build-confirm-from-caret-1440.png`
+  (menu pick lands on the confirm screen with the stack expanded;
+  #23 has no stack in the fakes so it correctly shows a one-PR set).
+  Tags, Build guide label, stack badges and carets line up (right
+  edges share one column; the j474 geometry asserts hold spreads
+  ≤1px). Viewport frames: fullPage stitching smears the sticky
+  start header, so the start frames are viewport shots (the tour
+  pattern); the confirm shot is fullPage and clean. No deviations
+  from the mockup: caret/menu markup is #474's verbatim, and the
+  hover-only caret follows #474's design (only Build guide + caret
+  hide until hover/focus).

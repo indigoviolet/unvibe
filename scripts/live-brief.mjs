@@ -134,6 +134,12 @@ function prViewJson(p) {
 }
 
 const GH_LOG = path.join(REPORT_DIR, "gh-calls.log");
+// Fresh audit trail per run (append would mix runs).
+try {
+  fs.rmSync(GH_LOG, { force: true });
+} catch {
+  // ignore
+}
 const REAL_GIT = spawnSync("command -v git", { shell: true, encoding: "utf8" }).stdout.trim();
 if (!REAL_GIT) {
   console.error("no git on PATH");

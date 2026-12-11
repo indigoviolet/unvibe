@@ -172,6 +172,13 @@ test.describe("J475 design brief", () => {
     await expect(rows.nth(1)).toContainText("#12");
     await expect(rows.nth(1)).toContainText("started here");
     await expect(page.getByText("2 of 15 PRs · 1 of 3 repos", { exact: true })).toBeVisible();
+    // The badge popover lists the stack as static text: its rows link
+    // out already, so popover members are not dead buttons.
+    await rows.nth(0).getByTestId("stack-badge").click();
+    const pop = page.getByTestId("stack-popover");
+    await expect(pop.getByTestId("stack-entry-11")).toBeVisible({ timeout: 10_000 });
+    await expect(pop.locator("button")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     // Companion paste clones the unregistered repo, then expands it.
     await page.getByLabel("Paste a companion PR URL").fill("https://github.com/acme/client/pull/42");
     await page.getByRole("button", { name: "Add stack" }).click();
