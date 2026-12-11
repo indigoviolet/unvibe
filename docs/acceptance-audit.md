@@ -5434,5 +5434,7 @@ waits for #474's split button to land.
 - **Quality pilot:** `test-results/475-pilot/` (real pi,
   muse-spark-1.3-contributor, `--cap 5`, 1-PR check then the stack,
   spend report + verdict).
-- **Deviations from the mockup:** none (DRAFT — final verdict after
-  the pilot and test:affected).
+- **Deviations from the mockup:** none. The start frames reuse
+  #474's split-button/caret markup verbatim (phase-2 wiring pending).
+  Verified: j475 green, tour green, pilot PASS ($0.0033 of $5).
+  Final test:affected runs after this commit (see report).
