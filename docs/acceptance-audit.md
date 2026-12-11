@@ -5641,3 +5641,23 @@ waits for #474's split button to land.
   overlap, no clipping, no mid-transition frames (opacity-1 waits),
   no leftover focus state, consistent data. No stored-shape change;
   DATA_FORMAT unchanged.
+
+## Addendum: #477 — writing guidance leads with motivation (branch `feat/477-motivation-first`)
+
+- **Prompt craft (#477):** guide cards, design briefs and
+  go-deeper/concept pages lead with motivation — the problem,
+  constraint or user-facing change — never a code inventory, and
+  cover whichever of the five reviewer angles genuinely apply
+  (product/user-facing impact; implementation choices and
+  trade-offs; correctness, performance and failure modes; why a
+  refactor was needed or why more complex than expected; blast
+  radius and tricky assumptions), with identifiers only as evidence
+  and no call-graph narration (a sequence that matters goes in a
+  short numbered list or a `d2` diagram). The reader prompt
+  reinforces this per plotline and tightens the one-line plotline
+  description to the capability, behaviour change or constraint
+  introduced, not the code touched. Instructions/reader goldens
+  regenerated and diff read. The trial is logged in
+  `docs/prompt-tweaks.md` with its revert path (`git revert` of the
+  single content commit). No stored-shape change; DATA_FORMAT
+  unchanged.

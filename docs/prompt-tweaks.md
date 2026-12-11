@@ -4,6 +4,56 @@ Prompt wording changes land as single, revertible commits so output
 quality can be compared before/after and a bad trial rolled back
 cleanly. Each entry names the problem it targets.
 
+## 2026-12-11 — lead with motivation, not code inventories (#477)
+
+**Content-tweak commit:** `#477: prompt tweak — lead with
+motivation, reviewer angles, no call-graph narration` (sha
+`a01de9ee9f5801e0a0b3cebdbaf00294aaa61be8` on the feature branch;
+if the sha changes when the branch is merged or rebased, revert by
+the commit subject instead).
+
+**Roll back:** `git revert <sha>` (that commit) — it is
+self-contained (shared writing guidance, the reader prompt and the
+goldens they change), so reverting it restores the previous wording
+without touching the loader or the brief plumbing.
+
+**What changed, and why:**
+
+- **Lead with motivation, never a code inventory:** the shared
+  writing guidance (all guide cards, design briefs and
+  go-deeper/concept pages) now forbids opening a card or section by
+  listing the files, modules or functions it adds, and requires the
+  why — the problem, the constraint that forced the change, or the
+  user-facing change it brings — in the opening sentences, never
+  buried in the last paragraph. Targets openings that read as an
+  inventory of what was added, with the significance left to infer.
+- **Five reviewer angles:** a card or section covers the angles that
+  genuinely apply and skips the rest without padding — product or
+  user-facing impact; implementation choices and trade-offs;
+  correctness, performance and failure modes; why a refactor was
+  needed or why this is more complex than expected; and blast
+  radius and tricky assumptions (which existing callers, state or
+  contracts the change depends on or leaves untouched, and the
+  non-obvious assumption that makes the implementation subtle).
+  Targets guides that described the code without giving the reader
+  the material to judge it.
+- **No call-graph or mechanical narration:** identifiers appear only
+  as evidence for those angles, never as a walk through "A calls B,
+  which passes X to C" or each helper in turn; a sequence that
+  genuinely matters goes in a short numbered list or a `d2`
+  diagram. Targets narration that restated the code's plumbing
+  instead of explaining it.
+- **Reader reinforcement:** per-plotline cards open the same way for
+  their thread (why that step was needed now, under whichever of
+  the five angles apply, then what it changes), replacing the
+  mechanical parts-by-role-then-code phrasing; every card leads
+  with its motivation before descending in layers. The one-line
+  plotline `description` (and the plotline `name`) now state the
+  capability, behaviour change or constraint introduced, not the
+  code it touches, with identifiers only as evidence. Targets
+  per-plotline cards and descriptions that named code instead of
+  saying what a reader or caller gains.
+
 ## 2026-12-11 — briefs share the guide's writing craft (#476)
 
 **Content-tweak commit:** `#476: prompt tweak — scannability,
