@@ -78,11 +78,11 @@ for (const width of widths) {
       console.error(`REST VISIBILITY FAIL @${width} frame=${f}:`, JSON.stringify(rest));
       process.exitCode = 1;
     }
-    // Fixed-column geometry (copied from #474, plus the #475 badge
-    // column): on PR rows with an action cell, the visible tags' and
-    // Build-guide labels' right edges are equal (≤1px), the badge
-    // right edges are equal across badged rows, every caret slot's
-    // edges are equal, and every caret's right edge is equal.
+    // Fixed-column geometry (copied from #474): on PR rows with an
+    // action cell, the visible tags' and Build-guide labels' right
+    // edges are equal (≤1px), every caret slot's edges are equal,
+    // every caret's right edge is equal, and the stack badges sit
+    // inline on their rows' meta lines (inside `.cw`).
     // Measured at rest (hover is forced only after this).
     const g = await page.evaluate(() => {
       const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right }; };
@@ -92,10 +92,8 @@ for (const width of widths) {
       const slots = rows.map((r) => r.querySelector(".slot-caret")).filter(Boolean);
       const mains = rows.flatMap((r) =>
         [...r.querySelectorAll(".slot-main .prtag, .slot-main .ui-btn")].map(box));
-      const badges = rows
-        .map((r) => r.querySelector(".slot-badge"))
-        .filter((el) => el && el.textContent.trim() !== "")
-        .map(box);
+      const badgeEls = [...document.querySelectorAll('[data-testid="pr-block"] .m475-stackpos')];
+      const badgesInline = badgeEls.every((el) => el.closest(".cw") !== null);
       const carets = [...document.querySelectorAll('[data-testid="pr-block"] button[aria-haspopup="menu"]')].map(box);
       const spread = (bs, f) => { const v = bs.map(f); return Math.max(...v) - Math.min(...v); };
       const branchClean = [...document.querySelectorAll('[data-testid="pr-block"] .cj-branch')]
@@ -104,8 +102,8 @@ for (const width of widths) {
         rows: rows.length,
         slotRows: slots.length,
         mainRightSpread: spread(mains, (b) => b.r),
-        badgeCount: badges.length,
-        badgeRightSpread: badges.length ? spread(badges, (b) => b.r) : 0,
+        badgeCount: badgeEls.length,
+        badgesInline: badgesInline ? 1 : 0,
         slotLeftSpread: slots.length ? spread(slots.map(box), (b) => b.l) : 0,
         slotRightSpread: slots.length ? spread(slots.map(box), (b) => b.r) : 0,
         caretCount: carets.length,
@@ -117,7 +115,7 @@ for (const width of widths) {
       console.log(`geometry @${width} frame=${f}: no action rows, asserts skipped`);
     } else {
       console.log(`geometry @${width} frame=${f}:`, JSON.stringify(g));
-      const bad = g.mainRightSpread > 1 || (g.badgeCount > 0 && g.badgeRightSpread > 1)
+      const bad = g.mainRightSpread > 1 || !g.badgesInline
         || g.slotRows !== g.rows || g.slotLeftSpread > 1 || g.slotRightSpread > 1
         || g.caretCount !== g.rows || (g.caretCount > 0 && g.caretRightSpread > 1) || !g.branchRowsClean;
       if (bad) {
@@ -152,11 +150,12 @@ for (const width of widths) {
           gapTop: pane && stick && firstRow ? Math.round(firstRow.getBoundingClientRect().top - stick.getBoundingClientRect().bottom) : -1,
           padTop: pane ? getComputedStyle(pane).paddingTop : null,
           prDivider: rows.length > 1 ? getComputedStyle(rows[1]).borderTopWidth : null,
+          paneBadgesInline: [...document.querySelectorAll("#right .m475-stackpos")].every((el) => el.closest(".cw") !== null),
           overflowers,
         };
       });
       console.log(`brief-pane @${width} frame=${f}:`, JSON.stringify(b));
-      const badBrief = b.tagline || b.barCount || b.filesTab || b.overflowers.length > 0
+      const badBrief = b.tagline || b.barCount || b.filesTab || !b.paneBadgesInline || b.overflowers.length > 0
         || b.paneScrollW > b.paneClientW + 1 || b.rightScrollW > b.rightClientW + 1
         || b.gapTop < 16 || b.padTop !== "16px"
         || b.prDivider !== "1px";
