@@ -1360,11 +1360,14 @@ export class Pipeline {
     const material = brief.prs
       .map((p) => {
         const head = `## ${p.owner}/${p.name}#${p.prNumber} — ${p.title}${p.state ? ` (${p.state})` : ""}`;
-        const url = `URL: https://github.com/${p.owner}/${p.name}/pull/${p.prNumber}`;
+        // Issue #476: the exact ready-to-use link for this PR, so the
+        // brief copies it verbatim instead of rebuilding the URL (or
+        // copying the prompt's placeholder) from memory.
+        const cite = `Cite as: [${p.owner}/${p.name}#${p.prNumber}](https://github.com/${p.owner}/${p.name}/pull/${p.prNumber})`;
         const desc = `Description:\n${p.description ?? "(no description)"}`;
         const commits = `Commits (oldest first):\n${(p.commits ?? []).length > 0 ? (p.commits ?? []).map((c) => `- ${c}`).join("\n") : "(none listed)"}`;
         const diff = `Diff:\n${p.diff ?? "(no diff)"}`;
-        return [head, url, desc, commits, diff].join("\n\n");
+        return [head, cite, desc, commits, diff].join("\n\n");
       })
       .join("\n\n---\n\n");
     this.setStage(reviewId, "brief", "running");

@@ -276,6 +276,15 @@ describe("repo prompts/ directory", () => {
     expect(reader).toContain("No inventories");
   });
 
+  it("brief citations copy the exact Cite as link, never the placeholder (#476)", () => {
+    const lib = loadTemplatesDirSync(REPO_PROMPTS);
+    const brief = lib.get("brief")?.body ?? "";
+    expect(brief).toContain("copying the exact `Cite as:` link");
+    expect(brief).toContain("[acme/app#42](https://github.com/acme/app/pull/42)");
+    expect(brief).toContain("never write the literal placeholder `owner/name`");
+    expect(brief).not.toContain("[owner/name#N]");
+  });
+
   it("resolvePromptsDir finds the repo prompts from the service package", () => {
     const serviceDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     expect(resolvePromptsDir(serviceDir)).toBe(REPO_PROMPTS);

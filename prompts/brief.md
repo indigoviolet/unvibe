@@ -48,11 +48,14 @@ the checkout to ground claims, but the brief itself shows no diffs.
 
 ## Citations
 
-Cite pull requests as Markdown links of the form
-`[owner/name#N](https://github.com/owner/name/pull/N)` and files as
-code spans (for example `src/urllib3/connection.py`). Never write
-`[[...]]` citation tokens and never write a trailing source list:
-links live inline in the prose, pointing at the PRs above.
+Cite pull requests by copying the exact `Cite as:` link given for
+that PR in `## The set` above — for example
+`[acme/app#42](https://github.com/acme/app/pull/42)`. Copy the whole
+link verbatim; never write the literal placeholder `owner/name`, and
+never rebuild a PR link from memory. Cite files as code spans (for
+example `src/urllib3/connection.py`). Never write `[[...]]` citation
+tokens and never write a trailing source list: links live inline in
+the prose, pointing at the PRs above.
 
 Keep it to what this set needs. The body is the finished brief — no
 narration about the work being done. End with the trailing `json`
