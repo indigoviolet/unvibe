@@ -203,6 +203,51 @@ for (const width of widths) {
         console.error(`LIMITS FAIL @${width} frame=${f}`);
         process.exitCode = 1;
       }
+      // Row-rules gate (#483): confirm rows carry no repeated
+      // `owner/name · ` prefix (the meta starts at `#N`), the stack
+      // badge sits inline on the same line box as the meta text inside
+      // `.cw` after the #N link, it overlaps neither the link text nor
+      // Remove, and the right side holds only the Remove button.
+      const rows483 = await page.evaluate(() => {
+        const hit = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+        return [...document.querySelectorAll('[data-testid="brief-confirm"] .ci')].map((row) => {
+          const cw = row.querySelector(".cw");
+          const link = cw?.querySelector("a");
+          const badge = row.querySelector(".rowbadges .m475-stackpos");
+          const right = row.querySelector(":scope > .frow");
+          const remove = right ? [...right.querySelectorAll("button")].find((b) => b.textContent.trim() === "Remove") : null;
+          const br = badge?.getBoundingClientRect();
+          const lr = link?.getBoundingClientRect();
+          const rr = remove?.getBoundingClientRect();
+          const centre = (r) => (r ? (r.top + r.bottom) / 2 : null);
+          return {
+            meta: cw ? cw.textContent.trim().replace(/\s+/g, " ").slice(0, 60) : null,
+            metaStartsWithHash: cw ? cw.textContent.trim().startsWith("#") : false,
+            hasBadge: Boolean(badge),
+            badgeInCw: badge ? badge.closest(".cw") !== null : false,
+            badgeInRowbadges: badge ? badge.closest(".rowbadges") !== null : false,
+            sameLineBox: br && lr ? br.top < lr.bottom && br.bottom > lr.top : false,
+            centreDelta: br && lr ? Math.round(Math.abs(centre(br) - centre(lr)) * 10) / 10 : null,
+            badgeAfterLink: br && lr ? br.left >= lr.right - 1 : false,
+            badgeOverlapsLink: br && lr ? hit(br, lr) : false,
+            badgeOverlapsRemove: br && rr ? hit(br, rr) : false,
+            rightText: right ? right.textContent.trim() : null,
+            rightHasBadge: right ? right.querySelector(".m475-stackpos") !== null : false,
+            rightButtons: right ? [...right.querySelectorAll("button")].map((b) => b.textContent.trim()) : [],
+          };
+        });
+      });
+      console.log(`confirm-rows @${width} frame=${f}:`, JSON.stringify(rows483));
+      const bad483 = rows483.length === 0 || rows483.some((r) =>
+        !r.metaStartsWithHash || !r.hasBadge || !r.badgeInCw || !r.badgeInRowbadges
+        || !r.sameLineBox || r.centreDelta === null || r.centreDelta > 6
+        || !r.badgeAfterLink || r.badgeOverlapsLink || r.badgeOverlapsRemove
+        || r.rightText !== "Remove" || r.rightHasBadge
+        || r.rightButtons.length !== 1 || r.rightButtons[0] !== "Remove");
+      if (bad483) {
+        console.error(`CONFIRM-ROWS FAIL @${width} frame=${f}`);
+        process.exitCode = 1;
+      }
     }
     // Hover reveal (#474 states d–g): force :hover on the row tagged
     // data-hover="1" via CDP (no mouse movement, survives the

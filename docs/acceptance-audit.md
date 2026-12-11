@@ -5856,3 +5856,50 @@ small.
 - **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
   run; the one final `test:affected` runs after this commit (see
   the report).
+
+## Addendum: #483 — brief confirm rows follow the start-page row rules (branch `feat/483-confirm-rows`)
+
+Owner request: the design-brief confirm screen's PR rows repeat
+`owner/name · ` under their own repo heading and keep the stack badge
+on the right, unlike the start-page rows (#475 rules).
+
+- **Rows:** `BriefConfirmPage` drops the repeated `owner/name · `
+  prefix (each group heading already names the repo; the meta reads
+  `#11 · author · open`) and renders the `StackBadge` inline on that
+  top metadata line inside `.rowbadges` after the `#N` link —
+  vertically centred with the small gap the start page uses
+  (`ChangeRow`/`SessionRow`, `prototype.css` `.rowbadges`), reusing
+  that class rather than a third style. The right side of a confirm
+  row holds only Remove. The confirm row shows no PR state/decision
+  badge icons (the expand payload carries state as text, which stays
+  in the meta line), so the stack badge is the badge that moved. The
+  `.rowbadges` wrapper collapses for a lone PR. Everything else on
+  the confirm screen is unchanged (the #481 limits counter, headings,
+  companion paste).
+- **Mockup first (#461):** `docs/mockups/475/` confirm frames
+  (rest, at-limit, over-limit) updated to the new row treatment at
+  1440 + 960, with a render gate in `render.mjs`: every confirm row's
+  meta starts at `#N`, its stack badge sits inside `.rowbadges` in
+  `.cw` on the same line box as the `#N` link (centre within 6px),
+  overlapping neither the link nor Remove, and the right side is
+  exactly the Remove button. Rendered and eyeballed at both widths,
+  gates green, committed (`03ec1d1`) before the production change.
+- **Tests:** `j475-brief.spec.ts` gains confirm-row asserts (initial
+  stack, after the companion paste, and for the lone PR left after a
+  removal): meta starts with `#` and names no repo, any stack badge
+  is inside `.rowbadges` on the meta line with no overlap against the
+  link text or Remove, and the right side holds only Remove.
+  Evidence: `j475-brief.spec.ts` (real service), 7/7 passing on the
+  targeted run; the `test:affected --list` catalogue names no other
+  journey for the confirm screen (the tour brief spec is on-demand
+  only).
+- **Side-by-sides:** `/home/venky/dev/unvibe/test-results/483-build/`
+  (`build-{1440,960}.png` real-service captures through the confirm
+  UI, tall viewports so the whole card fits, next to
+  `side-by-side-{1440,960}.png` composites with the mockup frames;
+  capture spec deleted before commit). Every frame eyeballed: badge
+  inline after `#N`, no prefix, only Remove on the right, no overlap
+  or clipping at either width.
+- **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
+  run; the one final `test:affected` runs after this commit (see
+  the report).
