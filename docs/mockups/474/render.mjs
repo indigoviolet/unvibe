@@ -61,7 +61,7 @@ for (const width of [1440, 960]) {
 // Mockup states.
 for (const width of [1440, 960]) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
-  for (const state of ["a", "b", "c", "d", "e", "f", "g"]) {
+  for (const state of ["a", "b", "c", "d", "e", "f", "g", "h"]) {
     await page.goto(`file://${process.cwd()}/index.html?state=${state}`, { waitUntil: "networkidle" });
     await page.addStyleTag({ content: "h1.spec,#mocknotes{display:none}" });
     // The start page scrolls inside main.col (the document itself fits
