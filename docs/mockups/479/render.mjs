@@ -1,5 +1,5 @@
-/*global console process */
- // Render PNGs for docs/mockups/479 (issue #479, even default split).
+/*global console process document getComputedStyle */
+// Render PNGs for docs/mockups/479 (issue #479, even default split).
 // Usage: node render.mjs  (run from docs/mockups/479/)
 // Offline: file:// with relative assets/ URLs; no request may leave the
 // machine. Asserts the app fonts actually load (Inter body + Literata
