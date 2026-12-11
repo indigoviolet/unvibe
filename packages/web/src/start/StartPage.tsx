@@ -66,6 +66,7 @@ import { CHANGES_DEFAULT_LIMIT, parseGitHubRepoInput } from "@unvibe/shared";
 import { decodeChangesCursor, encodeChangesCursor, type ChangesCursor } from "@unvibe/shared";
 import { changePrUrl, githubPrUrl } from "@unvibe/shared";
 import { Combobox } from "@base-ui/react/combobox";
+import { createPortal } from "react-dom";
 import { Button, Card, DiffStat, InlineConfirm, PrBadges, ProcessingDots, Select } from "../ui/index.js";
 import { api, friendlyError } from "../api/client.js";
 import { connectEvents } from "../api/ws.js";
@@ -625,7 +626,25 @@ function AuthorCombobox({
   );
 }
 
-export function StartPage(): React.JSX.Element {
+/**
+ * Journey seam for the Design-brief caret menu (#474; #475 wires the
+ * real handler through the `onBuildDesignBrief` prop). When the
+ * Settings → Experimental → Design brief flag is on but no prop was
+ * passed, the start page looks for `window.__unvibeBuildBrief` (set by
+ * journeys via `addInitScript`) so the menu and its geometry stay
+ * covered until #475 lands. Absent in production: no menu renders.
+ */
+function testBuildBriefHandler(): ((c: RepoChange) => void) | undefined {
+  try {
+    const w = window as unknown as { __unvibeBuildBrief?: unknown };
+    if (typeof w.__unvibeBuildBrief === "function") return w.__unvibeBuildBrief as (c: RepoChange) => void;
+  } catch {
+    // No window (tests) or no hook: no menu.
+  }
+  return undefined;
+}
+
+export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (c: RepoChange) => void }): React.JSX.Element {
   const navigate = useNavigate();
   // Issue #468: persona emoji for alternate-review rows (null while loading).
   const personas = usePersonas();
@@ -682,6 +701,32 @@ export function StartPage(): React.JSX.Element {
     () => (initial.repoId ? getKeptStacks(initial.repoId)?.stacks : undefined) ?? {},
   );
   const [opening, setOpening] = useState<string | null>(null);
+  // #474: rows with a guide build in flight (per-row keys, so several
+  // can build at once and the page never navigates away). While set,
+  // the row reads "Building…" instead of its action.
+  const [building, setBuilding] = useState<ReadonlySet<string>>(new Set());
+  // #474/#475: the Design-brief experimental gate. Read once per mount
+  // like the personas above; a failed fetch stays off (plain buttons,
+  // no caret), never a broken page.
+  const [designBriefOn, setDesignBriefOn] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .settings()
+      .then((s) => {
+        if (!cancelled) setDesignBriefOn(s.experimental?.designBrief === true);
+      })
+      .catch(() => {
+        if (!cancelled) setDesignBriefOn(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  // #475 phase 2 passes the real handler; until then the test seam above
+  // covers the menu. The caret renders only when the flag is on AND a
+  // handler is present (with the flag off the slot is not reserved).
+  const onBuildBrief = onBuildDesignBrief ?? testBuildBriefHandler();
 
   // Prior sessions (front-screen list, filtered to the selected repo
   // and to change reviews below — document reviews live on /documents).
@@ -1341,6 +1386,82 @@ export function StartPage(): React.JSX.Element {
     [openReview, selectedId],
   );
 
+  /**
+   * #474: wait for one review's ingest to leave loading (bounded).
+   * The start page otherwise never refetches on ingest completion (it
+   * follows job events), so callers refresh once more after this.
+   * Transient list-fetch errors never end the wait early.
+   */
+  const awaitReviewSettled = useCallback(async (id: string): Promise<void> => {
+    const deadline = Date.now() + 120_000;
+    for (;;) {
+      let settled = false;
+      try {
+        const list = await api.reviews();
+        const found = list.reviews.find((r) => r.id === id);
+        settled = !found || found.ingestStatus !== "loading";
+      } catch {
+        // Keep waiting through transient failures.
+      }
+      if (settled || Date.now() > deadline) return;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }, []);
+
+  /**
+   * #474: build a guide for a PR row without navigating away. The
+   * create call is exactly the one opening the PR would make (same
+   * ingest path, default Guide persona, automatic pipeline start); the
+   * page stays put and refreshes its lists so the row swaps to its
+   * review tag once the review exists. Per-row keys keep several builds
+   * independent; the job queue's per-provider concurrency still applies.
+   * The start page otherwise never refetches on ingest completion (it
+   * follows job events), so the build waits for the new review to
+   * settle (bounded) and refreshes once more — without this the row
+   * would read Building… forever.
+   */
+  const buildGuide = useCallback(
+    (c: RepoChange, i: number) => {
+      if (!selectedId || c.kind !== "pr" || c.reviewId) return;
+      const key = changeKey(c, i);
+      if (building.has(key)) return;
+      setBuilding((prev) => new Set(prev).add(key));
+      const done = (): void => {
+        setBuilding((prev) => {
+          if (!prev.has(key)) return prev;
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      };
+      void (async () => {
+        try {
+          const snap = await api.createReview({
+            repoId: selectedId,
+            pr: c.prNumber,
+            branch: c.branch,
+            title: c.title,
+            ...(c.author ? { author: c.author } : {}),
+          });
+          const id = snap.review.id;
+          await loadSessions();
+          // Surface the new review id so the row swaps Building… for
+          // its tag (the service marks pressed rows, loading ones too).
+          await loadLists(selectedId);
+          // Wait for the ingest to settle, then land the final state.
+          await awaitReviewSettled(id);
+          await loadSessions();
+          await loadLists(selectedId);
+        } catch (err) {
+          toast(`Couldn't start the guide: ${friendlyError(err)}`);
+        } finally {
+          done();
+        }
+      })();
+    },
+    [selectedId, building, loadSessions, loadLists, awaitReviewSettled],
+  );
+
   // #346: removing a review is the shared inline confirm. The work
   // (the DELETE) runs on ✓; the row disappears in `doneRemove` after
   // the pill's "✓ Confirmed" flash. A rejection stays inline in the
@@ -1368,16 +1489,25 @@ export function StartPage(): React.JSX.Element {
   // #352: failed rows offer Retry next to Remove. It re-runs the failed
   // ingest (#92), then reloads the list so the row reads loading. A
   // rejection toasts — the row keeps showing the error line.
+  // #474: the row flips to loading optimistically, so the Reviews row
+  // reads Opening… (and the PR row Building…) for the whole retry —
+  // without this the client only reloads after the retry resolves and
+  // a slow retry never shows its working state.
   const retrySession = useCallback(
     async (id: string) => {
+      setSessions((prev) =>
+        prev ? prev.map((s) => (s.id === id ? { ...s, ingestStatus: "loading", ingestStep: "fetching" } : s)) : prev,
+      );
       try {
         await api.retryReview(id);
-        await loadSessions();
+        await awaitReviewSettled(id);
       } catch (err) {
         toast(`Couldn't retry the review: ${friendlyError(err)}`);
+      } finally {
+        await loadSessions();
       }
     },
-    [loadSessions],
+    [loadSessions, awaitReviewSettled],
   );
 
   const recheck = useCallback(async () => {
@@ -1924,6 +2054,11 @@ export function StartPage(): React.JSX.Element {
                     error={listErrors.authoring}
                     errorTestId="changes-error-authoring"
                     opening={opening}
+                    building={building}
+                    sessions={sessions}
+                    designBriefOn={designBriefOn}
+                    onBuildBrief={onBuildBrief}
+                    onBuild={buildGuide}
                     emptyTestId="authoring-empty"
                     filteredNote={
                       authoring.length > 0 && visibleAuthoring.length === 0 ? windowEmptyNote : null
@@ -1997,6 +2132,11 @@ export function StartPage(): React.JSX.Element {
                         c={c}
                         i={i}
                         opening={opening}
+                        building={building.has(changeKey(c, i))}
+                        session={c.reviewId ? sessions?.find((s) => s.id === c.reviewId) : undefined}
+                        designBriefOn={designBriefOn}
+                        onBuildBrief={onBuildBrief}
+                        onBuild={buildGuide}
                         owner={selected?.owner ?? null}
                         name={selected?.name ?? null}
                         stackInfo={c.prNumber !== undefined ? stacks[c.prNumber] : undefined}
@@ -2035,6 +2175,11 @@ export function StartPage(): React.JSX.Element {
                         c={c}
                         i={i}
                         opening={opening}
+                        building={building.has(changeKey(c, i))}
+                        session={c.reviewId ? sessions?.find((s) => s.id === c.reviewId) : undefined}
+                        designBriefOn={designBriefOn}
+                        onBuildBrief={onBuildBrief}
+                        onBuild={buildGuide}
                         owner={selected?.owner ?? null}
                         name={selected?.name ?? null}
                         stackInfo={c.prNumber !== undefined ? stacks[c.prNumber] : undefined}
@@ -2078,6 +2223,11 @@ export function StartPage(): React.JSX.Element {
                             c={c}
                             i={i}
                             opening={opening}
+                            building={building.has(changeKey(c, i))}
+                            session={c.reviewId ? sessions?.find((s) => s.id === c.reviewId) : undefined}
+                            designBriefOn={designBriefOn}
+                            onBuildBrief={onBuildBrief}
+                            onBuild={buildGuide}
                             owner={selected?.owner ?? null}
                             name={selected?.name ?? null}
                             stackInfo={c.prNumber !== undefined ? stacks[c.prNumber] : undefined}
@@ -2146,6 +2296,11 @@ export function StartPage(): React.JSX.Element {
                     error={listErrors.branches}
                     errorTestId="changes-error-branches"
                     opening={opening}
+                    building={building}
+                    sessions={sessions}
+                    designBriefOn={designBriefOn}
+                    onBuildBrief={onBuildBrief}
+                    onBuild={buildGuide}
                     emptyTestId="branches-empty"
                     filteredNote={branches.length > 0 && visibleBranches.length === 0 ? branchesEmptyNote : null}
                     onShowAll={() => selectRecency("all")}
@@ -2479,10 +2634,62 @@ export function changeHead(c: RepoChange): string {
  * tab); the title button (and the row around it) opens the review, so
  * the link never triggers the row and both stay keyboard-reachable.
  */
+/**
+ * #474 caret menu: the app's `.fmenu` (like the #466 Submit and #468
+ * Re-do menus) in a fixed portal under the caret, flipping above when
+ * there is no room below. One item ("Build design brief"); picking it
+ * calls the row through and closes.
+ */
+function CaretMenu({
+  btnRef,
+  onPick,
+  onClose,
+}: {
+  btnRef: React.RefObject<HTMLButtonElement | null>;
+  onPick: () => void;
+  onClose: () => void;
+}): React.JSX.Element | null {
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const onDown = (e: PointerEvent): void => {
+      const t = e.target as Node | null;
+      if (t && !btnRef.current?.contains(t) && !menuRef.current?.contains(t)) onClose();
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [btnRef, onClose]);
+  const rect = btnRef.current?.getBoundingClientRect();
+  const width = 220;
+  const estH = 60;
+  const below = (rect?.bottom ?? 0) + 4;
+  const top = below + estH > window.innerHeight - 8 ? Math.max(8, (rect?.top ?? 0) - 4 - estH) : below;
+  const left = rect ? Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)) : 8;
+  return createPortal(
+    <div className="fmenu" role="menu" aria-label="Build options" ref={menuRef} style={{ position: "fixed", top, left, width }}>
+      <button type="button" role="menuitem" onClick={onPick}>
+        <span className="lbl">Build design brief</span>
+      </button>
+    </div>,
+    document.body,
+  );
+}
+
 function ChangeRow({
   c,
   i,
   opening,
+  building,
+  session,
+  designBriefOn,
+  onBuildBrief,
+  onBuild,
   onOpen,
   owner,
   name,
@@ -2492,6 +2699,16 @@ function ChangeRow({
   c: RepoChange;
   i: number;
   opening: string | null;
+  /** #474: this row has a guide build in flight (stays, reads Building…). */
+  building: boolean;
+  /** #474: the review this row already has, if it is in the list. */
+  session?: ReviewSummary;
+  /** #474/#475: the Design-brief experimental gate. */
+  designBriefOn: boolean;
+  /** #475 phase 2 wires the real confirm; journeys use the test seam. */
+  onBuildBrief?: (c: RepoChange) => void;
+  /** #474: start a guide for this row without navigating away. */
+  onBuild: (c: RepoChange, i: number) => void;
   onOpen: (c: RepoChange, i: number) => void;
   owner: string | null;
   name: string | null;
@@ -2502,8 +2719,21 @@ function ChangeRow({
   const prLabel = c.kind === "pr" ? (c.prNumber !== undefined ? `#${c.prNumber}` : "PR") : null;
   const prUrl = prLabel !== null && owner !== null && name !== null ? changePrUrl(c, owner, name) : null;
   const open = opening === null ? (): void => onOpen(c, i) : undefined;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const caretRef = useRef<HTMLButtonElement | null>(null);
+  // #474: a linked review that is still ingesting (or a retry in flight)
+  // reads Building… on the PR row, like a build just started there.
+  const buildingThis = building || session?.ingestStatus === "loading";
+  const showCaret = designBriefOn && onBuildBrief !== undefined;
+  const buildMain = (
+    <span className="uic-idlehold">
+      <Button variant="quiet" size="sm" type="button" onClick={() => onBuild(c, i)} disabled={building}>
+        Build guide
+      </Button>
+    </span>
+  );
   return (
-    <div className="ci">
+    <div className="ci" data-testid={`change-${c.kind}-${c.prNumber ?? c.branch ?? i}`}>
       {/* #274: branch rows show the name once (the title); the date sits right. */}
       <div className={c.kind === "branch" ? "cj cj-branch" : "cj"} onClick={open}>
         <span className="cw">
@@ -2577,7 +2807,55 @@ function ChangeRow({
           </span>
         ) : null}
       </div>
-      {c.reviewId || c.prState || c.reviewDecision || stackInfo ? (
+      {/* #474: PR rows always carry the fixed action cell
+          ([badge][main][caret]) so tags, buttons and carets line up
+          across rows. Branch rows are out of scope and keep the legacy
+          cell. The review tag and Building… are always visible; only the
+          Build guide button and the caret hide until hover or focus
+          (always visible on touch). */}
+      {c.kind === "pr" ? (
+        <div className="frow action-cell" style={{ gap: 4, alignItems: "center" }}>
+          <span className="slot-badge">
+            {stackInfo && c.prNumber !== undefined && onOpenStackPr ? (
+              <StackBadge info={stackInfo} currentNumber={c.prNumber} onOpenPr={onOpenStackPr} />
+            ) : null}
+          </span>
+          {/* Right-aligned mains share one right edge (the queue note:
+              the tag pill and the button LABEL line up, not the boxes).
+              PR state/decision icons ride left of the main content. */}
+          <span className="slot-main">
+            <PrBadges prState={c.prState} reviewDecision={c.reviewDecision} />
+            {buildingThis ? (
+              <span className="hint">Building…</span>
+            ) : c.reviewId ? (
+              <span className="prtag">review</span>
+            ) : (
+              buildMain
+            )}
+          </span>
+          {designBriefOn ? (
+            <span className="slot-caret">
+              {showCaret ? (
+                <span className="uic-idlehold">
+                  <Button
+                    ref={caretRef}
+                    variant="quiet"
+                    size="sm"
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    aria-label="More build options"
+                    title="More build options"
+                    onClick={() => setMenuOpen((v) => !v)}
+                  >
+                    <Icon name="down" />
+                  </Button>
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+        </div>
+      ) : c.reviewId || c.prState || c.reviewDecision || stackInfo ? (
         <div className="frow" style={{ gap: 4, alignItems: "center" }}>
           <PrBadges prState={c.prState} reviewDecision={c.reviewDecision} />
           {stackInfo && c.prNumber !== undefined && onOpenStackPr ? (
@@ -2585,6 +2863,16 @@ function ChangeRow({
           ) : null}
           {c.reviewId ? <span className="prtag">review</span> : null}
         </div>
+      ) : null}
+      {menuOpen && showCaret && onBuildBrief ? (
+        <CaretMenu
+          btnRef={caretRef}
+          onPick={() => {
+            setMenuOpen(false);
+            onBuildBrief(c);
+          }}
+          onClose={() => setMenuOpen(false)}
+        />
       ) : null}
     </div>
   );
@@ -2596,6 +2884,11 @@ function ChangeSection({
   error,
   errorTestId,
   opening,
+  building,
+  sessions,
+  designBriefOn,
+  onBuildBrief,
+  onBuild,
   emptyTestId,
   filteredNote,
   onShowAll,
@@ -2612,6 +2905,16 @@ function ChangeSection({
   error: string | null;
   errorTestId: string;
   opening: string | null;
+  /** #474: per-row guide-build keys currently in flight. */
+  building: ReadonlySet<string>;
+  /** #474: loaded reviews, to spot a row whose review is still opening. */
+  sessions: ReviewSummary[] | null;
+  /** #474/#475: the Design-brief experimental gate. */
+  designBriefOn: boolean;
+  /** #475 phase 2 wires the real confirm; journeys use the test seam. */
+  onBuildBrief?: (c: RepoChange) => void;
+  /** #474: start a guide for a row without navigating away. */
+  onBuild: (c: RepoChange, i: number) => void;
   /** #131: test id for the empty state (authoring and branches need one). */
   emptyTestId?: string;
   /** #131: when the recency window hides every row, this note replaces the
@@ -2649,7 +2952,7 @@ function ChangeSection({
         ) : null
       ) : (
         changes.map((c, i) => (
-          <ChangeRow key={changeKey(c, i)} c={c} i={i} opening={opening} onOpen={onOpen} owner={owner} name={name} stackInfo={c.prNumber !== undefined ? stacks?.[c.prNumber] : undefined} onOpenStackPr={onOpenStackPr} />
+          <ChangeRow key={changeKey(c, i)} c={c} i={i} opening={opening} building={building.has(changeKey(c, i))} session={c.reviewId ? sessions?.find((s) => s.id === c.reviewId) : undefined} designBriefOn={designBriefOn} onBuildBrief={onBuildBrief} onBuild={onBuild} onOpen={onOpen} owner={owner} name={name} stackInfo={c.prNumber !== undefined ? stacks?.[c.prNumber] : undefined} onOpenStackPr={onOpenStackPr} />
         ))
       )}
     </>

@@ -5382,6 +5382,48 @@ only — no mismatch check, no note, no UI change.
   after the fix; `resolveHead` updates `origin/main` on the refresh
   path). Full gates not yet run.
 
+## Addendum: #474 — start-page "Build guide" action (branch `feat/474-build-guide-action`)
+
+- **Stored shape (no bump):** `ExperimentalSettings` gains required
+  `designBrief` (default off everywhere: service `DEFAULT_SETTINGS`,
+  mock defaults, and the Experimental section fallback). Stored rows
+  without the leaf merge over the default on read, so no reset. The
+  Settings → Experimental toggle itself ships with #475; until then
+  the flag stays off outside tests.
+- **UI exactly as the approved mockup (`docs/mockups/474/`, states
+  a–g):** PR rows without a review grow a hover/focus-revealed "Build
+  guide" action (quiet small, always visible on touch) in a fixed
+  [badge][main][caret slot] right-aligned action cell; the slot is a
+  fixed 40px reserved on every row when the Design brief flag is on
+  (off: the cell matches the real app exactly). Clicking builds the
+  review exactly as opening the PR would (same ingest path, default
+  Guide persona, automatic pipeline start) and stays on the start
+  page: the row reads "Building…" while the review is opening (also
+  while a retry is in flight), then shows its review tag. Several can
+  start in a row; each is independent; the job queue's per-provider
+  concurrency applies; no batching, no new setting. Reviews appear at
+  once with the "Opening ·" progress line; the #463 chip appears only
+  once jobs exist; a failure shows Retry on its row with the tag on
+  the PR row. With the flag on, no-review rows get the split button
+  and reviewed rows the same compact caret menu ("Build design
+  brief", app `.fmenu` like the Submit/Re-do menus); the menu renders
+  only with a handler (`onBuildDesignBrief` prop, else the
+  `window.__unvibeBuildBrief` test seam #475 phase 2 removes). Branch
+  rows never get the action. The visible label edge lines up with the
+  tag pill's edge (quiet button keeps no right padding in the cell).
+  The author combobox no longer paints a nested bordered box (its
+  field rule beat the generic input rule on specificity).
+- **Evidence:** unit `StartPage.*` (6 files, 77 tests);
+  `e2e/journeys/j474-build-guide.spec.ts` (real service + fake
+  AgentRunner/gh/git: hover reveal + caret absence with the flag
+  off; two builds staying on the page with Opening lines and no
+  chips, then tags; failure with Retry + tag, retry rebuilding;
+  flag on: split + caret menu calling through, caret on every
+  reviewed row, visible-edge alignment ≤1px at 1440 and 960 plus the
+  fixed-column geometry, no branch action, no nested select box);
+  visual-tour frame `start-build-guide-1440-light` (action revealed
+  on a stacked row, badge beside it). Full gates not yet run.
+
 ## Addendum: #475 phase 1 — experimental Design brief (branch `feat/475-design-brief`)
 
 Owner-approved mockup in `docs/mockups/475/` (frames start/startmenu,
