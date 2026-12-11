@@ -203,7 +203,10 @@ if (!started) {
 console.log(`live brief service at ${origin}`);
 
 const out = { task: "test:live:brief", provider: "pi", model: live.model, capUsd: live.capUsd, failures: [] };
-const put = async (patch) => api("PUT", "/api/settings", patch, token);
+const put = async (patch) => {
+  const r = await api("PUT", "/api/settings", patch, token);
+  return { ok: r.code === 200, status: r.code, raw: r.raw, detail: (r.json?.errors ?? [r.raw.slice(0, 200)]).join("; "), body: r.json };
+};
 try {
   // Pin main (Guide persona) + small to the live model (issue #292/#414).
   const get = async () => (await api("GET", "/api/settings", undefined, token)).json;
@@ -215,11 +218,12 @@ try {
   }
   // Design-brief gate on (the pilot exercises the gated path end to end).
   const gate = await put({ experimental: { explainTerms: false, markdownDocs: false, designBrief: true } });
-  if (gate.code !== 200) throw new Error(`gate patch -> ${gate.code}: ${gate.raw.slice(0, 200)}`);
+  if (!gate.ok) throw new Error(`gate patch -> ${gate.status}: ${gate.detail}`);
   // Clone urllib3 through the real clone path (public repo, read-only).
   const added = await api("POST", "/api/repos", { url: "https://github.com/urllib3/urllib3" }, token);
   if (added.code !== 200) throw new Error(`repo add -> ${added.code}: ${added.raw.slice(0, 300)}`);
-  const repo = added.json.repos.find((r) => r.owner === "urllib3" && r.name === "urllib3");
+  // The synthetic demo entry shares owner/name with the real PRs — skip it.
+  const repo = added.json.repos.find((r) => r.owner === "urllib3" && r.name === "urllib3" && r.id !== "demo");
   if (!repo) throw new Error("urllib3 not registered after clone");
   out.repoId = repo.id;
 
@@ -319,7 +323,7 @@ try {
   out.ghWriteAttempts = writes;
   if (writes.length > 0) out.failures.push(`gh write attempts observed: ${writes.slice(0, 3).join(" | ")}`);
 } catch (e) {
-  out.failures.push(e instanceof Error ? e.message : String(e));
+  out.failures.push(e instanceof Error ? `${e.message} :: ${e.stack?.split("\n").slice(0, 4).join(" | ")}` : String(e));
 } finally {
   try {
     child.kill();
