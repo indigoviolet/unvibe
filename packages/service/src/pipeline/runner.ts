@@ -1296,6 +1296,36 @@ export class Pipeline {
               }
               ctx.reportUsage(usage);
               await this.recordUsage(o.reviewId, usage);
+              // Issue #480: briefs share the guide's inline-diagram path
+              // (#130): the same `finalizeInlineBlocks` the reader, concept
+              // and go-deeper fills call — validate + render here, plus
+              // exactly one repair turn on this job's own session when a
+              // diagram fails (same prompt, same caps, no new job). A
+              // failed repair keeps the error-status blocks, as in guides.
+              // Usage: the first turns reported above; the repair turn's
+              // usage is reported by the callback (job) and recorded inside
+              // `repairDiagramsInline` (review totals), so each lands once.
+              if (o.finalizeDiagrams) {
+                const flat = finalCards.flatMap((c) => c.blocks);
+                const finalized = await this.finalizeInlineBlocks(
+                  o.reviewId,
+                  session,
+                  o.signal ?? ctx.signal,
+                  o.diagramCardLabel ??
+                    `Brief: ${finalCards.map((c) => c.title ?? "(untitled)").join(" / ")}`,
+                  flat,
+                  (u) => {
+                    ctx.reportUsage(u);
+                    usage.inputTokens += u.inputTokens;
+                    usage.cachedReadTokens += u.cachedReadTokens;
+                    usage.cachedWriteTokens += u.cachedWriteTokens;
+                    usage.outputTokens += u.outputTokens;
+                  },
+                  (name, detail, extra) => ctx.reportTool(name, detail, extra),
+                  turnHooks(ctx),
+                );
+                finalCards = splitFinalizedBlocks(finalCards, finalized);
+              }
               resolveResult({
                 job: this.opts.jobs.get(enqueued.id) ?? enqueued,
                 text: finalText,
@@ -1352,6 +1382,9 @@ export class Pipeline {
    * single-turn job (parse + validate + repair + usage), with the
    * review's checkout as cwd so the agent can read code to ground
    * claims. The five headings are fixed; anything else fails the stage.
+   * Inline `d2` diagrams go through the guide's shared finalize + one
+   * repair turn (#480, `finalizeDiagrams`): brief diagrams carry no
+   * `diff:` links, which the shared path does not require.
    */
   async enqueueBriefJob(reviewId: string): Promise<Job> {
     const snapshot = this.opts.reviews.getSnapshot(reviewId);
@@ -1388,6 +1421,8 @@ export class Pipeline {
       priority: JOB_PRIORITY.visible,
       dedupeKey: { anchor: "brief", requestKind: "brief", baseVersion: "v1" },
       replay: { kind: "brief" },
+      finalizeDiagrams: true,
+      diagramCardLabel: `Design brief: ${brief.title}`,
     });
     const sections = [
       "The problem",

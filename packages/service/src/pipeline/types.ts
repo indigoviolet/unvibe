@@ -105,6 +105,16 @@ export interface RunSmallOptions {
   annotationId?: string;
   signal?: AbortSignal;
   replay?: { kind: string; key?: string };
+  /**
+   * Issue #480: finalize inline `d2` diagrams after the citation repair,
+   * through the guide's shared `finalizeInlineBlocks` (finalize + exactly
+   * one repair turn on this job's own session, the same caps the guide
+   * fills obey). Opt-in: only brief jobs pass it, so every other
+   * small-model job keeps its previous behaviour unchanged.
+   */
+  finalizeDiagrams?: boolean;
+  /** Card label for the diagram repair prompt (e.g. `Design brief: …`). */
+  diagramCardLabel?: string;
   /** M4: called with the enqueued job once it exists (see above). */
   onJob?: (job: Job) => void;
 }
