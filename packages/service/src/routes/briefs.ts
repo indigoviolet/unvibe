@@ -14,6 +14,9 @@
 import type { FastifyInstance } from "fastify";
 import type {
   BriefContent,
+  BriefExpandPr,
+  BriefExpandResponse,
+  CreateBriefRequest,
   CreateReviewResponse,
   ReviewSnapshot,
   Version,
@@ -41,26 +44,9 @@ export type RegisterBriefsDeps = RouteDeps & BriefsRouteDeps;
 export const BRIEF_MAX_REPOS = 3;
 export const BRIEF_MAX_PRS = 15;
 
-interface BriefPrInput {
-  repoId: string;
-  pr: number;
-}
+type ExpandPr = BriefExpandPr;
 
-interface ExpandPr {
-  pr: number;
-  title: string;
-  state: string;
-  author: string;
-}
-
-interface ExpandResponse {
-  repo: { id: string; owner: string; name: string };
-  prs: ExpandPr[];
-}
-
-interface CreateBriefRequest {
-  prs: BriefPrInput[];
-}
+type ExpandResponse = BriefExpandResponse;
 
 async function ghPrInfo(
   ctx: ServiceContext,

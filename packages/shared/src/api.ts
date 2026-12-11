@@ -812,6 +812,37 @@ export type ReviewResponse = ReviewSnapshot;
 export type CreateReviewResponse = ReviewSnapshot & { reused?: boolean };
 
 /**
+ * Issue #475: `POST /api/briefs` — build a design brief. `prs` is the
+ * confirmed set (stacks already expanded by the confirm screen): 1–15
+ * PRs across 1–3 repos. Answers 202 with the loading brief snapshot;
+ * each PR is pinned at its head when the ingest runs.
+ */
+export interface CreateBriefRequest {
+  prs: { repoId: string; pr: number }[];
+}
+
+export type CreateBriefResponse = CreateReviewResponse;
+
+/** Issue #475: `POST /api/briefs/expand` — one PR expanded to its stack. */
+export interface BriefExpandRequest {
+  repoId: string;
+  pr: number;
+}
+
+export interface BriefExpandPr {
+  pr: number;
+  title: string;
+  state: string;
+  author: string;
+}
+
+export interface BriefExpandResponse {
+  repo: { id: string; owner: string; name: string };
+  /** In stack order, base first (one entry when no stack was found). */
+  prs: BriefExpandPr[];
+}
+
+/**
  * Issue #468: `POST /api/reviews/:id/redo` body. Absent (or this
  * review's own persona id) replaces this review's guide with its own
  * persona. Any other guide-capable persona id creates (or replaces)
