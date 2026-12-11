@@ -524,7 +524,7 @@ test.describe("J349b persona versions", () => {
     // Issue #422: the persona-run frame presses Simplify through the
     // #418 menu, so the Explain-terms gate goes on.
     const gate = await apiJson(svc, "PUT", "/api/settings", {
-      experimental: { explainTerms: true, markdownDocs: false },
+      experimental: { explainTerms: true, markdownDocs: false, designBrief: false },
     });
     expect(gate.status).toBe(200);
   });

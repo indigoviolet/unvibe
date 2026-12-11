@@ -77,6 +77,7 @@ test.describe("L16 Explain terms gate", () => {
     expect((res.json as { experimental: unknown }).experimental).toEqual({
       explainTerms: false,
       markdownDocs: false,
+      designBrief: false,
     });
   });
 
@@ -161,7 +162,7 @@ test.describe("L16 Markdown docs gate", () => {
   async function setDocs(on: boolean): Promise<void> {
     const s = service();
     const res = await apiJson(s, "PUT", "/api/settings", {
-      experimental: { explainTerms: false, markdownDocs: on },
+      experimental: { explainTerms: false, markdownDocs: on, designBrief: false },
     });
     expect(res.status).toBe(200);
   }

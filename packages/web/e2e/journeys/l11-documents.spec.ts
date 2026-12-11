@@ -132,7 +132,7 @@ test.describe("L11 document review", () => {
     svc = await startService(dataDir, { agent: "replay", label: "l11doc" });
     // Issue #422: the document flow needs the Markdown-docs gate on.
     const gate = await apiJson(svc, "PUT", "/api/settings", {
-      experimental: { explainTerms: false, markdownDocs: true },
+      experimental: { explainTerms: false, markdownDocs: true, designBrief: false },
     });
     expect(gate.status).toBe(200);
     const added = await apiJson(svc, "POST", "/api/repos", { path: repoDir });

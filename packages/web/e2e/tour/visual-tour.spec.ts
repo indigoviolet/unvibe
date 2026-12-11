@@ -115,7 +115,7 @@ test.beforeAll(async () => {
   });
   // Issue #422: the documents tour scenes need the Markdown-docs gate on.
   await apiJson(svc.origin, svc.token, "PUT", "/api/settings", {
-    experimental: { explainTerms: false, markdownDocs: true },
+    experimental: { explainTerms: false, markdownDocs: true, designBrief: false },
   });
   reviewId = await createTourReview();
 });

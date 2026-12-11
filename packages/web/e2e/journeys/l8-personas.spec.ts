@@ -345,7 +345,7 @@ test.describe("L8 persona runs on cards", () => {
     svc = await startService(dataDir, { agent: "replay", label: "l8run" });
     // Issue #422: the #418 menu needs the Explain-terms gate on.
     const gate = await apiJson(svc, "PUT", "/api/settings", {
-      experimental: { explainTerms: true, markdownDocs: false },
+      experimental: { explainTerms: true, markdownDocs: false, designBrief: false },
     });
     expect(gate.status).toBe(200);
   });

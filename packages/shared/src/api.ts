@@ -1731,6 +1731,12 @@ export interface ExperimentalSettings {
    * existing doc reviews stay in storage. On: document reviews work.
    */
   markdownDocs: boolean;
+  /**
+   * Design briefs (#474, #475). Off: plain "Build guide" actions and
+   * no caret menus. On: the split button and the reviewed-row caret
+   * menu appear (#475 adds the Settings toggle and confirm screen).
+   */
+  designBrief: boolean;
 }
 
 /** PUT /api/settings accepts a partial update; GET returns full Settings. */

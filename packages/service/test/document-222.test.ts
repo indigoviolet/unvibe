@@ -47,7 +47,7 @@ async function setup(): Promise<{ app: Awaited<ReturnType<typeof createApp>>["ap
     method: "PUT",
     url: "/api/settings",
     headers: AUTH,
-    payload: { experimental: { explainTerms: false, markdownDocs: true } },
+    payload: { experimental: { explainTerms: false, markdownDocs: true, designBrief: false } },
   });
   if (gate.statusCode !== 200) throw new Error(`gate on failed: ${gate.statusCode} ${gate.body}`);
   const added = await app.inject({ method: "POST", url: "/api/repos", headers: AUTH, payload: { path: dir } });
@@ -136,7 +136,7 @@ describe("document reviews (#222)", () => {
       method: "PUT",
       url: "/api/settings",
       headers: AUTH,
-      payload: { experimental: { explainTerms: false, markdownDocs: false } },
+      payload: { experimental: { explainTerms: false, markdownDocs: false, designBrief: false } },
     });
     expect(gate.statusCode).toBe(200);
     const off = await app.inject({ method: "POST", url: "/api/reviews", headers: AUTH, payload });
