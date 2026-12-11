@@ -1,0 +1,15 @@
+HTTPMessage is the first holder of response fields, and HTTPHeaderDict is built from HTTPMessage in `getresponse` [[diff:src-urllib3-connection.py:647-651]]. Some cookie consumers read HTTPMessage directly rather than HTTPHeaderDict, which the code comment gives as the reason to keep HTTPMessage in sync for downstream consumers such as cookie jars [[diff:src-urllib3-connection.py:91-110]]. If unfolding of obs-fold were applied only when building HTTPHeaderDict, HTTPMessage would retain raw CRLF from obs-fold while HTTPHeaderDict did not, so that second reader would still observe and re-emit the raw CRLF from obs-fold that unfolding was meant to remove.
+
+The chosen fix performs unfolding once and then deletes every field from HTTPMessage and re-adds the pairs produced by unfolding in order [[diff:src-urllib3-connection.py:91-110]]. That rebuild preserves the identity of HTTPMessage while making HTTPMessage and HTTPHeaderDict agree on names, order, and duplicates, and the preservation test locks in that HTTPMessage retains order, duplicates, payload, policy, and defects across the rewrite [[diff:test-test_connection.py:226-249]]. The reason for touching every field when only one value contains obs-fold is inferred: rebuilding in order is simpler than patching only changed positions when duplicate names are present, at the cost of deletes plus inserts on every response that contains obs-fold.
+
+Without that rewrite the socket case would diverge: HTTPHeaderDict exposes one space per obs-fold for `Set-Cookie` and other fields [[diff:test-with_dummyserver-test_socketlevel.py:124-137]], while HTTPMessage would still expose raw CRLF for the same `Set-Cookie` containing obs-fold [[diff:test-with_dummyserver-test_socketlevel.py:99-103]]. The test pins the required agreement by asserting identity involving HTTPMessage and that HTTPMessage and HTTPHeaderDict agree on the `Set-Cookie` pair produced by unfolding of obs-fold and on the mixed-whitespace case [[diff:test-with_dummyserver-test_socketlevel.py:139-146]]. The cost is that every response containing obs-fold pays the full delete and re-add; the benefit is that code holding a prior reference to HTTPMessage observes the result of unfolding without needing to consult HTTPHeaderDict.
+
+### Follow-ups
+
+- Hold a reference to HTTPMessage across `getresponse` on a response containing obs-fold: is identity preserved and do HTTPMessage and HTTPHeaderDict agree on every pair?
+- Send duplicate `Set-Cookie` containing obs-fold with differing name case plus many ordinary fields: do HTTPMessage and HTTPHeaderDict keep order and duplicates after unfolding of obs-fold?
+- Drive cookie-jar extraction from HTTPMessage versus HTTPHeaderDict on a response containing obs-fold in `Set-Cookie`: does the next request still carry raw CRLF from obs-fold in either path?
+
+```json
+{"title": "Why rewrite the HTTPMessage"}
+```

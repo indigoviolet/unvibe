@@ -1,0 +1,165 @@
+{
+  "channel": "preview/main-rc",
+  "version": "0.0.25-preview.main-rc.48ec533",
+  "previousVersion": "0.0.25",
+  "commit": "48ec5337ffbcbfa7ede802b11c3897be1bb30f08",
+  "previousCommit": "v0.0.25",
+  "dataFormat": 14,
+  "previousDataFormat": 13,
+  "dataResetNeeded": true,
+  "generatedAt": "2026-12-11T09:48:16.163Z",
+  "items": [
+    {
+      "number": 483,
+      "title": "Brief confirm rows follow the start page row rules",
+      "summary": "Brief confirm rows now follow the start-page row rules: no repeated owner/name prefix on each PR row (the repo heading already says it), the stack badge sits inline on the meta line right after #N, and the right side holds only Remove.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/483",
+      "whatChanged": "Brief confirm rows now follow the start-page row rules: no repeated owner/name prefix on each PR row (the repo heading already says it), the stack badge sits inline on the meta line right after #N, and the right side holds only Remove.",
+      "whatToTry": "Start a design brief from a stacked PR, paste a companion PR URL, and check that each row reads \"#N [badge] · author · state\" with only Remove on the right; remove PRs down to a lone one."
+    },
+    {
+      "number": 479,
+      "title": "Guide and brief pages: default 50/50 split with the source pane",
+      "summary": "Guide and design-brief pages open with the guide column and the source pane split 50/50 at every window width (the source pane used to take about 60% at 960px, squeezing the guide). Dragging the divider works as before and a width you drag sticks; a dragged width is fitted to a narrower window without being forgotten. Card headings no longer wrap early: the hidden card actions stop reserving space beside the title.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/479",
+      "whatChanged": "Guide and design-brief pages open with the guide column and the source pane split 50/50 at every window width (the source pane used to take about 60% at 960px, squeezing the guide). Dragging the divider works as before and a width you drag sticks; a dragged width is fitted to a narrower window without being forgotten. Card headings no longer wrap early: the hidden card actions stop reserving space beside the title.",
+      "whatToTry": "Open a guide at a narrow window (about 960px wide): guide and source each take half. Drag the divider, reload: your width stays. Make the window narrower: the guide column never gets crushed.",
+      "caveats": "Everyone gets the even split once, including existing installs (the saved width moved to a new key); drag again if you preferred a different width. Full gates not yet run."
+    },
+    {
+      "number": 481,
+      "title": "Brief confirm: show the limits counter only when a limit is hit, in red",
+      "summary": "The design-brief confirm screen hides the \"N of M PRs · N of M repos\" counter until a limit is reached; at or over a limit the counter and the over-limit message show in red.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/481",
+      "whatChanged": "The design-brief confirm screen hides the \"N of M PRs · N of M repos\" counter until a limit is reached; at or over a limit the counter and the over-limit message show in red.",
+      "whatToTry": "Open Build design brief on a stacked PR: the footer shows just Build brief and Cancel. Add companion stacks until you hit the repo or PR limit: the counter appears in red.",
+      "caveats": "Full gates not yet run."
+    },
+    {
+      "number": 482,
+      "title": "Design briefs: PR references always link to the PR",
+      "summary": "Design briefs link every PR they mention. Each PR in the brief's source material now carries its ready-to-use link, and the brief prompt says every PR mention (including bold list lead-ins in The arc of the PRs) is a Markdown link, never a bare #N.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/482",
+      "whatChanged": "Design briefs link every PR they mention. Each PR in the brief's source material now carries its ready-to-use link, and the brief prompt says every PR mention (including bold list lead-ins in The arc of the PRs) is a Markdown link, never a bare #N.",
+      "whatToTry": "Build a design brief over a stack and read The arc of the PRs: each PR named there links to its GitHub page.",
+      "caveats": "Tracked prompt trial (docs/prompt-tweaks.md; one revertable commit). Briefs built before this keep their text. Full gates not yet run."
+    },
+    {
+      "number": 478,
+      "title": "Flake: l10-recovery remove-while-building waits for Confirmed under load",
+      "summary": "Removing a review that is still building now shows the same \"Confirmed\" flash as any other remove. A background refresh of the start page could drop the row before the flash; the row now stays until the removal is applied.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/478",
+      "whatChanged": "Removing a review that is still building now shows the same \"Confirmed\" flash as any other remove. A background refresh of the start page could drop the row before the flash; the row now stays until the removal is applied.",
+      "whatToTry": "Start building a guide, then Remove its row under Reviews while it reads Building…: the pill flashes Confirmed and the row goes away.",
+      "caveats": "Full gates not yet run."
+    },
+    {
+      "number": 480,
+      "title": "Design briefs share the guide's d2 diagram repair",
+      "summary": "Design briefs now check and repair their diagrams the same way guides do: a diagram that fails to render gets one repair turn on the brief's own session (same prompt and limits as guides), instead of showing the error state straight away.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/480",
+      "whatChanged": "Design briefs now check and repair their diagrams the same way guides do: a diagram that fails to render gets one repair turn on the brief's own session (same prompt and limits as guides), instead of showing the error state straight away.",
+      "whatToTry": "Build a design brief over a multi-PR change; any diagram in it renders, and a broken one is repaired once before falling back to the error state.",
+      "caveats": "Briefs built before this keep their stored diagrams. Full gates not yet run."
+    },
+    {
+      "number": 475,
+      "title": "Experimental: Design brief, a retrospective guide across a PR stack",
+      "summary": "Experimental: Design brief. Turn it on in Settings → Experimental → Design brief. On the start page, the caret next to a PR's Build guide action (or next to its review tag) opens a menu with \"Build design brief\". It leads to a confirm screen listing that PR's whole stack in order, base first. You can remove PRs, or paste a companion PR URL from another repo; that repo's stack is added and the repo is cloned if needed. The limit is 3 repos and 15 PRs. Build brief writes one five-section document for the set: The problem, The proposed solution, Decisions made along the way, User-facing consequences, and The arc of the PRs. It cites the PRs and code it is built from. The brief opens as its own page, with the pinned PRs in the right pane, and appears under Reviews with a \"brief\" tag. Ask and Explain work on it as on a guide. A brief is never a PR's default review, has no Submit, and is pinned to the heads it was built from. Polish: the brief title no longer has a \"Design brief · …\" line or a PR/repo count under it; the right pane drops the Files tab and lists the PRs with the same rows as the start page (grouped by repo, with Build guide, Building… and the review tag), and the repo#N ref opens the PR on GitHub. On the start page, PR state, decision and stack badges sit on each row's top line, and Reviews rows for the selected repo drop the repeated repo name.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/475",
+      "whatChanged": "Experimental: Design brief. Turn it on in Settings → Experimental → Design brief. On the start page, the caret next to a PR's Build guide action (or next to its review tag) opens a menu with \"Build design brief\". It leads to a confirm screen listing that PR's whole stack in order, base first. You can remove PRs, or paste a companion PR URL from another repo; that repo's stack is added and the repo is cloned if needed. The limit is 3 repos and 15 PRs. Build brief writes one five-section document for the set: The problem, The proposed solution, Decisions made along the way, User-facing consequences, and The arc of the PRs. It cites the PRs and code it is built from. The brief opens as its own page, with the pinned PRs in the right pane, and appears under Reviews with a \"brief\" tag. Ask and Explain work on it as on a guide. A brief is never a PR's default review, has no Submit, and is pinned to the heads it was built from. Polish: the brief title no longer has a \"Design brief · …\" line or a PR/repo count under it; the right pane drops the Files tab and lists the PRs with the same rows as the start page (grouped by repo, with Build guide, Building… and the review tag), and the repo#N ref opens the PR on GitHub. On the start page, PR state, decision and stack badges sit on each row's top line, and Reviews rows for the selected repo drop the repeated repo name.",
+      "whatToTry": "Turn the setting on, open the caret on a stacked PR, check the confirm screen lists the whole stack, and build the brief. Read whether it explains the change as a design (the problem before the PRs, then the solution and its decisions), not as a code review. Open a brief: the right pane lists its PRs grouped by repo; hover one without a review and click Build guide — it reads Building…, then shows its review tag, and you stay on the brief.",
+      "caveats": "Experimental and off by default. A brief does not update when its PRs get new commits; build a new one."
+    },
+    {
+      "number": 477,
+      "title": "Writing guidance: lead with motivation, not code inventories",
+      "summary": "Guides, briefs and concept pages are told to lead with why a change exists, never an inventory of the files or functions it adds, and to cover the angles a reviewer needs (user-facing impact, trade-offs, correctness and failure modes, why a refactor was needed, blast radius and tricky assumptions), without narrating call graphs. Plotline names and one-line descriptions state the capability or behaviour change, not the code touched.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/477",
+      "whatChanged": "Guides, briefs and concept pages are told to lead with why a change exists, never an inventory of the files or functions it adds, and to cover the angles a reviewer needs (user-facing impact, trade-offs, correctness and failure modes, why a refactor was needed, blast radius and tricky assumptions), without narrating call graphs. Plotline names and one-line descriptions state the capability or behaviour change, not the code touched.",
+      "whatToTry": "Build a new guide on a PR and read the plotline descriptions and the first sentences of each card: they should say what changes and why before naming code.",
+      "caveats": "Tracked prompt trial (docs/prompt-tweaks.md; one revertable commit). Existing guides keep their old text until rebuilt; persona forks of the guide instructions keep the old wording until re-forked. Full gates not yet run."
+    },
+    {
+      "number": 476,
+      "title": "Briefs share the guide's writing craft; exact citation links",
+      "summary": "Design briefs now follow the same writing guidance as guides (one shared source): scannable lists, precise technical terms, grounding (an inferred rationale is labelled as inferred), background and worked-example blocks, compact tables and diagrams. Brief citations link to the real PR (no more placeholder owner/name links), briefs carry the same access policy as guides (never post to GitHub), and the brief title never starts with \"Design brief:\".",
+      "url": "https://github.com/indigoviolet/unvibe/issues/476",
+      "whatChanged": "Design briefs now follow the same writing guidance as guides (one shared source): scannable lists, precise technical terms, grounding (an inferred rationale is labelled as inferred), background and worked-example blocks, compact tables and diagrams. Brief citations link to the real PR (no more placeholder owner/name links), briefs carry the same access policy as guides (never post to GitHub), and the brief title never starts with \"Design brief:\".",
+      "whatToTry": "Build a design brief (Settings → Experimental → Design brief, then the ▾ on a PR row): PR citations open the right PRs, sections use lists where they enumerate things, and the title has no \"Design brief:\" prefix. Settings → Prompts previews the brief template with the shared writing rules expanded.",
+      "caveats": "Prompt wording is a tracked trial (docs/prompt-tweaks.md; one revertable commit). If you have forked the guide instructions for a persona, your fork keeps the old wording until you re-fork or merge it (the drift warning flags it). Full gates not yet run."
+    },
+    {
+      "number": 474,
+      "title": "Start page: Build guide action on PR rows without a review",
+      "summary": "PR rows on the start page get a \"Build guide\" action. Hover a PR row that has no review yet and a Build guide button appears at its right; clicking it starts the guide exactly as opening the PR would, but you stay on the start page. The row reads \"Building…\" while the review opens, then shows its review tag. You can start several at once. If opening fails, the PR row shows its review tag and the review's row under Reviews offers Retry; the PR row reads Building… again while the retry runs. Row actions now sit in fixed columns (stack badge, then the review tag or Build guide), so they line up on every row. The author filter's double box is fixed. Follow-up: the stack badge and PR state/decision badges now sit left of the action and never overlap it. Build guide is a tight bordered button; with Design brief on it is one split button [ Build guide | ▾ ] (the ▾ half opens the menu), and reviewed rows get a compact ▾ right beside their review tag. Button, caret and menu item share one font size and the menu opens flush under the caret. In the Reviews list, PR badges sit at the row's right edge.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/474",
+      "whatChanged": "PR rows on the start page get a \"Build guide\" action. Hover a PR row that has no review yet and a Build guide button appears at its right; clicking it starts the guide exactly as opening the PR would, but you stay on the start page. The row reads \"Building…\" while the review opens, then shows its review tag. You can start several at once. If opening fails, the PR row shows its review tag and the review's row under Reviews offers Retry; the PR row reads Building… again while the retry runs. Row actions now sit in fixed columns (stack badge, then the review tag or Build guide), so they line up on every row. The author filter's double box is fixed. Follow-up: the stack badge and PR state/decision badges now sit left of the action and never overlap it. Build guide is a tight bordered button; with Design brief on it is one split button [ Build guide | ▾ ] (the ▾ half opens the menu), and reviewed rows get a compact ▾ right beside their review tag. Button, caret and menu item share one font size and the menu opens flush under the caret. In the Reviews list, PR badges sit at the row's right edge.",
+      "whatToTry": "On the start page, hover a PR without a review and click Build guide on two rows in a row. Both read Building…, then show their review tags, and the page never leaves the list. Also hover a stacked PR that is Approved: stack badge, badges and the Build guide button sit side by side with no overlap. With Settings → Experimental → Design brief on, hover the row again for the split button and open its ▾ menu.",
+      "caveats": "Branch rows have no Build guide action (by design)."
+    },
+    {
+      "number": 468,
+      "title": "Guide personas: duplicate the Guide persona, separate review per guide persona",
+      "summary": "Guide personas. In Settings → Personas, Duplicate on the Guide (or any guide persona) makes a new guide persona with the same model, effort, writing style and Focus, under a new name, colour and emoji. Guide personas have a new Focus field: what this guide looks for and prioritises. It goes into every guide step; left empty, nothing changes. From a review's Re-do menu, \"Re-do with <persona>\" makes that persona's own review of the PR, pinned to the same commit; the original stays as it is, and doing it again replaces that persona's earlier review. Opening a PR, links, lists and the extension still go to the Guide's review. On the start page and in the review bar, a non-default review shows only its persona's emoji (hover for the name). Deleting a guide persona keeps its reviews (shown with 👻); they use the Guide from then on. The Default guide setting is gone: the default review is always the Guide. In Settings → Personas the coloured dot before each persona is gone (the coloured left border stays), and the Edit, Duplicate and Delete buttons sit in fixed columns so they line up on every row.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/468",
+      "whatChanged": "Guide personas. In Settings → Personas, Duplicate on the Guide (or any guide persona) makes a new guide persona with the same model, effort, writing style and Focus, under a new name, colour and emoji. Guide personas have a new Focus field: what this guide looks for and prioritises. It goes into every guide step; left empty, nothing changes. From a review's Re-do menu, \"Re-do with <persona>\" makes that persona's own review of the PR, pinned to the same commit; the original stays as it is, and doing it again replaces that persona's earlier review. Opening a PR, links, lists and the extension still go to the Guide's review. On the start page and in the review bar, a non-default review shows only its persona's emoji (hover for the name). Deleting a guide persona keeps its reviews (shown with 👻); they use the Guide from then on. The Default guide setting is gone: the default review is always the Guide. In Settings → Personas the coloured dot before each persona is gone (the coloured left border stays), and the Edit, Duplicate and Delete buttons sit in fixed columns so they line up on every row.",
+      "whatToTry": "Duplicate the Guide and give the copy a Focus such as \"Concurrency and thread safety\". Open a review, choose Re-do guide ▸ Re-do with that persona, and compare its cards with the original review's from the start page.",
+      "caveats": "DATA RESET NEEDED: stored data changed (data format 14). Existing installs show the reset notice; use Reset (the old data dir is moved aside, not deleted). The seeded emoji for the Guide (🧭) and Second opinion (🔍) appear only with fresh data."
+    },
+    {
+      "number": 473,
+      "title": "Shorter data-format reset notice",
+      "summary": "The full-page data-format reset notice is shorter: \"Reset needed\", one line saying which format your data is and which this version reads, a \"Reset and start fresh\" button with \"Old data is moved aside, not deleted.\" under it, and below a rule a way back: the `unvibe update <channel>` command with Copy, or a \"Go back to <channel>\" button when the previous channel is known. Reset and go-back work as before.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/473",
+      "whatChanged": "The full-page data-format reset notice is shorter: \"Reset needed\", one line saying which format your data is and which this version reads, a \"Reset and start fresh\" button with \"Old data is moved aside, not deleted.\" under it, and below a rule a way back: the `unvibe update <channel>` command with Copy, or a \"Go back to <channel>\" button when the previous channel is known. Reset and go-back work as before.",
+      "whatToTry": "Installing this preview over existing data shows the new notice (data format 14)."
+    },
+    {
+      "number": 472,
+      "title": "Version channels: status as a toast, data-reset as an icon, no debug pill",
+      "summary": "Settings → Version channels is tidier. Switching channel now shows its status (\"Switching to <channel>… The service is restarting. This page reloads when it is back.\") as a toast that stays up until the page reloads, instead of a line under the list. A failed switch replaces it with an error toast. A channel that needs a data reset shows a small warning icon in its row instead of a separate line; hover it for the full text. The release-debug row no longer has a \"debug\" pill.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/472",
+      "whatChanged": "Settings → Version channels is tidier. Switching channel now shows its status (\"Switching to <channel>… The service is restarting. This page reloads when it is back.\") as a toast that stays up until the page reloads, instead of a line under the list. A failed switch replaces it with an error toast. A channel that needs a data reset shows a small warning icon in its row instead of a separate line; hover it for the full text. The release-debug row no longer has a \"debug\" pill.",
+      "whatToTry": "Open Settings → Version, hover the warning icon on a channel with a newer data format, then switch channel and watch the toast."
+    },
+    {
+      "number": 471,
+      "title": "Branch reviews (no PR): diff may use a stale local default branch",
+      "summary": "A branch review (no PR) no longer shows changes that belong to the default branch. Opening or refreshing a branch review fetched only the branch, so in some clones the default branch it is compared against stayed out of date and its newer commits leaked into the diff. Unvibe now fetches the default branch into the copy it compares against before working out where the branch started, on first open and on Refresh.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/471",
+      "whatChanged": "A branch review (no PR) no longer shows changes that belong to the default branch. Opening or refreshing a branch review fetched only the branch, so in some clones the default branch it is compared against stayed out of date and its newer commits leaked into the diff. Unvibe now fetches the default branch into the copy it compares against before working out where the branch started, on first open and on Refresh.",
+      "whatToTry": "Open a review of a local branch whose default branch has moved on since you last pulled. The diff should show only the branch's own commits."
+    },
+    {
+      "number": 469,
+      "title": "On-demand tour frames broken: hide-level (#325) counts and since (#351) hunks",
+      "summary": "On-demand tour frames broken: hide-level (#325) counts and since (#351) hunks",
+      "url": "https://github.com/indigoviolet/unvibe/issues/469"
+    },
+    {
+      "number": 470,
+      "title": "Opening a PR can show a diff far bigger than the PR (stale or missing base ref)",
+      "summary": "A PR review no longer shows a diff much larger than the PR. In some clones the PR's base branch was fetched without updating the copy the diff is compared against, so the diff could be taken against an old base and pick up unrelated commits. The base is now always fetched into that copy, on first open and on Refresh. After building the diff, Unvibe compares its file and line counts with GitHub's. If they disagree by a lot, it fetches the base again and retries once. If they still disagree, a note above the Diff tab's files toolbar says so (\"This diff doesn't match GitHub's: N files here, M on GitHub. It may include changes that aren't part of this PR.\"). The note belongs to that version only.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/470",
+      "whatChanged": "A PR review no longer shows a diff much larger than the PR. In some clones the PR's base branch was fetched without updating the copy the diff is compared against, so the diff could be taken against an old base and pick up unrelated commits. The base is now always fetched into that copy, on first open and on Refresh. After building the diff, Unvibe compares its file and line counts with GitHub's. If they disagree by a lot, it fetches the base again and retries once. If they still disagree, a note above the Diff tab's files toolbar says so (\"This diff doesn't match GitHub's: N files here, M on GitHub. It may include changes that aren't part of this PR.\"). The note belongs to that version only.",
+      "whatToTry": "Open a PR whose base branch has moved on since you last fetched it. The Diff tab should list the same files as GitHub's Files changed tab, with no note.",
+      "caveats": "Branch reviews (no PR) aren't covered yet (tracked separately). No GitHub-count check is possible there."
+    },
+    {
+      "number": 466,
+      "title": "PR description tab hosts comments, Outbox and Submit; PR-level comments; submit with or without a review (mockup first)",
+      "summary": "Submitting moves into a Submit tab in the PR pane, after PR description and Diff. Its label shows how many inline comments are pending. The tab holds one comment box (the review text), then a compact list of your pending inline comments: click one to jump to it, or use the trash icon to delete it. Then a \"Submit review\" menu: Comment, Approve or Request changes. Picking one posts a single review with your text and every pending inline comment. A top-level conversation comment is never posted. The review bar's top right now shows just a comment icon and the count; clicking it opens the tab. The old Comments menu and Submit panel are gone. The right pane and its divider now fill the window height on every tab.",
+      "url": "https://github.com/indigoviolet/unvibe/issues/466",
+      "whatChanged": "Submitting moves into a Submit tab in the PR pane, after PR description and Diff. Its label shows how many inline comments are pending. The tab holds one comment box (the review text), then a compact list of your pending inline comments: click one to jump to it, or use the trash icon to delete it. Then a \"Submit review\" menu: Comment, Approve or Request changes. Picking one posts a single review with your text and every pending inline comment. A top-level conversation comment is never posted. The review bar's top right now shows just a comment icon and the count; clicking it opens the tab. The old Comments menu and Submit panel are gone. The right pane and its divider now fill the window height on every tab.",
+      "whatToTry": "Leave two inline comments in the diff, click the comment icon at the top right, type a short note, then Submit review > Approve. One review with your note and both comments should appear on the PR. With nothing pending and an empty box, the button is disabled.",
+      "caveats": "If GitHub refuses the post, a banner says so and nothing is lost. Retry opens the same menu, so you can pick the review type again."
+    },
+    {
+      "number": 467,
+      "title": "test:affected missed start-page journeys when StartPage.tsx and ReviewSummary changed",
+      "summary": "test:affected missed start-page journeys when StartPage.tsx and ReviewSummary changed",
+      "url": "https://github.com/indigoviolet/unvibe/issues/467"
+    }
+  ]
+}
