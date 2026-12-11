@@ -52,9 +52,9 @@ async function ghPrInfo(
   ctx: ServiceContext,
   repoPath: string,
   pr: number,
-): Promise<{ title: string; state: string; author: string } | null> {
+): Promise<{ title: string; state: string; author: string; headRef: string; baseRef: string } | null> {
   try {
-    const res = await runGh(ctx.runner, ["pr", "view", String(pr), "--json", "number,title,state,author"], {
+    const res = await runGh(ctx.runner, ["pr", "view", String(pr), "--json", "number,title,state,author,headRefName,baseRefName"], {
       args: ["pr", "view", String(pr)],
       cwd: repoPath,
     });
@@ -64,12 +64,16 @@ async function ghPrInfo(
       title?: string;
       state?: string;
       author?: { login?: string };
+      headRefName?: string;
+      baseRefName?: string;
     };
     if (typeof json.title !== "string") return null;
     return {
       title: json.title,
       state: typeof json.state === "string" ? json.state : "",
       author: json.author?.login ?? "",
+      headRef: typeof json.headRefName === "string" ? json.headRefName : "",
+      baseRef: typeof json.baseRefName === "string" ? json.baseRefName : "",
     };
   } catch {
     return null;
@@ -89,10 +93,14 @@ export async function registerBriefs(
     const repo = ctx.repos.get(body.repoId);
     if (!repo) return reply.code(404).send({ error: "unknown repo" });
     let members: { number: number; title: string }[] = [{ number: body.pr, title: "" }];
+    let stackSource: "native" | "inferred" = "inferred";
     try {
       const stacks = await fetchRepoStacks(ctx.runner, repo);
       const info = stacks[body.pr];
-      if (info && info.members.length > 0) members = info.members.map((m) => ({ number: m.number, title: m.title }));
+      if (info && info.members.length > 0) {
+        members = info.members.map((m) => ({ number: m.number, title: m.title }));
+        stackSource = info.source;
+      }
     } catch {
       // Best effort: fall through to the one-PR set.
     }
@@ -104,6 +112,9 @@ export async function registerBriefs(
         title: info?.title ?? m.title ?? `PR #${m.number}`,
         state: info?.state ?? "",
         author: info?.author ?? "",
+        ...(info?.headRef ? { headRef: info.headRef } : {}),
+        ...(info?.baseRef ? { baseRef: info.baseRef } : {}),
+        stackSource,
       });
     }
     const out: ExpandResponse = {

@@ -126,6 +126,7 @@ export function ReviewBar({
   // N PRs · M repos) instead of a PR link, and never pulls, explains
   // changes, re-does or submits — the set stays pinned.
   const brief = snapshot && isBriefReview(snapshot) ? snapshot.brief : null;
+  const briefRepoCount = brief ? new Set(brief.prs.map((p) => `${p.owner}/${p.name}`)).size : 0;
   // Refresh on open: a cheap fetch-and-compare, no agent time (PRD §8).
   // A no-op for reviews with no git source (demo) or document reviews.
   // Check-only: new commits are picked up into the snapshot (never
@@ -213,7 +214,7 @@ export function ReviewBar({
             <span className="prtag">brief</span>
             <span className="hint">
               {brief.prs.length} PR{brief.prs.length === 1 ? "" : "s"} ·{" "}
-              {new Set(brief.prs.map((p) => `${p.owner}/${p.name}`)).size} repos
+              {briefRepoCount} repo{briefRepoCount === 1 ? "" : "s"}
             </span>
           </span>
         ) : isDocument ? (

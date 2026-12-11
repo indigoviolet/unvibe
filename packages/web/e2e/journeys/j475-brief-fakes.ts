@@ -56,6 +56,28 @@ export function makeStackRepo(
   return { dir };
 }
 
+/**
+ * Fake `git` (issue #475): `ls-remote` is answered like #474's fake so
+ * the readiness probe stays clean (no offline banner); fetch fails
+ * offline; everything else delegates to the real binary.
+ */
+export function writeFakeGitBrief(binDir: string, realGit: string, headSha: string): void {
+  const script = `#!/bin/sh
+case "$1" in
+  fetch)
+    echo "fake git: fetch stubbed offline (e2e)" >&2
+    exit 1
+    ;;
+esac
+case "$*" in
+  # Readiness git check: answer the probe so the page stays clean.
+  *ls-remote*) printf "${headSha}\tHEAD\n"; exit 0 ;;
+esac
+exec "${realGit}" "$@"
+`;
+  writeFileSync(path.join(binDir, "git"), script, { mode: 0o755 });
+}
+
 export interface BriefFakePr {
   number: number;
   title: string;

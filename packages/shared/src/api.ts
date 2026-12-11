@@ -834,6 +834,12 @@ export interface BriefExpandPr {
   title: string;
   state: string;
   author: string;
+  /** Head branch name, when known (for the stack popover). */
+  headRef?: string;
+  /** Base ref name, when known. */
+  baseRef?: string;
+  /** Stack source ("native" from GitHub, "inferred" from branch links). */
+  stackSource?: "native" | "inferred";
 }
 
 export interface BriefExpandResponse {

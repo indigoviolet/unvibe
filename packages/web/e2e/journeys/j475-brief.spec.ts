@@ -29,7 +29,7 @@ import {
   realGitPath,
   writeFakeShell,
 } from "./journey-helpers.js";
-import { writeFakeGitNoFetch } from "./j443-related-fakes.js";
+import { writeFakeGitBrief } from "./j475-brief-fakes.js";
 import { BRIEF_FAKE_PRS, makeStackRepo, writeFakeGhBrief } from "./j475-brief-fakes.js";
 
 test.use({ channel: "chromium" });
@@ -86,7 +86,7 @@ test.beforeAll(async () => {
       42: oid(repoBDir, "cli-42"),
     },
   );
-  writeFakeGitNoFetch(fakeBin, realGitPath());
+  writeFakeGitBrief(fakeBin, realGitPath(), execSync("git rev-parse main", { cwd: repoADir, encoding: "utf8" }).trim());
   const fakeShell = writeFakeShell(fakeBin);
   svc = await startService(dataDir, {
     agent: "replay",

@@ -10,11 +10,12 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { parseOpenPrUrl } from "@unvibe/shared";
-import type { BriefExpandPr } from "@unvibe/shared";
+import { parseOpenPrUrl, stackColorIndex } from "@unvibe/shared";
+import type { BriefExpandPr, PrStackInfo } from "@unvibe/shared";
 import { api, friendlyError } from "../api/client.js";
 import { ScreenTopBar } from "../shell/ScreenTopBar.js";
 import { Button, Card } from "../ui/index.js";
+import { StackBadge } from "../start/StackBadge.js";
 
 interface ConfirmPr extends BriefExpandPr {
   /** The entry PR the confirm screen started from. */
@@ -24,6 +25,25 @@ interface ConfirmPr extends BriefExpandPr {
 interface ConfirmGroup {
   repo: { id: string; owner: string; name: string };
   prs: ConfirmPr[];
+}
+
+/** Stack info for the confirm rows' badge pill (stack order, base first). */
+function stackInfoFor(group: ConfirmGroup, pr: number): PrStackInfo {
+  const root = group.prs[0]?.pr ?? pr;
+  return {
+    position: group.prs.findIndex((p) => p.pr === pr) + 1,
+    size: group.prs.length,
+    rootNumber: root,
+    colorIndex: stackColorIndex(`${group.repo.owner}/${group.repo.name}#${root}`),
+    source: group.prs[0]?.stackSource ?? "inferred",
+    members: group.prs.map((p) => ({
+      number: p.pr,
+      title: p.title || `PR #${p.pr}`,
+      headRefName: p.headRef ?? "",
+      baseRefName: p.baseRef ?? "",
+    })),
+    baseRefName: group.prs[0]?.baseRef ?? "",
+  };
 }
 
 const MAX_PRS = 15;
@@ -224,7 +244,7 @@ export function BriefConfirmPage(): React.JSX.Element {
                               >
                                 #{p.pr}
                               </a>{" "}
-                              · {p.author || "unknown"} · {p.state || "unknown"}
+                              · {p.author || "unknown"} · {(p.state || "unknown").toLowerCase()}
                               {p.startedHere ? (
                                 <>
                                   {" · "}<span className="hint">started here</span>
@@ -236,9 +256,11 @@ export function BriefConfirmPage(): React.JSX.Element {
                             </button>
                           </div>
                           <div className="frow" style={{ gap: 6, alignItems: "center", flex: "none" }}>
-                            <span className="hint" aria-label={`Stack position ${i + 1} of ${g.prs.length}`}>
-                              {i + 1}/{g.prs.length}
-                            </span>
+                            <StackBadge
+                              info={stackInfoFor(g, p.pr)}
+                              currentNumber={p.pr}
+                              onOpenPr={() => {}}
+                            />
                             <Button
                               variant="quiet"
                               size="sm"

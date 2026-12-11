@@ -50,8 +50,7 @@ export function BriefSourcePane({ brief }: { brief: BriefContent }): React.JSX.E
         <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13, padding: "0 var(--space-4) 40px" }}>
           {brief.prs.map((p) => (
             <div key={`${p.repoId}#${p.prNumber}`}>
-              <a href={`https://github.com/${p.owner}/${p.name}/pull/${p.prNumber}`}>
-                {p.owner}/{p.name}#{p.prNumber}
+              <a className="brief-ref" href={`https://github.com/${p.owner}/${p.name}/pull/${p.prNumber}`}>                {p.owner}/{p.name}#{p.prNumber}
               </a>
               <div className="hint">{p.title}</div>
               <div className="hint">
