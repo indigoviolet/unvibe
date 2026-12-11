@@ -977,18 +977,24 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
 .ci[data-testid^="session-"] .uic-idlehold { opacity: 0; transition: opacity .15s; }
 .ci[data-testid^="session-"]:hover .uic-idlehold, .ci[data-testid^="session-"]:focus-within .uic-idlehold { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .ci[data-testid^="session-"] .uic-idlehold { transition: none; } }
-/* #474 PR-row action cell: fixed [badge][main][caret] columns, so tags,
-   buttons and carets line up vertically across rows. The badge slot
-   collapses when empty (#475 fills it); slot-main content is
-   right-aligned so every main shares the caret slot's left edge; the
-   caret slot keeps its width whether the caret shows or not. The tag
-   and Building… are always visible; only the Build guide button and
-   the caret hide until hover or focus (always visible on touch). The
-   quiet button keeps no right padding in the cell, so the VISIBLE label
-   edge lines up with the tag pill's edge (not just the boxes).
+/* #474 PR-row action cell: fixed [stack badge][PR badges][main][caret]
+   columns, so tags, buttons and carets line up vertically across rows.
+   The stack-badge and PR-badges slots sit LEFT of the fixed-width main
+   slot and each collapses when empty, so a stack badge plus PR
+   state/decision icons can never overlap the main action. slot-main
+   holds ONLY the main action (Build guide button, review tag or
+   Building…), is fixed at 76px measured for the quiet-sm "Build guide"
+   button alone, and is right-aligned so every main shares the caret
+   slot's left edge; the caret slot keeps its width whether the caret
+   shows or not. The tag and Building… are always visible; only the
+   Build guide button and the caret hide until hover or focus (always
+   visible on touch). The quiet button keeps no right padding in the
+   cell, so the VISIBLE label edge lines up with the tag pill's edge
+   (not just the boxes).
    Widths are measured (quiet-sm Build guide button / icon caret, real
    fonts): changing the button content or icon must re-measure. */
-.action-cell .slot-badge:empty { display: none; }
+.action-cell .slot-badge:empty, .action-cell .slot-prbadges:empty { display: none; }
+.action-cell .slot-prbadges { display: inline-flex; align-items: center; flex: none; }
 .action-cell .slot-main { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; width: 76px; }
 .action-cell .slot-main .ui-btn[data-variant="quiet"] { padding-right: 0; border-right-width: 0; }
 .action-cell .slot-caret { width: 42px; display: inline-flex; justify-content: flex-end; position: relative; }

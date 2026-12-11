@@ -2791,11 +2791,11 @@ function ChangeRow({
         ) : null}
       </div>
       {/* #474: PR rows always carry the fixed action cell
-          ([badge][main][caret]) so tags, buttons and carets line up
-          across rows. Branch rows are out of scope and keep the legacy
-          cell. The review tag and Building… are always visible; only the
-          Build guide button and the caret hide until hover or focus
-          (always visible on touch). */}
+          ([stack badge][PR badges][main][caret]) so tags, buttons and
+          carets line up across rows. Branch rows are out of scope and
+          keep the legacy cell. The review tag and Building… are always
+          visible; only the Build guide button and the caret hide until
+          hover or focus (always visible on touch). */}
       {c.kind === "pr" ? (
         <div className="frow action-cell" style={{ gap: 4, alignItems: "center" }}>
           <span className="slot-badge">
@@ -2803,11 +2803,16 @@ function ChangeRow({
               <StackBadge info={stackInfo} currentNumber={c.prNumber} onOpenPr={onOpenStackPr} />
             ) : null}
           </span>
-          {/* Right-aligned mains share one right edge (the queue note:
-              the tag pill and the button LABEL line up, not the boxes).
-              PR state/decision icons ride left of the main content. */}
-          <span className="slot-main">
+          {/* The stack badge and the PR state/decision icons sit LEFT of
+              the fixed-width main slot, each collapsing when empty, so
+              neither can overflow onto the other. The main slot holds
+              ONLY the main action, right-aligned at a fixed width
+              measured for "Build guide" alone (the queue note: the tag
+              pill and the button LABEL share one right edge). */}
+          <span className="slot-prbadges">
             <PrBadges prState={c.prState} reviewDecision={c.reviewDecision} />
+          </span>
+          <span className="slot-main">
             {buildingThis ? (
               <span className="hint">Building…</span>
             ) : c.reviewId ? (
