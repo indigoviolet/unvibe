@@ -104,20 +104,28 @@ const prRow = (t) => rowsWithTitle(prBlock, t)[0];
 const TAG_MAIN = '<span class="prtag">review</span>';
 const BUILD_MAIN = '<button type="button" data-variant="quiet" data-size="sm" class="ui-btn">Build guide</button>';
 const BUSY_MAIN = '<span class="hint">Building&hellip;</span>';
-function actionCell(mainHtml, caret) {
+function actionCell(mainHtml, caret, revealMain) {
+  // Visibility contract: the review tag and "Building..." are ALWAYS
+  // visible (like the real ChangeRow); only the Build guide button and
+  // the caret button hide until row hover/focus (the .uic-idlehold rule).
+  // The caret slot always keeps its width; the badge slot collapses
+  // when empty.
+  const main = revealMain
+    ? '<span class="slot-main"><span class="uic-idlehold">' + mainHtml + '</span></span>'
+    : '<span class="slot-main">' + mainHtml + '</span>';
   const slot = caret === null
     ? ''
     : '<span class="slot-caret"><span class="uic-idlehold"><span style="display: inline-flex;">'
       + caretButton(caret.open) + (caret.open ? briefMenu() : '') + '</span></span></span>';
   return '<div class="frow action-cell" style="gap: 4px; align-items: center;">'
     + '<span class="slot-badge"></span>'
-    + '<span class="slot-main"><span class="uic-idlehold">' + mainHtml + '</span></span>'
+    + main
     + slot + '</div>';
 }
-function paintRow(row, mainHtml, caret) {
+function paintRow(row, mainHtml, caret, revealMain) {
   const old = row.querySelector(":scope > .frow");
   if (old) old.remove();
-  row.insertAdjacentHTML("beforeend", actionCell(mainHtml, caret));
+  row.insertAdjacentHTML("beforeend", actionCell(mainHtml, caret, revealMain));
 }
 const T5019 = "Docs: clarify retry wording";
 const T5018 = "Pool: reuse connections across redirects";
@@ -184,35 +192,35 @@ const NO_REVIEW = [T5019, T5018, T5017, T5016];
 const R5020 = "Unfold obsolete folded response headers";
 const R5011 = "Fix retry backoff on 429s";
 if (state === "a") {
-  NO_REVIEW.forEach((t) => paintRow(prRow(t), BUILD_MAIN, null));
-  [R5020, R5011].forEach((t) => paintRow(prRow(t), TAG_MAIN, null));
+  NO_REVIEW.forEach((t) => paintRow(prRow(t), BUILD_MAIN, null, true));
+  [R5020, R5011].forEach((t) => paintRow(prRow(t), TAG_MAIN, null, false));
   prRow(T5019).setAttribute("data-hover", "1");
 } else if (state === "b") {
   reviewsBox.insertBefore(openingRow(5018, T5018), reviewsBox.firstChild);
   reviewsBox.insertBefore(openingRow(5019, T5019), reviewsBox.firstChild);
-  paintRow(prRow(T5019), BUSY_MAIN, null);
-  paintRow(prRow(T5018), BUSY_MAIN, null);
-  paintRow(prRow(T5017), BUILD_MAIN, null);
-  paintRow(prRow(T5016), BUILD_MAIN, null);
-  [R5020, R5011].forEach((t) => paintRow(prRow(t), TAG_MAIN, null));
+  paintRow(prRow(T5019), BUSY_MAIN, null, false);
+  paintRow(prRow(T5018), BUSY_MAIN, null, false);
+  paintRow(prRow(T5017), BUILD_MAIN, null, true);
+  paintRow(prRow(T5016), BUILD_MAIN, null, true);
+  [R5020, R5011].forEach((t) => paintRow(prRow(t), TAG_MAIN, null, false));
   prRow(T5017).setAttribute("data-hover", "1");
 } else if (state === "c") {
   reviewsBox.insertBefore(doneRow(5018, "just now", T5018), reviewsBox.firstChild);
   const f = failedRow(5019, "2m ago", T5019, "Couldn't open this review: the clone fetch timed out");
   reviewsBox.insertBefore(f, reviewsBox.firstChild);
   f.setAttribute("data-hover", "1");
-  [T5019, T5018].forEach((t) => paintRow(prRow(t), TAG_MAIN, null));
-  [R5020, R5011].forEach((t) => paintRow(prRow(t), TAG_MAIN, null));
+  [T5019, T5018].forEach((t) => paintRow(prRow(t), TAG_MAIN, null, false));
+  [R5020, R5011].forEach((t) => paintRow(prRow(t), TAG_MAIN, null, false));
 } else if (state === "d" || state === "e") {
   const open = state === "e";
-  NO_REVIEW.forEach((t, k) => paintRow(prRow(t), BUILD_MAIN, k === 0 ? { open } : { open: false }));
-  [R5020, R5011].forEach((t) => paintRow(prRow(t), TAG_MAIN, { open: false }));
+  NO_REVIEW.forEach((t, k) => paintRow(prRow(t), BUILD_MAIN, k === 0 ? { open } : { open: false }, true));
+  [R5020, R5011].forEach((t) => paintRow(prRow(t), TAG_MAIN, { open: false }, false));
   prRow(T5019).setAttribute("data-hover", "1");
 } else if (state === "f" || state === "g") {
   const open = state === "g";
-  NO_REVIEW.forEach((t) => paintRow(prRow(t), BUILD_MAIN, { open: false }));
-  paintRow(prRow(R5020), TAG_MAIN, { open });
-  paintRow(prRow(R5011), TAG_MAIN, { open: false });
+  NO_REVIEW.forEach((t) => paintRow(prRow(t), BUILD_MAIN, { open: false }, true));
+  paintRow(prRow(R5020), TAG_MAIN, { open }, false);
+  paintRow(prRow(R5011), TAG_MAIN, { open: false }, false);
   prRow(R5020).setAttribute("data-hover", "1");
 }
 

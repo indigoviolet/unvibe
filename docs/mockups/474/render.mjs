@@ -71,6 +71,19 @@ for (const width of [1440, 960]) {
     // not rewrap from the freed scrollbar gutter.
     await page.addStyleTag({ content: "main.col{overflow:visible !important;} .app.start{height:auto !important;}" });
     await assertFonts(page, `${state}-${width}`);
+    // Rest-state visibility: the review tag is ALWAYS visible, never
+    // inside the hover reveal. Checked BEFORE any hover is forced:
+    // every tag's computed visibility must be visible with opacity 1.
+    const rest = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="pr-block"] .slot-main .prtag')].map((el) => {
+        const cs = getComputedStyle(el);
+        return { visibility: cs.visibility, opacity: cs.opacity };
+      }));
+    console.log(`rest ${state}-${width}:`, JSON.stringify(rest));
+    if (rest.some((t) => t.visibility !== "visible" || t.opacity !== "1")) {
+      console.error(`REST VISIBILITY FAIL in ${state}-${width}`);
+      process.exit(6);
+    }
     await page.waitForTimeout(500);
     // Journey-style geometry assert (all states, both widths): every PR
     // row's action cell has fixed [badge][main][caret] columns, so every
@@ -79,8 +92,9 @@ for (const width of [1440, 960]) {
     // so every slot's edges are equal and every present caret button's
     // right edge is equal. Off (a–c): no caret exists anywhere, so no
     // slot — the cell matches the real app exactly. Branch rows carry
-    // no action cell at all. Hidden (opacity-0) elements still lay out,
-    // so no extra forcing is needed beyond the row hover above.
+    // no action cell at all. Measured at rest (hover is forced only
+    // after this): the tags are verified visible above, and caret boxes
+    // do not move with hover (only their opacity changes).
     const onState = ["d", "e", "f", "g"].includes(state);
     const g = await page.evaluate((on) => {
       const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right }; };
