@@ -93,8 +93,10 @@ for (const width of [1440, 960]) {
     // flush (≤1px) with a 23–27px chevron segment, the review tag sits
     // ~6px (4–8px) left of its chevron, and every caret button's right
     // edge equals its row's right edge. Off (a–c, h): no caret or split
-    // anywhere. Stack badge, PR badges, main and chevron slot pairwise
-    // never intersect. Branch rows carry no action cell at all.
+    // anywhere. Stack badge and PR badges sit INLINE on the meta line
+    // (inside `.cw`, after the #N link) and pairwise never intersect
+    // the main slot, chevron slot or title. Branch rows carry no
+    // action cell at all.
     // Measured at rest (hover is forced only after this): the tags are
     // verified visible above, and control boxes do not move with
     // hover (only their opacity changes).
@@ -126,6 +128,7 @@ for (const width of [1440, 960]) {
           ["pr", r.querySelector('[data-testid="pr-badges"]')],
           ["main", r.querySelector(".slot-main")],
           ["caret-slot", r.querySelector(".slot-caret")],
+          ["title", r.querySelector(".cx2")],
         ].filter((p) => p[1]);
         for (let i = 0; i < parts.length; i++)
           for (let j = i + 1; j < parts.length; j++) {
@@ -136,7 +139,10 @@ for (const width of [1440, 960]) {
       const spread = (vs) => (vs.length ? Math.max(...vs) - Math.min(...vs) : 0);
       const branchClean = [...document.querySelectorAll('[data-testid="pr-block"] .cj-branch')]
         .every((cj) => !cj.parentElement.querySelector(":scope > .frow"));
+      const allBadges = [...document.querySelectorAll('[data-testid="pr-block"] [data-testid="stack-badge"], [data-testid="pr-block"] [data-testid="pr-badges"]')];
+      const badgesInline = allBadges.every((b) => b.closest(".cw") !== null);
       return {
+        badgesInline: badgesInline ? 1 : 0,
         rows: rows.length,
         splitRows: splits.length,
         caretSlotRows: rows.filter((r) => r.querySelector(".slot-caret")).length,
@@ -158,7 +164,7 @@ for (const width of [1440, 960]) {
       || (g.reviewCaretGapMax > 8 || (g.reviewCaretGapMax > 0 && g.reviewCaretGapMin < 4))
       || g.splitAdjMax > 1
       || (g.splitRows > 0 && (g.caretHalfWMin < 23 || g.caretHalfWMax > 27))
-      || (g.caretCount > 0 && g.caretRightSpread > 1) || !g.branchRowsClean;
+      || (g.caretCount > 0 && g.caretRightSpread > 1) || !g.branchRowsClean || !g.badgesInline;
     if (bad) {
       console.error(`GEOMETRY FAIL in ${state}-${width}`);
       process.exit(5);
