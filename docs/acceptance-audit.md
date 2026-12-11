@@ -5381,3 +5381,58 @@ only — no mismatch check, no note, no UI change.
   branch-sized diff with the merge-base at the remote's default tip
   after the fix; `resolveHead` updates `origin/main` on the refresh
   path). Full gates not yet run.
+
+## Addendum: #475 phase 1 — experimental Design brief (branch `feat/475-design-brief`)
+
+Owner-approved mockup in `docs/mockups/475/` (frames start/startmenu,
+settings, confirm, brief, reviews, reviews-hover at 1440 + 960 light).
+Phase 1 only: gate, storage, confirm screen, brief pipeline + prompts,
+brief page, Reviews row, routing. The start-entry wiring (phase 2)
+waits for #474's split button to land.
+
+- **Gate:** `designBrief: boolean` in `ExperimentalSettings`
+  (`packages/shared`), off by default (service default + validation
+  allowlist from #474's `1c7ff20`; toggle UI in `ExperimentalSection`).
+  Gate off hides the confirm flow; existing briefs stay visible.
+  Evidence: `j475-brief.spec.ts` "gate off hides the confirm flow".
+- **Storage:** a new `brief` review kind covering several PRs, each
+  pinned at its current head (`BriefContent`/`BriefPr` in
+  `packages/shared`; `isBriefReview` + `reviewKindOf`). The confirm
+  screen expands via the existing stack detection
+  (`POST /api/briefs/expand`); no stack found yields a one-PR set.
+  Companion paste expands the same way; unregistered repos clone
+  through `POST /api/repos` before expanding. Limits 3 repos / 15 PRs
+  with a live count and Build disabled past them
+  (`BRIEF_MAX_REPOS`/`BRIEF_MAX_PRS`, 400s covered in j475).
+- **Pipeline:** one guide across all PRs via the guide pipeline
+  (`runSmall`, kind `brief`, new `prompts/brief.md`): PR descriptions,
+  commits and diffs as source, five fixed sections, no diffs, PR refs
+  as Markdown links plus file code spans. Markdown links render as
+  plain anchors (no `data-link`), so the citation validator never sees
+  them: out-of-set PR refs are kept verbatim, never flagged (verified
+  by unit probe of `renderInline` + the passing j475 build).
+- **Brief page:** guide column, cards, contents, Ask/Explain/personas
+  as-is; header shows title, `brief` pill and N PRs · M repos; the
+  right pane has PRs|Files tabs with the pinned list; no Submit tab or
+  button, no Re-do, no new-commits handling (refresh is a no-op for
+  briefs; submit/redo already refuse PR-less reviews).
+- **Reviews list:** brief rows show the `brief` pill and the title
+  only (hover reveals Remove). A brief never becomes a PR's default
+  review (pr_number stays NULL, so change marks and reuse lookups
+  ignore it). Evidence: j475 "a brief never becomes a PR's default
+  review".
+- **Routing:** briefs are reached only from their Reviews row or the
+  start action (`/brief/confirm?repo=&pr=`, `/review/:id`).
+- **Stored shapes:** no migration. The `brief` snapshot field and the
+  `brief` stage/summary kinds are additive; existing rows and snapshots
+  read as before. DATA_FORMAT unchanged.
+- **Tests:** `j475-brief.spec.ts` (5 tests, real service + replay
+  agent + fake gh/git), `visual-tour-brief.spec.ts` (confirm + brief
+  page, 1440 light). Geometry asserts from the mockup in both.
+- **Side-by-sides:** `test-results/475-build/` (build-*.png next to
+  mock-*.png copies), reviewed before suites.
+- **Quality pilot:** `test-results/475-pilot/` (real pi,
+  muse-spark-1.3-contributor, `--cap 5`, 1-PR check then the stack,
+  spend report + verdict).
+- **Deviations from the mockup:** none (DRAFT — final verdict after
+  the pilot and test:affected).
