@@ -122,11 +122,10 @@ export function ReviewBar({
   // never had it. Tooltip says it pulls new commits from GitHub (#420).
   const { refreshing, doRefresh } = useRefresh(reviewId);
   const isDocument = snapshot ? isDocumentReview(snapshot) : false;
-  // Issue #475: a brief shows the multi-PR identity (title, pill,
-  // N PRs · M repos) instead of a PR link, and never pulls, explains
-  // changes, re-does or submits — the set stays pinned.
+  // Issue #475: a brief shows the multi-PR identity (title + pill)
+  // instead of a PR link, and never pulls, explains changes, re-does
+  // or submits — the set stays pinned.
   const brief = snapshot && isBriefReview(snapshot) ? snapshot.brief : null;
-  const briefRepoCount = brief ? new Set(brief.prs.map((p) => `${p.owner}/${p.name}`)).size : 0;
   // Refresh on open: a cheap fetch-and-compare, no agent time (PRD §8).
   // A no-op for reviews with no git source (demo) or document reviews.
   // Check-only: new commits are picked up into the snapshot (never
@@ -212,10 +211,6 @@ export function ReviewBar({
           <span className="briefid" title={brief.title}>
             <span className="t">{brief.title}</span>
             <span className="prtag">brief</span>
-            <span className="hint">
-              {brief.prs.length} PR{brief.prs.length === 1 ? "" : "s"} ·{" "}
-              {briefRepoCount} repo{briefRepoCount === 1 ? "" : "s"}
-            </span>
           </span>
         ) : isDocument ? (
           <span className="docid" title={short}>

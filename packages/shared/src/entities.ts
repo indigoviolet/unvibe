@@ -57,8 +57,6 @@ export interface BriefPr {
   baseRef?: string;
   /** gh PR state at build time (open/closed/merged), for the confirm rows. */
   state?: string;
-  /** Changed file paths at build time (no contents — the brief shows no diffs). */
-  files?: string[];
   /** PR description body (Markdown), the brief's source material. */
   description?: string;
   /** Commit messages, oldest first, the brief's source material. */

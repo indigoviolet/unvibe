@@ -78,11 +78,11 @@ for (const width of widths) {
       console.error(`REST VISIBILITY FAIL @${width} frame=${f}:`, JSON.stringify(rest));
       process.exitCode = 1;
     }
-    // Fixed-column geometry (copied from #474, plus the #475 badge
-    // column): on PR rows with an action cell, the visible tags' and
-    // Build-guide labels' right edges are equal (≤1px), the badge
-    // right edges are equal across badged rows, every caret slot's
-    // edges are equal, and every caret's right edge is equal.
+    // Fixed-column geometry (copied from #474): on PR rows with an
+    // action cell, the visible tags' and Build-guide labels' right
+    // edges are equal (≤1px), every caret slot's edges are equal,
+    // every caret's right edge is equal, and the stack badges sit
+    // inline on their rows' meta lines (inside `.cw`).
     // Measured at rest (hover is forced only after this).
     const g = await page.evaluate(() => {
       const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right }; };
@@ -92,10 +92,8 @@ for (const width of widths) {
       const slots = rows.map((r) => r.querySelector(".slot-caret")).filter(Boolean);
       const mains = rows.flatMap((r) =>
         [...r.querySelectorAll(".slot-main .prtag, .slot-main .ui-btn")].map(box));
-      const badges = rows
-        .map((r) => r.querySelector(".slot-badge"))
-        .filter((el) => el && el.textContent.trim() !== "")
-        .map(box);
+      const badgeEls = [...document.querySelectorAll('[data-testid="pr-block"] .m475-stackpos')];
+      const badgesInline = badgeEls.every((el) => el.closest(".cw") !== null);
       const carets = [...document.querySelectorAll('[data-testid="pr-block"] button[aria-haspopup="menu"]')].map(box);
       const spread = (bs, f) => { const v = bs.map(f); return Math.max(...v) - Math.min(...v); };
       const branchClean = [...document.querySelectorAll('[data-testid="pr-block"] .cj-branch')]
@@ -104,8 +102,8 @@ for (const width of widths) {
         rows: rows.length,
         slotRows: slots.length,
         mainRightSpread: spread(mains, (b) => b.r),
-        badgeCount: badges.length,
-        badgeRightSpread: badges.length ? spread(badges, (b) => b.r) : 0,
+        badgeCount: badgeEls.length,
+        badgesInline: badgesInline ? 1 : 0,
         slotLeftSpread: slots.length ? spread(slots.map(box), (b) => b.l) : 0,
         slotRightSpread: slots.length ? spread(slots.map(box), (b) => b.r) : 0,
         caretCount: carets.length,
@@ -117,11 +115,52 @@ for (const width of widths) {
       console.log(`geometry @${width} frame=${f}: no action rows, asserts skipped`);
     } else {
       console.log(`geometry @${width} frame=${f}:`, JSON.stringify(g));
-      const bad = g.mainRightSpread > 1 || (g.badgeCount > 0 && g.badgeRightSpread > 1)
+      const bad = g.mainRightSpread > 1 || !g.badgesInline
         || g.slotRows !== g.rows || g.slotLeftSpread > 1 || g.slotRightSpread > 1
         || g.caretCount !== g.rows || (g.caretCount > 0 && g.caretRightSpread > 1) || !g.branchRowsClean;
       if (bad) {
         console.error(`GEOMETRY FAIL @${width} frame=${f}`);
+        process.exitCode = 1;
+      }
+    }
+    // Brief-pane geometry (#475 polish): on the brief frame the
+    // guide has no "Design brief ·" tagline under the <h1> and no
+    // "N PRs · M repos" count in the bar, there is no Files tab, the
+    // pane keeps var(--space-4) (16px at the Default theme) of
+    // padding under its PRs header before its first group, the shared
+    // ChangeRows carry 1px hairline dividers, and nothing in the pane
+    // overflows it horizontally (scrollWidth <= clientWidth).
+    if (f === "brief") {
+      const b = await page.evaluate(() => {
+        const pane = document.querySelector("#right .brief-pane");
+        const stick = document.querySelector("#right .rstick");
+        const firstRow = document.querySelector("#right .brief-group-head, #right .brief-pane .ci");
+        const rows = [...document.querySelectorAll("#right .brief-pane .ci")];
+        const overflowers = pane
+          ? [...pane.querySelectorAll("*")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => `${el.className}:${el.scrollWidth}>${el.clientWidth}`)
+          : ["no-pane"];
+        return {
+          tagline: [...document.querySelectorAll("#page p")].some((p) => p.textContent.trim().startsWith("Design brief ·")),
+          barCount: /\d+ PRs · \d+ repos/.test(document.querySelector("#reviewbar")?.textContent ?? ""),
+          filesTab: [...document.querySelectorAll("#right button, #right [role=tab]")].some((el) => el.textContent.trim() === "Files"),
+          paneScrollW: pane ? pane.scrollWidth : -1,
+          paneClientW: pane ? pane.clientWidth : -1,
+          rightScrollW: document.querySelector("#right")?.scrollWidth ?? -1,
+          rightClientW: document.querySelector("#right")?.clientWidth ?? -1,
+          gapTop: pane && stick && firstRow ? Math.round(firstRow.getBoundingClientRect().top - stick.getBoundingClientRect().bottom) : -1,
+          padTop: pane ? getComputedStyle(pane).paddingTop : null,
+          prDivider: rows.length > 1 ? getComputedStyle(rows[1]).borderTopWidth : null,
+          paneBadgesInline: [...document.querySelectorAll("#right .m475-stackpos")].every((el) => el.closest(".cw") !== null),
+          overflowers,
+        };
+      });
+      console.log(`brief-pane @${width} frame=${f}:`, JSON.stringify(b));
+      const badBrief = b.tagline || b.barCount || b.filesTab || !b.paneBadgesInline || b.overflowers.length > 0
+        || b.paneScrollW > b.paneClientW + 1 || b.rightScrollW > b.rightClientW + 1
+        || b.gapTop < 16 || b.padTop !== "16px"
+        || b.prDivider !== "1px";
+      if (badBrief) {
+        console.error(`BRIEF-PANE FAIL @${width} frame=${f}`);
         process.exitCode = 1;
       }
     }

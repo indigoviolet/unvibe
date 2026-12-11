@@ -113,7 +113,8 @@ const PR_41: BriefFakePr = {
 };
 const PR_42: BriefFakePr = {
   number: 42,
-  title: "Unfold before the jar",
+  // Long enough to wrap/clamp in the narrow source pane (hard case).
+  title: "Unfold continuation lines before the cookie jar ever sees them",
   author: "you",
   head: "cli-42",
   base: "cli-41",

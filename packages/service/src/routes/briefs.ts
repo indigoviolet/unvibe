@@ -22,7 +22,7 @@ import type {
   Version,
 } from "@unvibe/shared";
 import { DEFAULT_REVIEW_VIEW_PREFS, GUIDE_PERSONA_ID } from "@unvibe/shared";
-import { resolveSource, parseUnifiedDiff, newReviewId } from "../ingest/index.js";
+import { resolveSource, newReviewId } from "../ingest/index.js";
 import type { IngestSource } from "../ingest/index.js";
 import { runGh } from "../exec/index.js";
 import { transaction } from "../store/index.js";
@@ -233,7 +233,6 @@ async function runBriefIngest(
       branch?: string;
       author: string;
       state: string;
-      files: string[];
       description: string;
       commits: string[];
       diff: string;
@@ -257,7 +256,6 @@ async function runBriefIngest(
       } catch {
         // Best-effort cleanup only.
       }
-      const parsed = parseUnifiedDiff(resolved.diffText);
       const maxDiff = 40_000;
       const diffText =
         resolved.diffText.length > maxDiff
@@ -271,7 +269,6 @@ async function runBriefIngest(
         ...(resolved.branch ? { branch: resolved.branch } : {}),
         author: resolved.descriptionAuthor ?? "",
         state: resolved.descriptionState ?? "",
-        files: parsed.map((f) => f.path),
         description: resolved.descriptionMarkdown,
         commits: (resolved.commits ?? []).map((c) => `${c.sha.slice(0, 7)} ${c.subject ?? ""}`.trim()),
         diff: diffText,
@@ -311,7 +308,6 @@ async function runBriefIngest(
         if (f.branch !== undefined) pin.branch = f.branch;
         if (f.author !== "") pin.author = f.author;
         if (f.state !== "") pin.state = f.state;
-        pin.files = f.files;
         pin.description = f.description;
         pin.commits = f.commits;
         pin.diff = f.diff;

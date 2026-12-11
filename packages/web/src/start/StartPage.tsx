@@ -64,10 +64,9 @@ import type {
 import { GUIDE_PERSONA_ID } from "@unvibe/shared";
 import { CHANGES_DEFAULT_LIMIT, parseGitHubRepoInput } from "@unvibe/shared";
 import { decodeChangesCursor, encodeChangesCursor, type ChangesCursor } from "@unvibe/shared";
-import { changePrUrl, githubPrUrl } from "@unvibe/shared";
+import { githubPrUrl } from "@unvibe/shared";
 import { Combobox } from "@base-ui/react/combobox";
-import { createPortal } from "react-dom";
-import { Button, Card, DiffStat, InlineConfirm, PrBadges, ProcessingDots, Select } from "../ui/index.js";
+import { Button, Card, InlineConfirm, PrBadges, ProcessingDots, Select } from "../ui/index.js";
 import { api, friendlyError } from "../api/client.js";
 import { connectEvents } from "../api/ws.js";
 import { Jcount } from "../shell/Jcount.js";
@@ -99,6 +98,12 @@ import {
   setKeptViewer,
 } from "./keptChanges.js";
 import { StackBadge } from "./StackBadge.js";
+import { ChangeRow, changeKey, timeAgo } from "./ChangeRow.js";
+
+// #475: ChangeRow (and its helpers) live in ./ChangeRow.js so the brief
+// pane renders the same row; timeAgo keeps its StartPage import path
+// for existing consumers (DocumentsPage).
+export { timeAgo };
 import { usePersonas } from "../shell/usePersonas.js";
 import { clearKeptSnapshot } from "../review/keptSnapshot.js";
 import type { PrStackInfo } from "@unvibe/shared";
@@ -120,10 +125,6 @@ interface ListErrors {
 }
 
 const EMPTY_ERRORS: ListErrors = { authoring: null, requested: null, branches: null };
-
-function changeKey(c: RepoChange, i: number): string {
-  return `${c.kind}-${c.reviewId ?? c.prNumber ?? c.branch ?? i}`;
-}
 
 /**
  * Review-request scope (#95): rows the service marked team-only read as
@@ -282,19 +283,6 @@ export function inRecencyWindow(c: RepoChange, windowMs: number | null, now = Da
  */
 export function byUpdatedDesc(a: RepoChange, b: RepoChange): number {
   return (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
-}
-
-export function timeAgo(ts: number): string {
-  const d = Date.now() - ts;
-  if (d < 60_000) return "just now";
-  if (d < 3600_000) return `${Math.floor(d / 60_000)}m ago`;
-  if (d < 86400_000) return `${Math.floor(d / 3600_000)}h ago`;
-  if (d < 86400_000 * 30) return `${Math.floor(d / 86400_000)}d ago`;
-  try {
-    return new Date(ts).toLocaleDateString();
-  } catch {
-    return "";
-  }
 }
 
 /** Parse "123" / "#123" / PR URL / "owner/repo#123" into a target or an error. */
@@ -1837,6 +1825,7 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
                   stackInfo={s.prNumber !== undefined ? stacks[s.prNumber] : undefined}
                   onOpenStackPr={openStackPr}
                   personas={personas}
+                  showRepoPrefix={false}
                 />
               ))}
               {demoSessions.map((s) => (
@@ -2320,6 +2309,7 @@ export function SessionRow({
   stackInfo,
   onOpenStackPr,
   personas,
+  showRepoPrefix,
 }: {
   s: ReviewSummary;
   opening: string | null;
@@ -2342,6 +2332,10 @@ export function SessionRow({
    * caller has none): alternate rows show no mark until it arrives.
    */
   personas?: Persona[] | null;
+  /** #475: scoped lists (visibleSessions) omit the `owner/name · `
+      prefix — the list is already scoped to that repo; orphan rows
+      keep it so their repo stays visible. Default true. */
+  showRepoPrefix?: boolean;
 }): React.JSX.Element {
   // #94: where the review names a GitHub PR, the number links to the PR
   // page (new tab). Branch-only reviews and the demo get no link. The
@@ -2444,7 +2438,11 @@ export function SessionRow({
     <div key={s.id} className="ci" data-testid={`session-${s.id}`} style={faded ? { opacity: 0.55 } : undefined}>
       <div className="cj" onClick={canOpen ? onOpen : undefined}>
         <span className="cw">
-          {s.repoOwner}/{s.repoName} ·{" "}
+          {showRepoPrefix !== false ? (
+            <>
+              {s.repoOwner}/{s.repoName} ·{" "}
+            </>
+          ) : null}
           {prUrl !== null && s.prNumber !== undefined ? (
             <a
               href={prUrl}
@@ -2461,6 +2459,15 @@ export function SessionRow({
             s.branch
           )}
           {s.currentVersion > 1 ? ` · v${s.currentVersion}` : ""}
+          {/* #475: PR badges + stack badge sit inline on the meta line,
+              after the #N segment — the right side below holds only
+              Retry/Remove. */}
+          <span className="rowbadges">
+            <PrBadges prState={s.prState} reviewDecision={s.reviewDecision} />
+            {stackInfo && s.prNumber !== undefined && onOpenStackPr ? (
+              <StackBadge info={stackInfo} currentNumber={s.prNumber} onOpenPr={onOpenStackPr} />
+            ) : null}
+          </span>
           {altMark ? (
             <>
               {" · "}
@@ -2505,8 +2512,8 @@ export function SessionRow({
         {/* #352: one place for the row's progress through every phase —
             the line under the title names the phase (opening, ingesting,
             building, failed, done) in the same muted style. The right side
-            keeps only status icons and hover/focus actions, never a phase
-            pill, so the row never reflows between phases. */}
+            keeps only hover/focus actions, never a phase pill, so the row
+            never reflows between phases. */}
         <span className="hint" role="status" data-testid="row-progress">
           {s.ingestStatus === "loading" ? (
             <>
@@ -2552,11 +2559,10 @@ export function SessionRow({
           )}
         </span>
       </div>
-      {/* #474: the PR badges sit AFTER Remove/Retry, at the row's right
-          edge with the other rows' right-side content — before, they
-          floated mid-row left of the hover-hidden (but layout-width)
-          Remove slot. The remove confirm pill is right-anchored to
-          the Remove slot and expands left, so it never covers them. */}
+      {/* #475: the right side holds ONLY actions (Retry/Remove); the
+          PR/stack badges moved inline onto the meta line above. The
+          remove confirm pill is right-anchored to the Remove slot and
+          expands left. */}
       <div className="frow" style={{ gap: 4, alignItems: "center" }}>
         {s.ingestStatus === "failed" && retrySession ? (
           <span className="uic-idlehold" data-testid="row-retry">
@@ -2591,10 +2597,6 @@ export function SessionRow({
           idleAriaLabel="Remove this review"
           title="Remove this review"
         />
-        <PrBadges prState={s.prState} reviewDecision={s.reviewDecision} />
-        {stackInfo && s.prNumber !== undefined && onOpenStackPr ? (
-          <StackBadge info={stackInfo} currentNumber={s.prNumber} onOpenPr={onOpenStackPr} />
-        ) : null}
       </div>
     </div>
   );
@@ -2612,298 +2614,6 @@ export function changeHead(c: RepoChange): string {
     return c.branch ? `${num} · ${c.branch}` : num;
   }
   return c.branch ?? c.title;
-}
-
-/**
- * One PR/branch list row (#95, #100, #94): the head line carries the PR
- * number and branch, author, relative update time and diff size — each
- * omitted when unknown — above the title that opens the review. Where
- * the row names a GitHub PR, the number is a link to the PR page (new
- * tab); the title button (and the row around it) opens the review, so
- * the link never triggers the row and both stay keyboard-reachable.
- */
-/**
- * #474 caret menu: the app's `.fmenu` (like the #466 Submit and #468
- * Re-do menus) in a fixed portal under the caret, flipping above when
- * there is no room below. One item ("Build design brief"); picking it
- * calls the row through and closes.
- */
-function CaretMenu({
-  btnRef,
-  onPick,
-  onClose,
-}: {
-  btnRef: React.RefObject<HTMLButtonElement | null>;
-  onPick: () => void;
-  onClose: () => void;
-}): React.JSX.Element | null {
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const onDown = (e: PointerEvent): void => {
-      const t = e.target as Node | null;
-      if (t && !btnRef.current?.contains(t) && !menuRef.current?.contains(t)) onClose();
-    };
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("pointerdown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [btnRef, onClose]);
-  const rect = btnRef.current?.getBoundingClientRect();
-  const width = 220;
-  const estH = 60;
-  const below = (rect?.bottom ?? 0) + 4;
-  const top = below + estH > window.innerHeight - 8 ? Math.max(8, (rect?.top ?? 0) - 4 - estH) : below;
-  const left = rect ? Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)) : 8;
-  return createPortal(
-    <div className="fmenu caret-menu" role="menu" aria-label="Build options" ref={menuRef} style={{ position: "fixed", top, left, width, boxSizing: "border-box" }}>
-      <button type="button" role="menuitem" onClick={onPick}>
-        <span className="lbl">Build design brief</span>
-      </button>
-    </div>,
-    document.body,
-  );
-}
-
-function ChangeRow({
-  c,
-  i,
-  opening,
-  building,
-  session,
-  designBriefOn,
-  onBuildBrief,
-  onBuild,
-  onOpen,
-  owner,
-  name,
-  stackInfo,
-  onOpenStackPr,
-}: {
-  c: RepoChange;
-  i: number;
-  opening: string | null;
-  /** #474: this row has a guide build in flight (stays, reads Building…). */
-  building: boolean;
-  /** #474: the review this row already has, if it is in the list. */
-  session?: ReviewSummary;
-  /** #474/#475: the Design-brief experimental gate. */
-  designBriefOn: boolean;
-  /** Issue #475: open the brief confirm screen for this row's PR. */
-  onBuildBrief?: (c: RepoChange) => void;
-  /** #474: start a guide for this row without navigating away. */
-  onBuild: (c: RepoChange, i: number) => void;
-  onOpen: (c: RepoChange, i: number) => void;
-  owner: string | null;
-  name: string | null;
-  stackInfo?: PrStackInfo;
-  onOpenStackPr?: (prNumber: number, title: string, branch: string) => void;
-}): React.JSX.Element {
-  const hasSize = typeof c.additions === "number" || typeof c.deletions === "number";
-  const prLabel = c.kind === "pr" ? (c.prNumber !== undefined ? `#${c.prNumber}` : "PR") : null;
-  const prUrl = prLabel !== null && owner !== null && name !== null ? changePrUrl(c, owner, name) : null;
-  const open = opening === null ? (): void => onOpen(c, i) : undefined;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const caretRef = useRef<HTMLButtonElement | null>(null);
-  // #474: a linked review that is still ingesting (or a retry in flight)
-  // reads Building… on the PR row, like a build just started there.
-  const buildingThis = building || session?.ingestStatus === "loading";
-  const showCaret = designBriefOn && onBuildBrief !== undefined;
-  // #474: with the Design brief flag on, ONE tight bordered split
-  // button — the Build guide half builds, the chevron half (24px,
-  // hairline divider) opens the caret menu; both halves are real
-  // buttons and stay keyboard-focusable. Flag off (or no brief
-  // handler): the same bordered button alone, same height/border/
-  // surface/font. Reviewed/building rows carry the chevron separately
-  // in the reserved `.slot-caret` below.
-  const buildMain = showCaret ? (
-    <span className="uic-idlehold">
-      <span className="splitbtn">
-        <Button variant="secondary" size="sm" className="splitbtn-main" type="button" onClick={() => onBuild(c, i)} disabled={building}>
-          Build guide
-        </Button>
-        <Button
-          ref={caretRef}
-          variant="secondary"
-          size="sm"
-          className="splitbtn-caret"
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          aria-label="More build options"
-          title="More build options"
-          onClick={() => setMenuOpen((v) => !v)}
-        >
-          <Icon name="down" />
-        </Button>
-      </span>
-    </span>
-  ) : (
-    <span className="uic-idlehold">
-      <Button variant="secondary" size="sm" type="button" onClick={() => onBuild(c, i)} disabled={building}>
-        Build guide
-      </Button>
-    </span>
-  );
-  return (
-    <div className="ci" data-testid={`change-${c.kind}-${c.prNumber ?? c.branch ?? i}`}>
-      {/* #274: branch rows show the name once (the title); the date sits right. */}
-      <div className={c.kind === "branch" ? "cj cj-branch" : "cj"} onClick={open}>
-        <span className="cw">
-          {c.kind === "branch" ? (
-            // #274: the title below already shows the branch name, so the
-            // meta keeps only author, date and size (the date sits right).
-            <>
-              {c.author ?? ""}
-              {typeof c.updatedAt === "number" ? `${c.author ? " · " : ""}${timeAgo(c.updatedAt)}` : ""}
-              {hasSize ? (
-                <>
-                  {c.author || typeof c.updatedAt === "number" ? " · " : ""}
-                  {/* #224: the shared diff stat; the file count is not shown. */}
-                  <DiffStat added={c.additions} removed={c.deletions} />
-                </>
-              ) : null}
-            </>
-          ) : (
-            <>
-              {prLabel !== null ? (
-                <>
-                  {prUrl !== null ? (
-                    <a
-                      href={prUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      aria-label={`Open PR ${prLabel} on GitHub`}
-                    >
-                      {prLabel}
-                    </a>
-                  ) : (
-                    prLabel
-                  )}
-                  {c.branch ? ` · ${c.branch}` : ""}
-                </>
-              ) : (
-                (c.branch ?? c.title)
-              )}
-              {c.author ? ` · ${c.author}` : ""}
-              {c.kind === "pr" && typeof c.updatedAt === "number" ? ` · ${timeAgo(c.updatedAt)}` : ""}
-              {hasSize ? (
-                <>
-                  {" · "}
-                  {/* #224: the shared diff stat; the file count is not shown. */}
-                  <DiffStat added={c.additions} removed={c.deletions} />
-                </>
-              ) : null}
-            </>
-          )}
-        </span>
-        <button
-          className="cj-open"
-          type="button"
-          disabled={opening !== null}
-          onClick={(e) => {
-            // #464: the button sits inside the row's `.cj` (which also
-            // opens on click) — without stopping the bubble one click
-            // calls onOpen twice and pushes the review entry twice.
-            e.stopPropagation();
-            onOpen(c, i);
-          }}
-        >
-          <span className="cx2">{c.title}</span>
-        </button>
-        {/* #352: the opening state reads under the title like every other
-            phase — never as a right-side pill — so the title never moves. */}
-        {opening === changeKey(c, i) ? (
-          <span className="hint" role="status" data-testid="change-progress">
-            Opening… <ProcessingDots />
-          </span>
-        ) : null}
-      </div>
-      {/* #474: PR rows always carry the action cell
-          ([stack badge][PR badges][main][caret slot]) so tags, buttons
-          and carets line up across rows. Branch rows are out of scope
-          and keep the legacy cell. The review tag and Building… are
-          always visible; only the Build guide button (plain or split)
-          and the standalone caret hide until hover or focus (always
-          visible on touch). */}
-      {c.kind === "pr" ? (
-        <div className="frow action-cell" style={{ gap: 4, alignItems: "center" }}>
-          <span className="slot-badge">
-            {stackInfo && c.prNumber !== undefined && onOpenStackPr ? (
-              <StackBadge info={stackInfo} currentNumber={c.prNumber} onOpenPr={onOpenStackPr} />
-            ) : null}
-          </span>
-          {/* The stack badge and the PR state/decision icons sit LEFT of
-              the main action, each collapsing when empty, so neither
-              can overflow onto it. The main slot holds ONLY the main
-              action; every row's rightmost control (split/plain
-              button, or the reserved chevron slot below) ends flush
-              at the cell's shared right edge. */}
-          <span className="slot-prbadges">
-            <PrBadges prState={c.prState} reviewDecision={c.reviewDecision} />
-          </span>
-          <span className="slot-main">
-            {buildingThis ? (
-              <span className="hint">Building…</span>
-            ) : c.reviewId ? (
-              <span className="prtag">review</span>
-            ) : (
-              buildMain
-            )}
-          </span>
-          {/* Reviewed/building rows (the split button carries its own
-              chevron half on unreviewed rows): the compact 24px
-              bordered chevron, its slot reserved whenever the flag is
-              on so the tag/Building… never jumps on hover. */}
-          {designBriefOn && (buildingThis || c.reviewId) ? (
-            <span className="slot-caret">
-              {showCaret ? (
-                <span className="uic-idlehold">
-                  <Button
-                    ref={caretRef}
-                    variant="secondary"
-                    size="sm"
-                    className="caretbtn"
-                    type="button"
-                    aria-haspopup="menu"
-                    aria-expanded={menuOpen}
-                    aria-label="More build options"
-                    title="More build options"
-                    onClick={() => setMenuOpen((v) => !v)}
-                  >
-                    <Icon name="down" />
-                  </Button>
-                </span>
-              ) : null}
-            </span>
-          ) : null}
-        </div>
-      ) : c.reviewId || c.prState || c.reviewDecision || stackInfo ? (
-        <div className="frow" style={{ gap: 4, alignItems: "center" }}>
-          <PrBadges prState={c.prState} reviewDecision={c.reviewDecision} />
-          {stackInfo && c.prNumber !== undefined && onOpenStackPr ? (
-            <StackBadge info={stackInfo} currentNumber={c.prNumber} onOpenPr={onOpenStackPr} />
-          ) : null}
-          {c.reviewId ? <span className="prtag">review</span> : null}
-        </div>
-      ) : null}
-      {menuOpen && showCaret && onBuildBrief ? (
-        <CaretMenu
-          btnRef={caretRef}
-          onPick={() => {
-            setMenuOpen(false);
-            onBuildBrief(c);
-          }}
-          onClose={() => setMenuOpen(false)}
-        />
-      ) : null}
-    </div>
-  );
 }
 
 function ChangeSection({
