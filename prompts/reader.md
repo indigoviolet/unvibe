@@ -70,16 +70,20 @@ merge commit carries no thread at all. When there is no commit list,
 judge from the diff alone.
 
 List plotlines in the order they could be landed (foundations first).
-For each one give a one-line description that says what that step adds
-to the progression — what the reader can understand or do once it lands
-that they could not before — not only what it changes, and, when it
-depends on an earlier plotline, `"buildsOn": "<that plotline's id>"`.
+For each one give a one-line description that states the capability,
+behaviour change or constraint that step introduces — what users or
+callers can now do or rely on, or what the reader can judge, once it
+lands that they could not before — not the files, modules or functions
+it touches or adds. Code identifiers belong in the description only
+when the reader needs them as evidence for that capability, behaviour
+change or constraint. When it depends on an earlier plotline, give
+`"buildsOn": "<that plotline's id>"`.
 Keep them few and honest: a small PR may have one plotline; do not
 invent threads. Mechanical churn that serves no thread (formatting,
 generated files, lock files) goes to "other": leave its hunks out.
 Name each plotline by its purpose in plain words, so a reader who has
-not seen the code understands it; keep code identifiers for the
-description, and only when the reader needs them there.
+not seen the code understands it; the name states the purpose, never
+the code it touches.
 The `name` is a human display name in plain words ("Retry failed
 uploads"), never the kebab-case `id` ("retry-logic"): the `id` is the
 short slug for links, the `name` is what the reader sees in the guide
@@ -105,11 +109,15 @@ the two to five parts of the existing system the change builds on, in
 the order they depend on each other. The problem card teaches them;
 later cards rely on them and do not re-explain them.
 
-Every card descends in layers (see "How to teach" in the instructions):
-purpose in plain words, then the parts by their role, then the cited
-code. Every card is also built to scan (see "Make it scan"): short
-paragraphs, `###` sub-headings in longer cards, bullets for parallel
-parts and steps, prose for reasoning.
+Every card leads with its motivation (see "Lead with motivation, not
+a code inventory" in the shared writing guidance) and then descends
+in layers (see "How to teach" in the instructions): purpose in plain
+words, then the parts by their role, then the cited code as evidence
+for the points above. Never open a card by inventorying the files,
+modules or functions the change adds. Every card is also built to
+scan (see "Make it scan"): short paragraphs, `###` sub-headings in
+longer cards, bullets for parallel parts and steps, prose for
+reasoning.
 
 1. **The problem.** Open with the building blocks: in plain words, how
    the relevant part of the system works, one part at a time, so the
@@ -136,19 +144,31 @@ parts and steps, prose for reasoning.
    stated.
 2. **The central idea.** Always write one card titled "The central idea"
    immediately after the problem card, even when there are several plotlines.
-   In a few sentences it states the whole change's central
-   idea — what it does and how, at the level the reader needs before
-   any detail. It is the guide's summary card: keep it short, and leave
-   the detail to the cards that follow. With one plotline, this card is
-   the only central-idea card. With several plotlines, follow it with
+   In a few sentences it states the whole change's motivation and
+   central idea — the problem, constraint or user-facing change at
+   stake, and what the change does about it — at the level the reader
+   needs before any detail. It is the guide's summary card: keep it
+   short, and leave the detail to the cards that follow. With one
+   plotline, this card is the only central-idea card. With several
+   plotlines, follow it with
    one card per plotline, titled with the plotline's name, each stating
    that thread's idea on its own in more detail. The central-idea card
-   stays at the top layer: what the change does and how, described by
-   the roles of the parts involved, with few or no code names. The
-   per-plotline cards then descend: the parts by role, then the code
-   that carries them, with identifiers and citations. Leave out private
-   helpers and plumbing unless the idea depends on them. Invariants and
-   contracts belong to the Decisions and questions card.
+   stays at the top layer: that motivation and what the change does
+   about it, described by the roles of the parts involved, with few
+   or no code names. Each per-plotline card opens the same way for
+   its own thread: why that step was needed now — product or
+   user-facing impact, an implementation choice or trade-off,
+   correctness, performance or a failure mode, the constraint that
+   forced a refactor or extra complexity, or blast radius and a
+   tricky assumption (the five reviewer angles in the shared writing
+   guidance; whichever genuinely apply, no padding) — then what it
+   changes, with identifiers and citations only as evidence for
+   those points. Never open a per-plotline card by listing the
+   files, modules or functions it adds, and never narrate a call
+   graph or each helper in turn; if the order genuinely matters, show
+   it as a short numbered list or a `d2` diagram. Leave out private
+   helpers and plumbing unless the idea depends on them. Invariants
+   and contracts belong to the Decisions and questions card.
    Put one worked example in the card that holds the change's main
    mechanism (the central-idea card when there is one plotline):
    follow one concrete input or event from start to result, as an

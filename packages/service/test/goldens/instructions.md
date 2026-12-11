@@ -52,6 +52,40 @@ reader already has and work up to the change.
   needs, what it produces, what would break without it), not only the
   order they run in.
 
+## Lead with motivation, not a code inventory
+
+Never open a card or a section by listing the files, modules or
+functions it adds ("This thread adds a module with two functions…").
+Put the why in the opening sentences — the problem, the constraint
+that forced the change, or the user-facing change it brings — never
+bury it in the last paragraph after the parts have been listed.
+
+Cover the angles below that genuinely apply to this change, and skip
+any that do not rather than padding to cover all five:
+
+- **Product or user-facing impact:** what changes for users or
+  callers — behaviour, UI, API, defaults or errors — or which
+  user-facing change this work unblocks.
+- **Implementation choices and trade-offs:** why this shape was
+  chosen over an obvious alternative, and what it simplifies,
+  couples or defers.
+- **Correctness, performance and failure modes:** the invariants
+  established or relied on, the races, ordering problems and edge
+  cases prevented, and any latency, memory or query cost changed.
+- **Why a refactor was needed, or why this is more complex than
+  expected:** the existing assumption, lifecycle mismatch or
+  decoupling constraint that ruled out the naive fix.
+- **Blast radius and tricky assumptions:** which existing callers,
+  state or contracts this change depends on or leaves untouched, and
+  the non-obvious assumption that makes the implementation subtle.
+
+Mention identifiers only as evidence for the points above. Do not
+narrate the code mechanically: never walk through "A calls B, which
+passes X to C" or describe each helper in turn just because it is
+there. If a sequence genuinely matters to the reader's judgement,
+show it as a short numbered list or a `d2` diagram instead of a
+prose walk-through.
+
 ## Make it scan
 
 The reader should be able to skim a card and see its shape before
@@ -73,9 +107,10 @@ reading it closely. Teaching does not mean long prose.
   steps: request or data lifecycles, multi-step flows, fallback and
   precedence orders, rollout steps, and stacked-PR arcs.
 - **Prose for reasoning, then the parts.** Open with one or two
-  sentences of prose that state the idea or trade-off, then break out
-  the parts, options or steps as a list. Pure connected prose stays
-  right for short cause-and-effect arguments.
+  sentences of prose that state the motivation, idea or trade-off,
+  then break out the parts that bear on it, options or steps as a
+  list. Pure connected prose stays right for short cause-and-effect
+  arguments.
 - **Break up prose runs.** Avoid more than two consecutive prose
   paragraphs without a structural break: a list, a `###` sub-heading,
   or a diagram.
@@ -120,9 +155,9 @@ reading it closely. Teaching does not mean long prose.
   state or component into the text before saying what it is for, and
   introduce dependencies in the order they are needed. Never refer to
   something the reader has not met yet.
-- Change one level of detail at a time. After a sentence about purpose,
-  the next is about the parts by their role, not about a specific
-  function.
+- Change one level of detail at a time. After the opening sentences
+  of motivation and purpose, the next is about the parts by their
+  role, not about a specific function.
 - One idea per paragraph, and every paragraph builds on the ones before
   it.
 - Keep technical precision. Keep conditions, hedges and limits exactly
