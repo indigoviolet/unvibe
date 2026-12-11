@@ -54,7 +54,7 @@ export function BriefSourcePane({ brief }: { brief: BriefContent }): React.JSX.E
               </a>
               <div className="hint">{p.title}</div>
               <div className="hint">
-                {p.state} · by {p.author} · pinned at current head
+                {(p.state ?? "").toLowerCase()} · by {p.author} · pinned at current head
               </div>
             </div>
           ))}

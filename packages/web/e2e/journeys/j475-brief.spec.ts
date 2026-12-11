@@ -260,6 +260,10 @@ test.describe("J475 design brief", () => {
     await expect(page.locator('#right [role="tablist"]')).not.toContainText("Diff");
     await expect(page.locator('#right [role="tablist"]')).not.toContainText("Submit");
     await expect(page.locator('#right a[href*="/pull/12"]')).toBeVisible();
+    // PR states read lowercase everywhere briefs show them (mockup).
+    const paneText = await page.locator("#right").textContent();
+    expect(paneText ?? "").toContain("open");
+    expect(paneText ?? "").not.toMatch(/OPEN|MERGED|CLOSED/);
     // Pinned list is inset like the tabs (mockup geometry): the first
     // pinned link lines up with the first tab's label.
     const inset = await page.evaluate(() => {
