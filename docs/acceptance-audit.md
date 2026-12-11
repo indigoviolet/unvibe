@@ -5453,6 +5453,16 @@ waits for #474's split button to land.
   plain anchors (no `data-link`), so the citation validator never sees
   them: out-of-set PR refs are kept verbatim, never flagged (verified
   by unit probe of `renderInline` + the passing j475 build).
+- **Prompt craft (#476):** briefs share the guide's writing guidance
+  via `prompts/includes/writing.md` (loader `{{include:<name>}}`
+  expansion, missing/nested includes fail loudly), carry the access
+  policy in the user prompt (job path + prompts preview, both modes
+  unit-tested), cite PRs by copying the exact `Cite as:` link stamped
+  per PR in the source material, and may use `::: background` /
+  `::: example` containers, tables and `d2` diagrams without `diff:`
+  links (the brief page renders all three through the guide's own
+  CardView and on-demand diagram endpoint). The wording trial is
+  logged in `docs/prompt-tweaks.md` with its revert path.
 - **Brief page:** guide column, cards, contents, Ask/Explain/personas
   as-is; header shows title, `brief` pill and N PRs · M repos; the
   right pane has PRs|Files tabs with the pinned list; no Submit tab or

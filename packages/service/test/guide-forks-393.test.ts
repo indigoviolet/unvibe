@@ -109,6 +109,38 @@ describe("fork library (overlay, capability, manifest, drift)", () => {
     }
   });
 
+  it("expands {{include:...}} in a forked instructions.md via the shared expander (#476)", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "unvibe-fork-include-"));
+    try {
+      mkdirSync(path.join(dir, "includes"), { recursive: true });
+      writeFileSync(path.join(dir, "includes", "writing.md"), "Shared writing guidance (#476 sentinel).\n");
+      writeFileSync(
+        path.join(dir, "instructions.md"),
+        `---\nrole: system\ntier: main\nvariables: [access_policy]\n---\n\nBase.\n\n{{include:writing}}\n\n{{access_policy}}\n`,
+      );
+      writeFileSync(path.join(dir, "reader.md"), tpl("# Reader task\n\nSource: {{source}}\n", ["source"]));
+      // The fork helper copies the base whole — directive included.
+      copyPersonaFork(dir, "tutor", ["instructions"]);
+      const forkFile = path.join(dir, "personas", "tutor", "instructions.md");
+      writeFileSync(forkFile, `${readFileSync(forkFile, "utf8")}\nFORK-INSTRUCTIONS-SENTINEL.\n`);
+      const lib = loadPersonaLibrarySync(dir, "tutor");
+      const body = lib.get("instructions")?.body ?? "";
+      expect(body).toContain("Shared writing guidance (#476 sentinel).");
+      expect(body).toContain("FORK-INSTRUCTIONS-SENTINEL.");
+      expect(body).not.toContain("{{include:");
+      // A fork naming a missing include fails loudly, naming persona + file.
+      writeFileSync(
+        forkFile,
+        `---\nrole: system\ntier: main\nvariables: [access_policy]\n---\n\nFork.\n\n{{include:nope}}\n\n{{access_policy}}\n`,
+      );
+      expect(() => loadPersonaLibrarySync(dir, "tutor")).toThrow(
+        /persona "tutor" fork of instructions\.md: missing include "nope"/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("detects guide capability by reader.md only", () => {
     const dir = makeBasePrompts();
     try {
@@ -226,6 +258,14 @@ describe("fork library (overlay, capability, manifest, drift)", () => {
       const rendered = renderExplainPrompt(dir, vars, "tutor");
       expect(rendered).toContain("FORK-EXPLAIN-SENTINEL");
       expect(rendered).toContain("Hunks: h");
+      // Issue #476: the raw-read explain path expands includes too,
+      // from the shared prompts dir even for a forked file.
+      mkdirSync(path.join(dir, "includes"), { recursive: true });
+      writeFileSync(path.join(dir, "includes", "writing.md"), "Shared writing guidance (#476 sentinel).\n");
+      writeFileSync(forkFile, `${readFileSync(forkFile, "utf8")}\n{{include:writing}}\n`);
+      const withInclude = renderExplainPrompt(dir, vars, "tutor");
+      expect(withInclude).toContain("Shared writing guidance (#476 sentinel).");
+      expect(withInclude).not.toContain("{{include:");
       // The built-in Guide keeps the shared template.
       expect(renderExplainPrompt(dir, vars, GUIDE_PERSONA_ID)).not.toContain("FORK-EXPLAIN-SENTINEL");
     } finally {

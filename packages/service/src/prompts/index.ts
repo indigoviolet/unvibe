@@ -17,10 +17,49 @@ import { parseTemplate, TemplateLoadError, type ParsedTemplate } from "./loader.
 
 export { TemplateLoadError, TEMPLATE_TIERS, type TemplateTier } from "./loader.js";
 export { TemplateRenderError, renderTemplate, type RenderValues } from "./render.js";
-export { parseTemplate, type ParsedTemplate } from "./loader.js";
+export { expandIncludes, parseTemplate, type ParsedTemplate } from "./loader.js";
 
 /** Map of template name → parsed template. Insertion order is file order. */
 export type TemplateLibrary = Map<string, ParsedTemplate>;
+
+/** Include texts feeding `{{include:<name>}}` expansion: name → file bytes. */
+export type IncludeMap = Map<string, string>;
+
+/**
+ * Read `<dir>/includes/*.md` (issue #476) into an include map for
+ * `parseTemplate`. A missing includes directory is an empty map — a
+ * template naming an include then fails loudly at parse time.
+ */
+export function loadIncludesSync(dir: string): IncludeMap {
+  const incDir = path.join(dir, "includes");
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(incDir);
+  } catch {
+    return new Map();
+  }
+  const out: IncludeMap = new Map();
+  for (const e of entries.filter((x) => x.endsWith(".md")).sort()) {
+    out.set(e.slice(0, -".md".length), fs.readFileSync(path.join(incDir, e), "utf8"));
+  }
+  return out;
+}
+
+/** Async variant of {@link loadIncludesSync}. */
+export async function loadIncludes(dir: string): Promise<IncludeMap> {
+  const incDir = path.join(dir, "includes");
+  let entries: string[];
+  try {
+    entries = await fs.promises.readdir(incDir);
+  } catch {
+    return new Map();
+  }
+  const out: IncludeMap = new Map();
+  for (const e of entries.filter((x) => x.endsWith(".md")).sort()) {
+    out.set(e.slice(0, -".md".length), await fs.promises.readFile(path.join(incDir, e), "utf8"));
+  }
+  return out;
+}
 
 /**
  * Load every `*.md` file in `dir` as a template. The file basename (minus
@@ -30,6 +69,7 @@ export type TemplateLibrary = Map<string, ParsedTemplate>;
  */
 export async function loadTemplatesDir(dir: string): Promise<TemplateLibrary> {
   const entries = await fs.promises.readdir(dir);
+  const includes = await loadIncludes(dir);
   const names = entries
     .filter((e) => e.endsWith(".md"))
     .map((e) => e.slice(0, -".md".length))
@@ -39,7 +79,7 @@ export async function loadTemplatesDir(dir: string): Promise<TemplateLibrary> {
   for (const name of names) {
     const raw = await fs.promises.readFile(path.join(dir, `${name}.md`), "utf8");
     try {
-      out.set(name, parseTemplate(name, raw));
+      out.set(name, parseTemplate(name, raw, includes));
     } catch (err) {
       if (err instanceof TemplateLoadError) issues.push(...err.issues);
       else throw err;
@@ -52,6 +92,7 @@ export async function loadTemplatesDir(dir: string): Promise<TemplateLibrary> {
 /** Synchronous variant for servers that load once at startup. */
 export function loadTemplatesDirSync(dir: string): TemplateLibrary {
   const entries = fs.readdirSync(dir);
+  const includes = loadIncludesSync(dir);
   const names = entries
     .filter((e) => e.endsWith(".md"))
     .map((e) => e.slice(0, -".md".length))
@@ -61,7 +102,7 @@ export function loadTemplatesDirSync(dir: string): TemplateLibrary {
   for (const name of names) {
     const raw = fs.readFileSync(path.join(dir, `${name}.md`), "utf8");
     try {
-      out.set(name, parseTemplate(name, raw));
+      out.set(name, parseTemplate(name, raw, includes));
     } catch (err) {
       if (err instanceof TemplateLoadError) issues.push(...err.issues);
       else throw err;

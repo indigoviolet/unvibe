@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseId, PROMPT_TEMPLATE_NAMES, tokenizeLinks } from "@unvibe/shared";
 import { fileURLToPath } from "node:url";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   loadTemplatesDirSync,
@@ -10,6 +12,7 @@ import {
   TemplateLoadError,
   TemplateRenderError,
 } from "../src/prompts/index.js";
+import { accessPolicyText } from "../src/prompts/access.js";
 
 const REPO_PROMPTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "prompts");
 
@@ -54,6 +57,62 @@ describe("parseTemplate front-matter validation", () => {
     const t = parseTemplate("x", `---\nrole: user\ntier: small\nvariables:\n  - anchor.quote\n  - card\n---\n\n{{anchor.quote}} {{card}}`);
     expect(t.variables).toEqual(["anchor.quote", "card"]);
     expect(t.usedVariables).toEqual(["anchor.quote", "card"]);
+  });
+});
+
+describe("{{include:<name>}} expansion (issue #476)", () => {
+  const includes = new Map([["writing", "## Shared\n\nShared guidance.\n"]]);
+
+  it("expands a directive standing alone on its line", () => {
+    const t = parseTemplate("x", tpl("Before.\n\n{{include:writing}}\n\nAfter."), includes);
+    expect(t.body).toBe("Before.\n\n## Shared\n\nShared guidance.\n\nAfter.");
+    expect(t.usedVariables).toEqual([]);
+  });
+
+  it("validates placeholders inside included text like the template's own", () => {
+    const withVar = new Map([["frag", "Value: {{v}}"]]);
+    const t = parseTemplate("x", tpl("{{include:frag}}", ["v"]), withVar);
+    expect(t.usedVariables).toEqual(["v"]);
+    expect(() => parseTemplate("x", tpl("{{include:frag}}", []), withVar)).toThrow(/not declared/);
+  });
+
+  it("fails loudly, naming the include, when it is missing", () => {
+    expect(() => parseTemplate("x", tpl("{{include:nope}}"), includes)).toThrow(/missing include "nope"/);
+    expect(() => parseTemplate("x", tpl("{{include:writing}}"))).toThrow(/missing include "writing"/);
+    try {
+      parseTemplate("x", tpl("{{include:nope}}"), includes);
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(TemplateLoadError);
+      expect((err as TemplateLoadError).issues[0].message).toContain("nope");
+    }
+  });
+
+  it("refuses nested includes", () => {
+    const nested = new Map([["outer", "Text.\n\n{{include:writing}}"]]);
+    expect(() => parseTemplate("x", tpl("{{include:outer}}"), nested)).toThrow(/nested includes/);
+  });
+
+  it("loads includes/ from a prompts dir, and fails when the file is gone", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "unvibe-prompts-"));
+    try {
+      fs.mkdirSync(path.join(dir, "includes"));
+      fs.writeFileSync(path.join(dir, "includes", "writing.md"), "Shared guidance.\n");
+      fs.writeFileSync(path.join(dir, "demo.md"), tpl("A.\n\n{{include:writing}}\n\nB."));
+      expect(loadTemplatesDirSync(dir).get("demo")?.body).toBe("A.\n\nShared guidance.\n\nB.");
+      fs.rmSync(path.join(dir, "includes", "writing.md"));
+      expect(() => loadTemplatesDirSync(dir)).toThrow(/missing include "writing"/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the repo instructions expand the shared writing guidance", () => {
+    const lib = loadTemplatesDirSync(REPO_PROMPTS);
+    const instructions = lib.get("instructions")?.body ?? "";
+    expect(instructions).not.toContain("{{include:");
+    expect(instructions).toContain("## Make it scan");
+    expect(instructions).toContain("## How to write");
   });
 });
 
@@ -216,6 +275,43 @@ describe("repo prompts/ directory", () => {
     // Second-way signal lives in Decisions, with no inventories.
     expect(reader).toContain("second way of doing something the system already does");
     expect(reader).toContain("No inventories");
+  });
+
+  it("brief citations copy the exact Cite as link, never the placeholder (#476)", () => {
+    const lib = loadTemplatesDirSync(REPO_PROMPTS);
+    const brief = lib.get("brief")?.body ?? "";
+    expect(brief).toContain("copying the exact `Cite as:` link");
+    expect(brief).toContain("[acme/app#42](https://github.com/acme/app/pull/42)");
+    expect(brief).toContain("never write the literal placeholder `owner/name`");
+    expect(brief).not.toContain("[owner/name#N]");
+  });
+
+  it("brief shares the writing guidance, d2 and title rules (#476)", () => {
+    const lib = loadTemplatesDirSync(REPO_PROMPTS);
+    const brief = lib.get("brief")?.body ?? "";
+    expect(brief).not.toContain("{{include:");
+    expect(brief).toContain("## Make it scan");
+    expect(brief).toContain("## How to write");
+    expect(brief).toContain("a finished design document");
+    expect(brief).toContain("fenced `d2` block");
+    expect(brief).toContain("put no `link:` on any shape or connection");
+    expect(brief).toContain('{"title": "Short plain title"}');
+    expect(brief).toContain('never prefix\nit with "Design brief:"');
+  });
+
+  it("brief prompt carries the access policy for both modes (#476)", () => {
+    const lib = loadTemplatesDirSync(REPO_PROMPTS);
+    const brief = lib.get("brief");
+    if (!brief) throw new Error("missing template brief");
+    expect(brief.variables).toContain("access_policy");
+    const values = { brief_title: "T", source_material: "M" };
+    const lockdown = renderTemplate(brief, { ...values, access_policy: accessPolicyText(lib, "lockdown") });
+    expect(lockdown).toContain(accessPolicyText(lib, "lockdown"));
+    expect(lockdown).toContain("no shell, no `gh`, no network");
+    const full = renderTemplate(brief, { ...values, access_policy: accessPolicyText(lib, "full") });
+    expect(full).toContain(accessPolicyText(lib, "full"));
+    expect(full).toContain("Never post, comment, approve, request changes, merge, close, label");
+    expect(full).not.toContain("no shell, no `gh`, no network");
   });
 
   it("resolvePromptsDir finds the repo prompts from the service package", () => {

@@ -46,7 +46,7 @@ import { guideRevisionForSnapshot, toPromptSnapshot } from "../routes/prompts.js
 import { buildBasePack, buildLadder } from "../context/index.js";
 import { withGuideFocus } from "../prompts/personas.js";
 import { loadTemplatesDirSync, renderTemplate, resolvePromptsDir, type TemplateLibrary } from "../prompts/index.js";
-import { renderSystemPrompt } from "../prompts/access.js";
+import { accessPolicyText, renderSystemPrompt } from "../prompts/access.js";
 import {
   guidePersonaForReview,
   loadPersonaLibrarySync,
@@ -1360,19 +1360,31 @@ export class Pipeline {
     const material = brief.prs
       .map((p) => {
         const head = `## ${p.owner}/${p.name}#${p.prNumber} — ${p.title}${p.state ? ` (${p.state})` : ""}`;
-        const url = `URL: https://github.com/${p.owner}/${p.name}/pull/${p.prNumber}`;
+        // Issue #476: the exact ready-to-use link for this PR, so the
+        // brief copies it verbatim instead of rebuilding the URL (or
+        // copying the prompt's placeholder) from memory.
+        const cite = `Cite as: [${p.owner}/${p.name}#${p.prNumber}](https://github.com/${p.owner}/${p.name}/pull/${p.prNumber})`;
         const desc = `Description:\n${p.description ?? "(no description)"}`;
         const commits = `Commits (oldest first):\n${(p.commits ?? []).length > 0 ? (p.commits ?? []).map((c) => `- ${c}`).join("\n") : "(none listed)"}`;
         const diff = `Diff:\n${p.diff ?? "(no diff)"}`;
-        return [head, url, desc, commits, diff].join("\n\n");
+        return [head, cite, desc, commits, diff].join("\n\n");
       })
       .join("\n\n---\n\n");
     this.setStage(reviewId, "brief", "running");
+    // Issue #476: the brief rides runSmall with no system prompt, so the
+    // access policy travels in the user prompt — the same posture the
+    // job itself runs under (postureFor, as runSmall stamps it).
+    const settings = await this.effectiveSettings();
+    const access = postureFor(settings, "brief");
     const res = await this.runSmall({
       reviewId,
       kind: "brief",
       template: "brief",
-      variables: { brief_title: brief.title, source_material: material },
+      variables: {
+        brief_title: brief.title,
+        source_material: material,
+        access_policy: accessPolicyText(this.libFor(reviewId), access),
+      },
       priority: JOB_PRIORITY.visible,
       dedupeKey: { anchor: "brief", requestKind: "brief", baseVersion: "v1" },
       replay: { kind: "brief" },

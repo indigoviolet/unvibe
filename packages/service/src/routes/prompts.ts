@@ -69,7 +69,7 @@ import {
   type RenderValues,
   type TemplateLibrary,
 } from "../prompts/index.js";
-import { renderSystemPrompt } from "../prompts/access.js";
+import { accessPolicyText, renderSystemPrompt } from "../prompts/access.js";
 import { DEFAULT_CARD_INSTRUCTION } from "../prompts/personas.js";
 import { accessModeOf, formatRelatedPrsSection, type AccessMode } from "@unvibe/shared";
 import { formatContributionLines } from "../sharedctx/contributions.js";
@@ -601,7 +601,13 @@ export function expandAll(lib: TemplateLibrary, snapshot: PromptReviewSnapshot, 
     {
       layer: "L4",
       label: "brief",
-      text: render("brief", { brief_title: PH.briefTitle, source_material: PH.briefMaterial }),
+      // Issue #476: the preview renders the same access policy the job
+      // path passes (the brief has no system prompt to carry it).
+      text: render("brief", {
+        brief_title: PH.briefTitle,
+        source_material: PH.briefMaterial,
+        access_policy: accessPolicyText(lib, access),
+      }),
       cached: false,
     },
   ]);
