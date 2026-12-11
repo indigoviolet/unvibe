@@ -1189,7 +1189,7 @@ function showSource(ref) {
 const rightOpen = () => state.rightOpen ?? innerWidth >= 900;
 function applyCols() {
   const w = innerWidth, R = byId("right"), ro = rightOpen();
-  state.rw ??= Math.max(400, Math.min(820, Math.round(w * 0.42)));
+  state.rw ??= Math.round((w - 6) / 2); // #479: even split by default
   const dock = w >= 900 && ro;
   R.className = "col" + (dock ? "" : ro ? " overlay" : " hide");
   byId("handle").hidden = !dock;
