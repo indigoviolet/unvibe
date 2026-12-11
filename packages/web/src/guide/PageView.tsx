@@ -8,7 +8,7 @@
  */
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Card, Page, Plotline } from "@unvibe/shared";
-import { DEFAULT_GUIDE_TITLE, isBriefReview, isDefaultGuideTitle, PLOTLINE_OTHER_ID } from "@unvibe/shared";
+import { DEFAULT_GUIDE_TITLE, isDefaultGuideTitle, PLOTLINE_OTHER_ID } from "@unvibe/shared";
 import { api } from "../api/client.js";
 import { ErrorBoundary, InlineFallback } from "../components/ErrorBoundary.js";
 import { toast } from "../floating/Toast.js";
@@ -356,8 +356,6 @@ export function PageView({ reviewId, page, lookupPage, onOpenPage, onJumpToCard 
     page.kind === "root" && isDefaultGuideTitle(page.title) ? identityTitle : displayTitle(page.title);
   const allPages = useReview((s) => s.snapshot?.pages);
   const review = useReview((s) => s.snapshot?.review);
-  const snapshot = useReview((s) => s.snapshot);
-  const brief = snapshot && isBriefReview(snapshot) ? snapshot.brief : null;
   const jobs = useReview((s) => s.snapshot?.jobs ?? []);
   const inflight = useReview((s) => s.inflight);
   const { cards, links } = contentsModel(page, lookupPage, allPages);
@@ -448,19 +446,6 @@ export function PageView({ reviewId, page, lookupPage, onOpenPage, onJumpToCard 
       <div className="title-row">
         <h1 className="title">{rootTitle}</h1>
       </div>
-      {page.kind === "root" && brief ? (
-        <p className="hint" style={{ margin: "0 0 12px" }}>
-          Design brief ·{" "}
-          {brief.prs.map((p, i) => (
-            <span key={`${p.repoId}#${p.prNumber}`}>
-              {i > 0 ? " · " : null}
-              <a className="brief-ref" href={`https://github.com/${p.owner}/${p.name}/pull/${p.prNumber}`}>
-                {p.owner}/{p.name}#{p.prNumber}
-              </a>
-            </span>
-          ))}
-        </p>
-      ) : null}
       {page.kind === "root" ? <StoppedEarlyNotice reviewId={reviewId} /> : null}
       {isFinding && page.summary ? <div className="meta">{page.summary}</div> : null}
       {page.kind === "root" && review ? (
