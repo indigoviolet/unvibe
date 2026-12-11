@@ -5,7 +5,8 @@
  * - docked at window widths >= 900px, overlay below that;
  * - handle: pointer drag + ArrowLeft/ArrowRight (±40px),
  *   clamped to [320, innerWidth - 420];
- * - default width max(400, min(820, w * 0.42)) until the user changes it.
+ * - default width (w - 6) / 2 — an even split either side of the
+ *   6px handle (#479) — until the user changes it.
  *
  * The review bar's `[ Guide | Source ]` selector toggles each pane
  * (issue #83): both on is the two-pane layout; either pane alone fills
@@ -39,7 +40,9 @@ function defaultWidth(): number {
     // Private mode: fall through to the default.
   }
   const w = window.innerWidth;
-  return Math.max(400, Math.min(820, Math.round(w * 0.42)));
+  // #479: an even split by default — the source pane takes half of
+  // what is left after the 6px handle, at every width.
+  return clampWidth(Math.round((w - 6) / 2));
 }
 
 export function AppShell({ reviewId }: { reviewId: string }) {

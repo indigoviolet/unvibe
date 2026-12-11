@@ -346,7 +346,14 @@ test.describe("J475 design brief", () => {
       const paneL = right?.getBoundingClientRect().left ?? 0;
       const cw = first?.querySelector(".cw");
       const slotMain = first?.querySelector(".slot-main");
+      const guideEl = document.querySelector("#page");
       return {
+        // #479: the brief page defaults to an even split too (this
+        // journey never drags the handle, so no stored width offsets it).
+        splitDiff:
+          guideEl && right
+            ? Math.abs(guideEl.getBoundingClientRect().width - right.getBoundingClientRect().width)
+            : -1,
         padTop: pane ? getComputedStyle(pane).paddingTop : null,
         gapTop:
           stick && head ? Math.round(head.getBoundingClientRect().top - stick.getBoundingClientRect().bottom) : -1,
@@ -366,6 +373,7 @@ test.describe("J475 design brief", () => {
     expect(paneGeom.rowOverflow).toBe(false);
     expect(paneGeom.leftInset).toBe(16);
     expect(paneGeom.rightInset).toBe(16);
+    expect(paneGeom.splitDiff).toBeLessThanOrEqual(2);
     // Ask works on a brief card.
     await selectText(page, "#C-brief-problem", "obsolete fold");
     await page.locator('#selbar [data-act="ask"]').click();

@@ -1,4 +1,4 @@
-// covers: top bar and PR review bar — icon buttons, PR chip, pressed segments, Tabler grid, re-do
+// covers: top bar and PR review bar — icon buttons, PR chip, pressed segments, Tabler grid, re-do, default even pane split and drag-resize (#479)
 /**
  * L15 — top-bar visual pass (#407).
  *
@@ -12,7 +12,9 @@
  *   ink-mix tint, ink text, semibold) — never Submit review's solid
  *   ink fill — with text contrast that reads in both schemes;
  * - icons draw from the Tabler 24-grid at 16px (every review-bar and
- *   card-toolbar `svg.ic`).
+ *   card-toolbar `svg.ic`);
+ * - the guide/source panes default to an even split at 1440 and 960
+ *   (#479), and pointer-drag / Arrow-key resize still moves it.
  *
  * Boots: ONE agent:none service over the seeded demo review, plus ONE
  * agent:none service with fake `gh` over a scratch PR review.
@@ -205,6 +207,71 @@ test.describe("L15 top-bar visual pass", () => {
     );
     expect(pageIcons.length).toBeGreaterThan(0);
     for (const viewBox of pageIcons) expect(viewBox).toBe("0 0 24 24");
+  });
+
+  test("the default split is even at 1440 and 960, and drag-resize still moves it (#479)", async ({ page }) => {
+    test.setTimeout(120_000);
+    const split = () =>
+      page.evaluate(() => {
+        const g = document.querySelector("#page")?.getBoundingClientRect();
+        const r = document.querySelector("#right")?.getBoundingClientRect();
+        const h = document.querySelector("#handle")?.getBoundingClientRect();
+        if (!g || !r || !h) return null;
+        return { guide: g.width, source: r.width, handle: h.width, diff: Math.abs(g.width - r.width) };
+      });
+    // Poll the measured boxes: the grid settles as the shell mounts and
+    // as each resize lands, so the assert waits on the rendered widths
+    // themselves (the failure message names the last measured split).
+    const expectEven = async (where: string): Promise<void> => {
+      await expect
+        .poll(async () => (await split())?.diff ?? -1, { timeout: 15_000 })
+        .toBeLessThanOrEqual(2);
+      const s = await split();
+      expect(s, `${where}: panes measured`).not.toBeNull();
+      expect(Math.abs(s!.handle - 6), `${where}: handle width`).toBeLessThanOrEqual(1);
+    };
+    const dragHandleBy = async (dx: number): Promise<void> => {
+      const hb = await page.locator("#handle").boundingBox();
+      expect(hb, "handle box").not.toBeNull();
+      const cx = hb!.x + hb!.width / 2;
+      const cy = hb!.y + Math.min(200, hb!.height / 2);
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + dx, cy, { steps: 6 });
+      await page.mouse.up();
+    };
+
+    await openReview(page); // 1440px, fresh storage: the #479 default
+    await expectEven("1440 default");
+    const before = await split();
+    expect(before).not.toBeNull();
+
+    // Pointer drag left widens the source pane by the drag distance;
+    // dragging back restores the even split.
+    await dragHandleBy(-60);
+    await expect
+      .poll(async () => (await split())?.source ?? -1, { timeout: 15_000 })
+      .toBeCloseTo(before!.source + 60, 0);
+    await dragHandleBy(60);
+    await expectEven("1440 after drag back");
+
+    // The keyboard path (ArrowLeft/Right, ±40px) still resizes too.
+    await page.locator("#handle").focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect
+      .poll(async () => (await split())?.source ?? -1, { timeout: 15_000 })
+      .toBeCloseTo(before!.source + 40, 0);
+    await page.keyboard.press("ArrowRight");
+    await expectEven("1440 after Arrow keys back");
+
+    // 960px default: the drags above persisted an even-at-1440 px
+    // width (by design — a dragged width is kept), so clear the stored
+    // width and reload at the narrow width to measure its default.
+    await page.evaluate(() => localStorage.removeItem("unvibe.paneWidth"));
+    await page.setViewportSize({ width: 960, height: 900 });
+    await page.reload();
+    await expect(page.locator("#page .doc h1.title")).toContainText("Unfold", { timeout: 30_000 });
+    await expectEven("960 default");
   });
 });
 

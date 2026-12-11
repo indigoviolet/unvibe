@@ -163,6 +163,14 @@ UI); nothing below was edited by this pass.
 - Guide left / Source pane right (PR description + Diff + Submit N
   tabs), drag resize, arrow keys on handle — met (`e2e/diff.spec.ts`,
   `journeys/l17-submit-tab.spec.ts`; walk shows pane + tabs).
+  Default split is even at every width (#479: source pane =
+  (window − 6px handle) / 2 until the user drags; a dragged width
+  persists in `localStorage["unvibe.paneWidth"]`, and a stored
+  old-default px width from before #479 is honoured as-is until the
+  user drags or clears site data — no migration) — met
+  (`journeys/l15-topbar.spec.ts` even-split + drag test,
+  `journeys/j475-brief.spec.ts` brief-page split measure;
+  `docs/mockups/479/`).
 - Docked ≥900px, overlay below — met (`App.tsx` responsive layout,
   covered by `guide.spec.ts` viewport cases).
 - Nothing lost when narrow (wrap/icons/pinned) — met (`diff.spec.ts`
