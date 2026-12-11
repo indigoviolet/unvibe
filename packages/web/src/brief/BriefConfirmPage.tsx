@@ -232,7 +232,9 @@ export function BriefConfirmPage(): React.JSX.Element {
                         <>Stack expanded{groups[0] === g ? ` from #${prNumber}` : " from the pasted PR"} · in stack
                         order, base first.</>
                       ) : (
-                        <>From #{g.prs[0].pr}{g.prs[0].startedHere ? " · started here" : ""}.</>
+                        // Lone PR: just the origin. The row itself keeps
+                        // its own "started here" marker.
+                        <>From #{g.prs[0].pr}.</>
                       )}
                     </p>
                     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>

@@ -207,7 +207,10 @@ test.describe("J475 design brief", () => {
     await expect(page.getByText("3 of 15 PRs · 2 of 3 repos", { exact: true })).toBeVisible();
     // The related group is down to a lone PR: no expansion claim, no
     // badge. The companion stack keeps both.
-    await expect(page.locator('[data-testid="brief-confirm"]')).toContainText("From #12");
+    await expect(page.locator('[data-testid="brief-confirm"]')).toContainText("From #12.");
+    // The sub-line names just the origin; "started here" lives on the
+    // row itself (mockup), not duplicated in the sub-line.
+    await expect(page.locator('[data-testid="brief-confirm"]')).not.toContainText("From #12 · started here");
     await expect(page.locator('[data-testid="brief-confirm"]')).not.toContainText("Stack expanded from #12");
     await expect(page.locator('[data-testid="brief-confirm"]')).toContainText(
       "Stack expanded from the pasted PR",

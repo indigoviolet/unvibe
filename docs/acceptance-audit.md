@@ -5492,8 +5492,8 @@ waits for #474's split button to land.
   per-PR authors (`BriefFakePr.author`, mixed `you`/`teammate`) used
   in `prViewPayload`.
 - **Lone-PR copy:** a one-PR set no longer claims a stack expansion
-  and shows no badge: the sub-line reads `From #N` (plus `· started
-  here` for the entry PR) and the `StackBadge` is omitted. Real
+  and shows no badge: the sub-line reads `From #N.` (the row keeps
+  its own `started here` marker, as in the mockup). Real
   stacks keep `Stack expanded … · in stack order, base first.` plus
   badges. No stored-shape change; DATA_FORMAT still 14.
 - **Tests:** j475 asserts per-row authors from `pr view`, the stack
