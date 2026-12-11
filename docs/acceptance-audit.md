@@ -5555,3 +5555,32 @@ waits for #474's split button to land.
   from the mockup: caret/menu markup is #474's verbatim, and the
   hover-only caret follows #474's design (only Build guide + caret
   hide until hover/focus).
+
+## Addendum: #474 follow-up — action-cell overlap (stack badge over PR badges)
+
+- **Bug:** on a stacked, unreviewed PR row that also carried a PR
+  state/decision badge, the PR icons rendered inside the fixed-width
+  main slot overflowed it to the left, on top of the stack badge.
+- **Fix:** the action cell is now
+  [stack badge][PR badges][main][caret]. `PrBadges` moved out of
+  `.slot-main` into its own `.slot-prbadges` slot left of the main
+  slot; both badge slots collapse when empty (`:empty`), so rows
+  without badges gain no stray gap. `.slot-main` holds only the main
+  action at its measured 76px, so the tag pill and the Build guide
+  label keep sharing one right edge. Covers every combination: stack
+  + decision, stack + state + decision, badges without a stack,
+  neither, reviewed rows and Building… rows.
+- **Mockup:** `docs/mockups/474/` state `h` (1440 + 960) shows all
+  combinations, the hovered row carrying stack + Draft + Approved
+  beside Build guide.
+- **Evidence:** the j474 fakes now serve Approved on #21/#23 and
+  Draft + Approved on stacked #22 (search nodes, `pr view` and the
+  status query agree); the journey asserts the stack badge, PR badges
+  and main slot pairwise do not intersect on those rows (hovered Build
+  guide, Building… and the reviewed row) plus the existing ≤1px
+  right-edge geometry. The visual-tour start frame hovers the same
+  stacked + Approved row at 1440 light. Side-by-sides:
+  `test-results/474-overlap-build/` (`build-{1440,960}.png` next to
+  `mock-{1440,960}.png`), reviewed before suites: no overlap, no
+  clipping, consistent data. DATA_FORMAT unchanged; no stored-shape
+  change.
