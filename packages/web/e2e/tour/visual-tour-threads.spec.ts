@@ -571,6 +571,16 @@ test.describe("J457 thread declutter", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
     await expect(page.locator("#C-problem")).toBeVisible({ timeout: 30_000 });
+    // Pin the column (#488, as in the l4 journey): the viewport alone
+    // stopped fixing it when #479 made the source pane half the window
+    // by default (at 1440 the guide went from 829px to 717px, so the
+    // long question below wrapped with a short last line and its setup
+    // assert failed). Store the pre-#479 default source width (605px)
+    // and reload, so the column the asserts were written for is the
+    // column they measure, whatever the default split becomes.
+    await page.evaluate(() => localStorage.setItem("unvibe.paneWidth.v2", "605"));
+    await page.reload();
+    await expect(page.locator("#C-problem")).toBeVisible({ timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready).catch(() => {});
 
     await selectText(page, "#C-problem", "folded");
