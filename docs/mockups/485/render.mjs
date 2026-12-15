@@ -1,4 +1,4 @@
-/*global console process document getComputedStyle */
+/*global console process document */
 // Render PNGs for docs/mockups/485 (issue #485, Reviews heading bulk remove).
 // Usage: node render.mjs  (run from docs/mockups/485/)
 // Offline: file:// with relative assets/ URLs; no request may leave the

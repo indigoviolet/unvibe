@@ -6066,3 +6066,7 @@ flash finished.
   (with j485, j484, l10-recovery, l1-start, l11-documents and the
   other start-page Reviews journeys as `--also`) runs after this
   commit (see the report).
+- **Fix round:** the first final run stopped at lint — an unused
+  `getComputedStyle` global in `docs/mockups/485/render.mjs`.
+  Removed; lint re-run green (3 pre-existing warnings in unrelated
+  specs). No product code changed in this round.
