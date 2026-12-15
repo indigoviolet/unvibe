@@ -42,9 +42,9 @@ function renderRow(s: ReviewSummary): void {
       <SessionRow
         s={s}
         opening={null}
-        deleting={null}
+        deleting={false}
         confirmDelete={null}
-        setConfirmDelete={() => {}}
+        onConfirmDeleteChange={() => {}}
         removeSession={async () => {}}
         sessionRemoved={() => {}}
         onOpen={() => {}}
@@ -68,9 +68,9 @@ describe("SessionRow job chip (#463)", () => {
         <SessionRow
           s={summary({ guideStatus: "ready" })}
           opening={null}
-          deleting={null}
+          deleting={false}
           confirmDelete={null}
-          setConfirmDelete={() => {}}
+          onConfirmDeleteChange={() => {}}
           removeSession={async () => {}}
           sessionRemoved={() => {}}
           onOpen={() => {}}
