@@ -5903,3 +5903,62 @@ on the right, unlike the start-page rows (#475 rules).
 - **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
   run; the one final `test:affected` runs after this commit (see
   the report).
+
+## Addendum: #484 — removing one review must not block other removals or opening reviews (branch `feat/484-async-remove`)
+
+Owner request: after Remove → ✓ on one start-page row, nothing else
+could be removed or opened until that DELETE and its "✓ Confirmed"
+flash finished.
+
+- **Concurrent removals:** `deleting`/`deletingRef` are now a
+  `Set<string>` of in-flight review ids (new Set per change);
+  `removeSession` adds only its id (its failure path releases only
+  that id and re-claims the open-confirm slot for the inline error),
+  and `sessionRemoved` removes only its id. Rows disable
+  Remove/Retry/opening only for their own id (`deleting.has(s.id)`
+  passed down as a per-row boolean). `withDeletingRowHeld` now takes
+  the id set and holds every deleting row the fresh list dropped at
+  its shown index, in shown order (#478 reasoning kept); the
+  Documents page, which shares `SessionRow`, got the same set shape.
+- **Confirm slot:** `confirmDelete` still names the one idle confirm
+  awaiting ✓/✕, but a row whose DELETE/flash is in flight stays open
+  through its deleting membership, and every clear is conditional
+  (`prev === id ? null : prev`, via `onConfirmDeleteChange`): one
+  row finishing cannot close another row's confirm, and opening a
+  second confirm mid-delete cannot cut the first row's pill short.
+  `InlineConfirm` itself now treats running/confirmed/error as past
+  the gate: the parent closing the gate mid-run no longer unmounts
+  the flash or discards an error (the confirmed timer resets the
+  stage for the next open).
+- **Faded rows:** the merged/closed 0.55 fade now sits on the
+  content column (`.cj`) only — never on the right-side actions —
+  so Remove/Retry and the confirm pill keep full opacity on faded
+  rows. (`ChangeRow`, the PR row, carries no fade and no Remove;
+  checked, nothing to fix there.)
+- **Tests:** unit — `StartPage.remove-refresh.test.ts` extended for
+  several held rows (indices/order, one releasing while the other
+  stays held, fresh-list rows not duplicated) and
+  `InlineConfirm.test.tsx` gains gate-closes-mid-run and
+  error-survives-gate-close tests. Journey —
+  `j484-async-remove.spec.ts` (real service): A's DELETE held with
+  `page.route`, B's confirm opens and runs beside it, A flashes
+  without closing B, both rows gone with their own flashes, C opens
+  while D's delete is held, A's own Remove/open disabled while
+  others stay enabled; the faded row asserts by ancestor-multiplied
+  computed opacity (pill/✓/Retry/Remove 1, content column 0.55).
+  Targeted evidence before this audit: the four unit files pass
+  (35 tests) and `j484-async-remove.spec.ts` passes (1 test, 10.5 s).
+- **Frames:** `/home/venky/dev/unvibe/test-results/484-build/`
+  (`484-a-removing-b-confirm-open.png`,
+  `484-a-flashing-b-confirm-open.png` — A flashing "✓ Confirmed"
+  beside B's open confirm — and `484-faded-confirm-open.png`), all
+  real-service 1440 captures, eyeballed.
+- **Large-demo hands-on:** attempted (`mise run demo:large:open`
+  browse, port 4539); the cached demo DB is data format 13 while
+  this build reads 14, so the start page shows the reset notice
+  and the pass could not exercise removals. Cache rebuild needed
+  (separate spend/decision); the journey above covers the same
+  flows on seeded reviews.
+- **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not
+  yet run; the one final `test:affected` runs after this commit
+  (see the report).
