@@ -360,6 +360,110 @@ describe("submit", () => {
   });
 });
 
+describe("submit empty APPROVE (issue #486)", () => {
+  const prView = {
+    cmd: "gh",
+    args: ["pr", "view", String(PR_NUMBER), "--json", "headRefOid,state"],
+    stdout: JSON.stringify({ headRefOid: HEAD_SHA, state: "OPEN" }),
+    stderr: "",
+    code: 0,
+  } satisfies ScriptedResult;
+  const reviewPost = {
+    cmd: "gh",
+    args: ["api", `repos/${OWNER}/${REPO_NAME}/pulls/${PR_NUMBER}/reviews`, "-X", "POST", "--input", "-"],
+    stdout: JSON.stringify({ html_url: REVIEW_URL, id: 7 }),
+    stderr: "",
+    code: 0,
+  } satisfies ScriptedResult;
+
+  it("an empty APPROVE posts with body \"\" and commentCount 0", async () => {
+    const runner = new FakeCommandRunner();
+    const { app, ctx, reviewId } = await setupReview(runner, {});
+    runner.enqueue({ ...prView });
+    runner.enqueue({ ...reviewPost });
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/reviews/${reviewId}/submit`,
+        headers: authed,
+        payload: { event: "APPROVE", body: "" },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ posted: true, commentCount: 0, reviewUrl: REVIEW_URL });
+      const apiCall = runner.calls.find((c) => c.opts.args.includes("--input"));
+      const payload = JSON.parse((apiCall?.opts.stdin ?? "{}") as string) as {
+        commit_id: string;
+        body: string;
+        event: string;
+        comments: unknown[];
+      };
+      expect(payload).toEqual({ commit_id: HEAD_SHA, body: "", event: "APPROVE", comments: [] });
+      // Lease written for the POST is cleared after the posted-mark.
+      const { readSubmitLease } = await import("../src/submit/lease.js");
+      expect(readSubmitLease(ctx.db, reviewId)).toBeNull();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("an empty COMMENT and an empty REQUEST_CHANGES are refused without gh calls", async () => {
+    for (const event of ["COMMENT", "REQUEST_CHANGES"] as const) {
+      const runner = new FakeCommandRunner();
+      const { app, reviewId } = await setupReview(runner, {});
+      try {
+        const res = await app.inject({
+          method: "POST",
+          url: `/api/reviews/${reviewId}/submit`,
+          headers: authed,
+          payload: { event, body: "" },
+        });
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toMatchObject({ posted: false, commentCount: 0 });
+        expect((res.json() as { reason: string }).reason).toMatch(/Nothing is in the Outbox/);
+        expect(runner.calls).toHaveLength(0);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
+  it("a crashed empty APPROVE reconciles from its lease instead of double-posting", async () => {
+    const runner = new FakeCommandRunner();
+    const { app, ctx, reviewId } = await setupReview(runner, {});
+    const { writeSubmitLease } = await import("../src/submit/lease.js");
+    writeSubmitLease(ctx.db, {
+      reviewId,
+      startedAt: Date.now() - 5000,
+      commitId: HEAD_SHA,
+      event: "APPROVE",
+      body: "",
+      box: "",
+      comments: [],
+    });
+    runner.enqueue({ ...prView });
+    runner.enqueue({
+      cmd: "gh",
+      args: ["api", `repos/${OWNER}/${REPO_NAME}/pulls/${PR_NUMBER}/reviews`],
+      stdout: JSON.stringify([{ id: 42, commit_id: HEAD_SHA, body: "", state: "APPROVED", html_url: REVIEW_URL }]),
+      stderr: "",
+      code: 0,
+    });
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/reviews/${reviewId}/submit`,
+        headers: authed,
+        payload: { event: "APPROVE", body: "" },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ posted: true, recovered: true, commentCount: 0, reviewUrl: REVIEW_URL });
+      expect(runner.calls.filter((c) => c.opts.args.includes("--input"))).toHaveLength(0);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 describe("submit crash safety (in-flight lease)", () => {
   it("retry after a crash reconciles the posted review instead of double-posting", async () => {
     const runner = new FakeCommandRunner();

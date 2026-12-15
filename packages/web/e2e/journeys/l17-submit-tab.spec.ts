@@ -1,4 +1,4 @@
-// covers: Submit tab — comment box plus pending inline list, one APPROVE review per submit, failure path, empty disabled state, stable Guide toggle, Submit geometry
+// covers: Submit tab — comment box plus pending inline list, one APPROVE review per submit, failure path, empty state (Approve enabled, Comment/Request changes disabled with hint, issue #486), stable Guide toggle, Submit geometry
 /**
  * L17 — Submit tab (issue #466): one comment box (the review body) over
  * the compact pending-inline list, then the Submit dropdown.
@@ -9,7 +9,9 @@
  * `gh` received exactly ONE review request with event APPROVE, the body
  * and both inline comments, and no issue-comment post. Plus: the
  * failure path (fake `gh` refuses → banner, nothing lost, Retry works);
- * the empty state is disabled; the Guide toggle's x is stable with 0
+ * the empty state (issue #486: Submit stays enabled, Approve always
+ * enabled, Comment/Request changes disabled with the hint, and an
+ * empty Approve posts cleanly); the Guide toggle's x is stable with 0
  * and N pending (fixed-width bar link); and the Submit geometry (box,
  * list and button alignment, no overlap).
  *
@@ -25,7 +27,7 @@
  * `GITHUB_TOKEN` is stripped from every spawned service (PRD §15), so
  * no test can post as the user.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
@@ -221,10 +223,27 @@ test.describe("L17 Submit tab posts one approving review", () => {
       await page.getByRole("button", { name: "Back to the description" }).click();
       await openSubmitTab(page);
       // Box draft cleared, inline threads marked posted: the empty state.
+      // Issue #486: the button stays enabled for an empty Approve, but
+      // opening the menu posts nothing — Comment/Request changes are
+      // disabled with the hint and only Approve is pickable.
       await expect.soft(page.locator("#submit textarea")).toHaveValue("");
       await expect.soft(page.locator("#submit .ob-item")).toHaveCount(0);
       const go = page.getByRole("button", { name: "Submit review" });
-      await expect.soft(go).toBeDisabled();
+      await expect.soft(go).toBeEnabled();
+      await go.click();
+      await expect.soft(page.getByRole("menuitem", { name: "Approve" })).toBeEnabled();
+      await expect.soft(page.getByRole("menuitem", { name: "Comment" })).toBeDisabled();
+      await expect.soft(page.getByRole("menuitem", { name: "Comment" })).toHaveAttribute(
+        "title",
+        "Write a note or add an inline comment first",
+      );
+      await expect.soft(page.getByRole("menuitem", { name: "Request changes" })).toBeDisabled();
+      await expect.soft(page.getByRole("menuitem", { name: "Request changes" })).toHaveAttribute(
+        "title",
+        "Write a note or add an inline comment first",
+      );
+      await page.keyboard.press("Escape");
+      await expect.soft(page.getByRole("menu")).toHaveCount(0);
       expect.soft(postCount(s.logDir, 1)).toBe(1);
     });
   });
@@ -266,21 +285,34 @@ test.describe("L17 Submit tab failure path", () => {
   });
 });
 
-test.describe("L17 Submit tab empty state, stable Guide toggle, geometry", () => {
+test.describe("L17 Submit tab empty state (empty Approve, #486), stable Guide toggle, geometry", () => {
   let s: Scratch;
   test.beforeAll(async () => {
     s = await bootScratch(false);
   });
   test.afterAll(() => dropScratch(s));
 
-  test("empty is disabled, Guide x is stable, geometry has no overlap", async ({ page }) => {
+  test("empty Approve is enabled with the hint on the others, Guide x is stable, geometry has no overlap", async ({ page }) => {
     await openReview(page, s);
     const guide = page.getByRole("button", { name: "Guide", exact: true });
     const x0 = (await guide.boundingBox())?.x ?? -1;
     await openSubmitTab(page);
+    // Issue #486: empty box + 0 pending still opens the menu — Approve
+    // enabled, Comment/Request changes disabled with the hint.
     const go = page.getByRole("button", { name: "Submit review" });
-    await expect.soft(go).toBeDisabled();
-    await expect.soft(go).toHaveAttribute("title", /Nothing to post yet/);
+    await expect.soft(go).toBeEnabled();
+    await expect.soft(go).toHaveAttribute("title", "Submit as a review");
+    await go.click();
+    await expect.soft(page.getByRole("menuitem", { name: "Approve" })).toBeEnabled();
+    for (const name of ["Comment", "Request changes"]) {
+      await expect.soft(page.getByRole("menuitem", { name })).toBeDisabled();
+      await expect.soft(page.getByRole("menuitem", { name })).toHaveAttribute(
+        "title",
+        "Write a note or add an inline comment first",
+      );
+    }
+    await page.keyboard.press("Escape");
+    await expect.soft(page.getByRole("menu")).toHaveCount(0);
     await expect.soft(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveText("Submit");
     // Two pending inline comments: the count appears, Guide doesn't move.
     await page.locator('#right [role="tab"]', { hasText: "Diff" }).click();
@@ -396,6 +428,56 @@ test.describe("L17 kind menu items are reachable on a short tab", () => {
     }
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
+  });
+});
+
+test.describe("L17 empty Approve submits cleanly (#486)", () => {
+  let s: Scratch;
+  test.beforeAll(async () => {
+    s = await bootScratch(false);
+  });
+  test.afterAll(() => dropScratch(s));
+
+  test("empty box + 0 pending: Approve posts one empty APPROVE review", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openReview(page, s);
+    await openSubmitTab(page);
+    await expect.soft(page.locator("#submit textarea")).toHaveValue("");
+    await expect.soft(page.locator("#submit .ob-item")).toHaveCount(0);
+    const go = page.getByRole("button", { name: "Submit review" });
+    await expect.soft(go).toBeEnabled();
+    await go.click();
+    await expect.soft(page.getByRole("menu")).toBeVisible();
+    await expect.soft(page.getByRole("menuitem", { name: "Approve" })).toBeEnabled();
+    for (const name of ["Comment", "Request changes"]) {
+      await expect.soft(page.getByRole("menuitem", { name }), name).toBeDisabled();
+      await expect.soft(page.getByRole("menuitem", { name }), name).toHaveAttribute(
+        "title",
+        "Write a note or add an inline comment first",
+      );
+    }
+    await expect.soft(page.getByRole("menu")).toContainText("Write a note or add an inline comment first");
+    // Frame for the report (#486): set UNVIBE_486_FRAMES to a directory
+    // to capture the open menu in this state at 1440px.
+    const frameDir = process.env.UNVIBE_486_FRAMES;
+    if (frameDir) {
+      mkdirSync(frameDir, { recursive: true });
+      await page.screenshot({ path: path.join(frameDir, "empty-approve-menu-1440.png") });
+    }
+    await page.getByRole("menuitem", { name: "Approve" }).click();
+    await expect.soft(page.locator("#submit")).toContainText("Review posted", { timeout: 30_000 });
+    await expect.soft(page.locator("#submit a", { hasText: "View on GitHub" })).toBeVisible();
+    await expect.soft(page.locator("#submit")).toContainText("0 inline comments");
+    const posted = JSON.parse(readFileSync(path.join(s.logDir, "review-stdin.json"), "utf8")) as {
+      event: string;
+      body: string;
+      comments: unknown[];
+    };
+    expect.soft(posted.event).toBe("APPROVE");
+    expect.soft(posted.body).toBe("");
+    expect.soft(posted.comments).toEqual([]);
+    expect.soft(loggedCalls(s.logDir)).not.toMatch(/issues.*-X POST/);
+    expect.soft(postCount(s.logDir, 1)).toBe(1);
   });
 });
 

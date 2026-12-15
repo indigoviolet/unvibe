@@ -544,6 +544,11 @@ textarea { min-width: 120px; max-width: 100%; min-height: 40px; max-height: 320p
 /* Filter menu group headings (plotline/score radio rows): quiet labels
    between the checkbox rows and the radio rows. */
 .fmenu .fgroup { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 6px 8px 0; }
+/* Menu hint line under disabled items (#486: why Comment/Request changes
+   are greyed in the empty Submit menu). Sentence-case muted helper text
+   (the `.hint`/`.inlinenote` tokens), set off by a hairline so it reads
+   as a note tied to the items above, not a section heading. */
+.fmenu .fhint { font-size: var(--text-hint); color: var(--muted); border-top: var(--border-width) solid var(--line); margin-top: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-1); }
 /* Disabled menu rows (#421: the head commit in the Explain menu is
    shown but not pickable — explaining from it is an empty range). The
    quiet count doubles as the "latest" hint (no extra label). */
