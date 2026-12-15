@@ -1751,15 +1751,22 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
     const ids = bulkPlan.reviews.map((s) => s.id);
     if (ids.length === 0) return;
     setBulkRemoveError(null);
-    const results = await Promise.allSettled(ids.map((id) => removeSession(id)));
-    const failures: unknown[] = [];
-    results.forEach((r, i) => {
-      if (r.status === "fulfilled") sessionRemoved(ids[i]!);
-      else {
-        failures.push(r.reason);
-        handleConfirmDeleteChange(ids[i]!, false);
-      }
-    });
+    // Each row is removed the moment its own delete settles (the
+    // per-row treatment), while the rest are still in flight.
+    const outcomes = await Promise.all(
+      ids.map((id) =>
+        removeSession(id)
+          .then(() => {
+            sessionRemoved(id);
+            return null as { error: unknown } | null;
+          })
+          .catch((err: unknown) => {
+            handleConfirmDeleteChange(id, false);
+            return { error: err };
+          }),
+      ),
+    );
+    const failures = outcomes.filter((o) => o !== null).map((o) => o.error);
     if (failures.length > 0) {
       setBulkRemoveError(
         failures.length === ids.length
@@ -1926,7 +1933,7 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
               <div className="prblock-tools">
                 <InlineConfirm
                   action={bulkPlan.label}
-                  confirmAction={`remove ${bulkPlan.reviews.length} reviews`}
+                  confirmAction={`remove ${bulkPlan.reviews.length} ${bulkPlan.reviews.length === 1 ? "review" : "reviews"}`}
                   runningLabel="Removing…"
                   danger
                   variant="quiet"
@@ -2518,6 +2525,14 @@ export function SessionRow({
   // otherwise Retry shows through the pill's fade-in animation and
   // peeks around its edges.
   const confirmOpen = confirmDelete === s.id || deleting;
+  // #485: the pill's gate is only this row's open-confirm slot, NOT
+  // `deleting`: a bulk-remove delete never pressed this pill's ✓, so
+  // its stage is still "confirming" and including `deleting` would
+  // pop a stray "Confirm remove review" pill on every bulk row
+  // mid-run. A delete started from this pill is past confirming
+  // (running/confirmed/error), which InlineConfirm renders regardless
+  // of the gate (#484), so own-pill deletes are unaffected.
+  const pillGateOpen = confirmDelete === s.id;
   // #485: the one shared helper — the same condition the heading
   // bulk-remove counts and removes by.
   const faded = isSettledPr(s.prState);
@@ -2597,7 +2612,7 @@ export function SessionRow({
             runningLabel="Removing…"
             danger
             disabled={deleting}
-            open={confirmOpen}
+            open={pillGateOpen}
             onOpenChange={(v) => onConfirmDeleteChange(s.id, v)}
             onConfirm={() => removeSession(s.id)}
             onDone={() => sessionRemoved(s.id)}
@@ -2767,7 +2782,7 @@ export function SessionRow({
           runningLabel="Removing…"
           danger
           disabled={deleting}
-          open={confirmOpen}
+          open={pillGateOpen}
           onOpenChange={(v) => onConfirmDeleteChange(s.id, v)}
           onConfirm={() => removeSession(s.id)}
           onDone={() => sessionRemoved(s.id)}

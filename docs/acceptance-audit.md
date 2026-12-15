@@ -6011,3 +6011,58 @@ flash finished.
   zoom-checked clean. Fix-round runs: j484 + l10-recovery +
   l11-documents (8 tests) and the SessionRow unit files (19 tests)
   pass; InlineConfirm untouched this round.
+
+## Addendum: #485 — Reviews heading: remove all merged + closed reviews (branch `feat/485-remove-merged`)
+
+- **Verdict:** the Reviews heading carries a quiet bulk-remove
+  action, flush right in the "PRs and branches" heading-row pattern
+  (`prblock-head`/`prblock-title`/`prblock-tools`), shown only when
+  the selected repo's visible reviews include a merged or closed
+  PR. Label by kind: `Remove merged (N)`, `Remove closed (N)`,
+  `Remove merged & closed (N)`; never at 0, and other repos' reviews,
+  orphans and demo/document reviews never count or are touched.
+- **Shared condition:** `isSettledPr` in `start/bulkRemove.ts` is the
+  one merged/closed definition — it drives both the faded-row style
+  and the bulk matching/counting (pure `bulkRemovePlan` +
+  `settledPrReviews`, unit-tested in `bulkRemove.test.ts`).
+- **Execution:** ✓ runs every match concurrently through the per-row
+  async removal path (`removeSession`/`sessionRemoved`, #484's id
+  set): each row is removed as its own delete settles, other rows
+  and opening stay usable mid-run, and the heading button disables
+  while any single removal is in flight. One inline heading error
+  (`bulk-remove-error`) reports a failed delete while the others
+  still go; failed rows keep their row and their count, and a retry
+  run removes them. No new endpoint, bulk API or settings.
+  `SessionRow`'s pill gate is now the row's confirm slot only
+  (`pillGateOpen`): a bulk-started delete never pressed the row
+  pill's ✓, so including `deleting` in the gate popped a stray
+  "Confirm remove review" pill on every bulk row mid-run (seen in
+  the first mid-run frame); stages past confirming still render
+  regardless of the gate (#484), so own-pill deletes are unchanged
+  (j484 re-run green).
+- **Journey:** `j485-bulk-remove.spec.ts` (real service, seeded
+  demo-fixture reviews across three repos + demo + a merged
+  document review): hidden at zero, per-repo merged-only label,
+  main-repo count excludes demo/document/other-repo, mockup
+  geometry at 1440 and 960 (flush right, centred on the heading
+  text rect, no overlap/overflow), confirm-cancel, one held +
+  one failing DELETE mid-run (progressive removal, open row usable,
+  no stray row pill, one heading error, survivor relabelled), and
+  a clean second run; the server list agrees at the end.
+- **Frames:** mockup `docs/mockups/485/` (rest, confirm,
+  merged-only, closed-only, hidden, long at 1440/960) and build
+  captures in `test-results/485-build/` (`485-rest-1440.png`,
+  `485-confirm-1440.png`, `485-rest-960.png`,
+  `485-confirm-960.png`, `485-mid-run-1440.png`,
+  `485-error-1440.png`) plus mockup-vs-build side-by-sides there;
+  all eyeballed against the mockup in the same states.
+- **Large-demo hands-on:** skipped deliberately (supervisor
+  instruction): the cached large demo is data format 13 while the
+  build reads 14, so it shows only the reset notice and a hands-on
+  pass would need a paid cache rebuild. The journey covers the
+  same flows (bulk + single opens) on seeded reviews.
+- **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not
+  yet run; the one final guarded `test:affected -- --base main-rc`
+  (with j485, j484, l10-recovery, l1-start, l11-documents and the
+  other start-page Reviews journeys as `--also`) runs after this
+  commit (see the report).
