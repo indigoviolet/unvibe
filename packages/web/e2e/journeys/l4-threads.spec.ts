@@ -284,7 +284,7 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     // the Explain-terms gate on (issue #422).
     await apiJson(svc, "PUT", "/api/settings", {
       autoGoDeeper: true,
-      experimental: { explainTerms: true, markdownDocs: false },
+      experimental: { explainTerms: true, markdownDocs: false, designBrief: false },
     });
   });
   test.afterAll(async () => {
@@ -1650,18 +1650,19 @@ test.describe("L4 threads on the demo (fast replay)", () => {
         await markBtn.click();
         await expect.soft(thread.getByRole("button", { name: /Remove from the Outbox/ })).toBeVisible({ timeout: 10_000 });
       }
-      // Edit its draft on the Comments menu's Outbox tab.
-      await page.locator('#reviewbar [data-cm=""]').click();
-      await page.locator('.cmenu [data-cmtab="outbox"]').click();
-      const draft = page.locator(".cmenu .cm-entry", { hasText: sugText.slice(0, 20) }).locator("textarea").first();
-      if ((await draft.count()) > 0) {
-        await draft.fill("Edited suggestion for the PR.");
-        await page.waitForResponse(
-          (r) => r.url().includes("/comments/") && r.request().method() === "PATCH" && r.ok(),
-          { timeout: 10_000 },
-        ).catch(() => {});
-      }
-      await page.keyboard.press("Escape");
+      // Edit its draft through the comments API; the Submit tab's
+      // compact list renders the draft's first line, so the row shows
+      // the edit (drafts are stored server-side).
+      const patched = await apiJson(s, "PATCH", `/api/reviews/${reviewId}/comments/${sugHit.a.id}`, {
+        draft: "Edited suggestion for the PR.",
+      });
+      expect(patched.status).toBe(200);
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      await expect.soft(page.locator("#submit .ob-item", { hasText: "Edited suggestion for the PR." })).toBeVisible({
+        timeout: 10_000,
+      });
+      // Back on the Diff tab: the Submit tab unmounts the diff threads.
+      await page.locator('#right [role="tab"]').getByText("Diff").click();
       // Dismiss: delete this suggestion (others may remain); it stays gone.
       await expect.soft(thread).toBeVisible({ timeout: 10_000 });
       const threadId = await thread.getAttribute("data-thread");
@@ -2230,11 +2231,19 @@ test.describe("L4 threads on the demo (fast replay)", () => {
     // (l4-declutter): the #381 test edits l4-explain's stored x-seed
     // and appends a turn to it, and the service caches loaded
     // snapshots, so sharing that thread made each test's geometry
-    // depend on which one ran first. Geometry
-    // asserts need the 1440 column (the tour frame shares this text and
-    // viewport, so both wrap identically).
+    // depend on which one ran first. Geometry asserts need a pinned
+    // column: the viewport alone stopped fixing it when #479 made the
+    // source pane half the window by default (at 1440 the guide went
+    // from 829px to 717px, so the long question in the #465 step below
+    // wrapped with a short last line and its setup assert failed #488).
+    // Pin the source pane to 605px — the pre-#479 default at 1440 — via
+    // the stored width, so the column the asserts were written for is
+    // the column they measure, whatever the default split becomes.
     await page.setViewportSize({ width: 1440, height: 900 });
     await openReview(page, "l4-declutter");
+    await page.evaluate(() => localStorage.setItem("unvibe.paneWidth.v2", "605"));
+    await page.reload();
+    await expect(page.locator("#C-central")).toBeVisible({ timeout: 30_000 });
     const mine = page.locator('section.ithread[data-thread="x-seed"]');
     await expect(mine).toBeVisible({ timeout: 30_000 });
     const firstAnswer = mine.locator('[data-kind="ask"], [data-kind="explain"]').first();

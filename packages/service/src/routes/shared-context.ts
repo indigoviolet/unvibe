@@ -62,6 +62,7 @@ export async function registerSharedContext(app: FastifyInstance, ctx: Ctx): Pro
       model,
       access: settings ? accessModeOf(settings) : "lockdown",
       effort,
+      guidePersona: snapshot.review.guidePersonaId,
     });
 
     // The pack the agents actually get: same snapshot adapter and builder

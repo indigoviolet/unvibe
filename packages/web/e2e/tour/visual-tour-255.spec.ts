@@ -56,7 +56,7 @@ test.beforeAll(async () => {
   svc = await startService(dataDir, { agent: "replay" });
   // Issue #422: the document review below needs the Markdown-docs gate on.
   const gate = await apiJson(svc, "PUT", "/api/settings", {
-    experimental: { explainTerms: false, markdownDocs: true },
+    experimental: { explainTerms: false, markdownDocs: true, designBrief: false },
   });
   expect(gate.status).toBe(200);
 

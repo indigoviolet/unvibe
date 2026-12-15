@@ -48,6 +48,11 @@ const TUTOR = {
   cardInstruction: "",
   enabled: true,
   color: "#C2410C",
+  // Issue #468: a fork-held guide persona — no stored marker, no
+  // focus, editable emoji.
+  guideCapable: false,
+  focus: "",
+  emoji: "🦉",
 };
 
 test.describe("J393 fork frames", () => {
@@ -113,6 +118,9 @@ test.describe("J393 fork frames", () => {
     const menu = page.getByTestId("redo-menu");
     await expect(menu).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Re-do with Tutor" })).toBeVisible();
+    await expect(menu).toContainText(
+      "Re-do with … opens that persona's own review of this PR (replacing its earlier one). This one stays as it is.",
+    );
     await page.mouse.move(720, 20);
     await checkLayout(page, "redo-with-menu-1440-light");
     await page.screenshot({ path: path.join(SHOTS, "redo-with-menu-1440-light.png") });

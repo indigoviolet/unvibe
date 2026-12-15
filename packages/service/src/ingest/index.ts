@@ -31,7 +31,7 @@ export { classifyFile, fileKeyForPath } from "./classify.js";
 export { uninterestingReason } from "./uninteresting.js";
 export { buildReviewFiles } from "@unvibe/shared";
 export { renderCommitMessages, renderMarkdownBlocks, renderInline } from "./description.js";
-export { baseRefCandidates, readCommitMessages, resolveHead, resolvePrMergeBase, resolveSource } from "./source.js";
+export { baseFetchRefspec, baseRefCandidates, diffCounts, isBigMismatch, mismatchForDiff, readCommitMessages, refetchBase, resolveHead, resolvePrMergeBase, resolveSource } from "./source.js";
 export { buildReviewCommits, readCommitDiffs, MAX_COMMIT_DIFFS } from "./commits.js";
 
 export interface IngestDeps {
@@ -173,6 +173,8 @@ export async function ingestReview(
     baseRef: resolved.baseRef,
     fetchedAt: now,
     idMapping: {},
+    // #470: persistent local-vs-GitHub disagreement, for the visible note.
+    ...(resolved.diffMismatch ? { diffMismatch: resolved.diffMismatch } : {}),
   };
   review.versions = [version];
 
@@ -231,12 +233,13 @@ export function writeReviewRows(
   const { review, version } = ingested;
   const title = ingested.title ?? "";
   db.prepare(
-    "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO reviews (id, repo_id, branch, pr_number, guide_persona_id, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     review.id,
     repoId,
     review.branch,
     review.prNumber ?? null,
+    review.guidePersonaId,
     review.currentVersion,
     review.createdAt,
     // Issue #454: creation is an explicit open.

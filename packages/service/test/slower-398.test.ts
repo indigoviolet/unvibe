@@ -86,6 +86,9 @@ const PERSONA = {
   provider: "codex",
   model: "codex-persona-model",
   enabled: true,
+  guideCapable: false,
+  focus: "",
+  emoji: "🦉",
 };
 
 const PERSONA_CARD = `The persona's version of the card.

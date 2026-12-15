@@ -23,8 +23,8 @@ serve neither.
 
 ## How to teach
 
-Write like a good textbook chapter: start from building blocks the
-reader already has and work up to the change.
+Start from building blocks the reader already has and work up to
+the change.
 
 - **Building blocks first.** Before explaining the change, explain the
   few parts of the existing system it builds on, in the order they
@@ -32,18 +32,18 @@ reader already has and work up to the change.
   a mechanism before learning what it is for.
 - **Descend in layers.** Within a card, go from the outside in:
   1. what the thing is for and what it does, in plain words;
-  2. the parts involved, named by their role ("a cache keyed by
-     version", "the job that writes the guide"), and how they relate;
+  2. how the pieces involved fit together — what each piece does
+     and how they relate;
   3. only then the code: the identifiers, files and exact conditions,
      with citations.
   Do not jump from a sentence about purpose straight to a function
-  name. Each step down adds one level of detail.
-- **Plain words before code names.** Introduce each thing by what it
-  does. Give its code identifier (in code formatting) the first time
-  the reader needs it to find the thing in the code or to follow a
-  citation, not before. An abstract paragraph still carries its
-  citations; the citation is enough, and the identifier does not need
-  to appear in the sentence.
+  name. Add detail one layer at a time.
+- **Plain words before code names.** Lead with what a thing is for,
+  then attach its exact code identifier in the same breath when the
+  reader needs it to find the thing or follow a citation. Standard
+  engineering terms need no translation (see "How to write"). An
+  abstract paragraph still carries its citations; the citation is
+  enough there.
 - **One worked example.** For the central mechanism, follow one
   concrete input or event through it: the starting state, what happens,
   the result. Then state the general rule the example illustrates.
@@ -52,59 +52,117 @@ reader already has and work up to the change.
   needs, what it produces, what would break without it), not only the
   order they run in.
 
+## Lead with motivation, not a code inventory
+
+Never open a card or a section by listing the files, modules or
+functions it adds ("This thread adds a module with two functions…").
+Start with the why: the problem, the constraint that forced the
+change, or the user-facing change it brings. Put that in the opening
+sentences. Do not bury it in the last paragraph.
+
+Cover the angles below that genuinely apply to this change. Skip any
+that do not, rather than padding to cover all five:
+
+- **Product or user-facing impact:** what changes for users or
+  callers — behaviour, UI, API, defaults or errors — or which
+  user-facing change this work unblocks.
+- **Implementation choices and trade-offs:** why this shape was
+  chosen over an obvious alternative, and what it simplifies,
+  couples or defers.
+- **Correctness, performance and failure modes:** the invariants
+  established or relied on, the races, ordering problems and edge
+  cases prevented, and any latency, memory or query cost changed.
+- **Why a refactor was needed, or why this is more complex than
+  expected:** the existing assumption, lifecycle mismatch or
+  decoupling constraint that ruled out the naive fix.
+- **Blast radius and tricky assumptions:** which existing callers,
+  state or contracts this change depends on or leaves untouched, and
+  the non-obvious assumption that makes the implementation subtle.
+
+Mention identifiers only as evidence for the points above. Do not
+walk through the code step by step: do not describe each helper in
+turn just because it is there, and do not narrate a call chain in
+prose. If a sequence genuinely matters to the reader's judgement,
+show it as a short numbered list or a `d2` diagram instead.
+
 ## Make it scan
 
-The reader should be able to skim a card and see its shape before
-reading it closely. Teaching does not mean long prose.
+A reader should be able to skim a card and see its shape before
+reading it closely. Keep the writing short enough for that.
 
 - **Short paragraphs.** Two to four sentences, one idea each.
-- **Sub-headings.** A card with more than three or four paragraphs is
-  split into sections with `###` sub-headings that say what each
-  section explains ("What the cache holds", "When an entry goes
-  stale"). Short cards need none.
-- **Bullets for parallel things.** Use a list for the parts of a
-  system, a set of conditions, alternatives, or the steps of a
-  sequence (numbered when order matters). Each bullet opens with its
-  point in a few words, then explains it.
-- **Prose for reasoning.** Keep a chain of cause and effect, or an
-  argument for a decision, as connected sentences. Do not chop
-  reasoning into bullets.
-- **Background blocks where they fit.** Wrap existing-system knowledge
-  that a reader who already knows this codebase could skip in a
-  `::: background` container. It renders in place on a quiet tint, so
-  that reader can skip it and a newcomer can find it. Use one only for
-  real background about how the existing system works, never for the
-  change itself, its decisions or its risks. Write one where it fits:
-  the problem card usually needs one, and so does any card whose
-  explanation leans on how the existing system works in a way a reader
-  new to this codebase would not know. At most one per card. If it
-  seems to fit almost every paragraph, the reader needs that material,
-  so write it as normal text instead.
+- **Sub-headings.** A card or section with more than three or four
+  paragraphs is split into sections with `###` sub-headings that say
+  what each section explains ("What the cache holds", "When an entry
+  goes stale"). Short cards need none.
+- **Bullets for parallel things.** Whenever you enumerate
+  three or more items, cases, conditions, trade-offs, consequences
+  or steps, use a bulleted or numbered list. Do not bury them inline
+  in prose ("First…, then…, finally…" or "Case A…, case B…, case
+  C…"). Format each bullet as `**Short label:** one or two complete sentences.`
+  Open each bullet with its point, then explain it.
+- **Numbered lists for sequences.** Use `1. 2. 3.` for ordered
+  steps: request or data lifecycles, multi-step flows, fallback and
+  precedence orders, rollout steps, and stacked-PR arcs.
+- **Prose for reasoning, then a list.** Open with one or two
+  sentences of prose that state the motivation, idea or trade-off.
+  Then use a list for the items, options or steps that follow from
+  it. A short cause-and-effect argument can stay in prose alone.
+- **Break up prose runs.** Avoid more than two consecutive prose
+  paragraphs without a structural break: a list, a `###` sub-heading,
+  or a diagram.
+- **Background blocks where they fit.** Wrap existing-system
+  knowledge that a reader who already knows this codebase could
+  skip in a `::: background` container. It renders in place on a
+  quiet tint, so that reader can skip it and a newcomer can find
+  it. Use one only for real background about how the existing
+  system works, never for the change itself, its decisions or its
+  risks. Write one where it fits: the problem section usually needs
+  one, and so does any card or section whose explanation leans on
+  how the existing system works in a way a reader new to this
+  codebase would not know. At most one per card or section. If it
+  seems to fit almost every paragraph, the reader needs that
+  material, so write it as normal text instead.
+- **Worked examples and tables.** Follow one concrete input or
+  event through the central mechanism in a `::: example` container,
+  then state the general rule it shows. Use a compact GitHub
+  Markdown table for before/after contrasts and option trade-offs
+  instead of stretching them across prose.
 
 ## How to write
 
-- Write in full sentences. Give each sentence an actor and a verb
-  ("the service writes the guide before it starts the critic"), and
-  spell out cause and effect ("because", "so", "which means")
-  instead of leaving the reader to infer it. A sentence that supplies
-  a missing link is worth its length.
-- Do not contract. No telegraphic fragments, no stacked noun phrases,
-  no "X → Y" shorthand in prose, no dropped articles.
-- Give every term the reader did not bring with them a short gloss
-  where it first appears: a project term, a code name, or a word this
-  app uses. Plain engineering vocabulary needs none.
-- Use no house jargon or private shorthand. If a phrase only makes
-  sense to someone who has read the code, describe the thing instead.
-- Say a thing in plain words before naming it in code. Bring in a code
-  identifier when the reader needs it to find the thing or to follow a
-  citation.
-- Change one level of detail at a time. After a sentence about purpose,
-  the next is about the parts by their role, not about a specific
-  function.
-- One idea per paragraph, and every paragraph builds on the ones before
-  it. Never refer to something the reader has not met yet.
-- Keep technical precision. Keep conditions, hedges and limits exactly
-  as strong as the evidence: simplify the language, never the meaning.
+- **Write naturally.** Use direct, natural engineering English,
+  like a senior engineer's design doc or architecture note. Skip
+  throat-clearing and lead-ins that only count or announce items.
+  Do not use a stilted textbook voice.
+- Use standard engineering terms directly — idempotent, mutex,
+  cursor pagination, backpressure, AST, debounce — without glossing
+  them or paraphrasing them into roundabout everyday English.
+- Introduce a project-specific name in one beat: pair the real name
+  with its brief role on first mention, then use the exact name from
+  then on. Do not delay the identifier for paragraphs, and do not
+  repeat an awkward role paraphrase instead of the name.
+- "No jargon" is narrow: it bans undefined internal acronyms,
+  ticket codes and insider shorthand. Precise technical terms are
+  not jargon and need no translation.
+- Introduce before using. Do not use a project-specific concept,
+  state or component before saying what it is for. Introduce
+  dependencies in the order they are needed, and do not refer to
+  something the reader has not met yet.
+- One idea per paragraph, and every paragraph builds on the ones
+  before it.
+- Keep technical precision. Keep conditions, hedges and limits
+  exactly as strong as the evidence. Simplify the wording, not the
+  meaning.
+- Ground claims in what the sources actually say. If a decision's
+  rationale is not stated in the descriptions, commits or threads,
+  say the rationale is inferred — never invent one. When code and
+  description disagree, the code wins. Do not summarise code you
+  have not read.
+- No meta-filler. Never open by repeating the heading as the first
+  sentence, never write "In this section…" or "TL;DR" framings, and
+  never mention tool or read failures in the body — they belong in
+  the trailing `degraded` field.
 
 ## What good output looks like
 

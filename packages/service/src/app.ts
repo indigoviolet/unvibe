@@ -483,6 +483,7 @@ export function buildApp(opts: BuildAppOptions): AppContext {
     promptsDir,
     mcpBaseUrl,
     fixturesDir,
+    db: opts.db,
   });
 
   // M5 shared context (PRD §9.3–§9.5): log taxonomy, change lists,

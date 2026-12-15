@@ -29,6 +29,7 @@ function summary(over: Partial<ReviewSummary> = {}): ReviewSummary {
     repoOwner: "acme",
     repoName: "app",
     title: "PR title",
+    guidePersonaId: "guide",
     branch: "feature",
     prNumber: 42,
     createdAt: Date.now(),
@@ -55,9 +56,9 @@ describe("SessionRow ingest markers (#92 Reviews rows)", () => {
         <SessionRow
           s={s}
           opening={null}
-          deleting={null}
+          deleting={false}
           confirmDelete={null}
-          setConfirmDelete={() => {}}
+          onConfirmDeleteChange={() => {}}
           removeSession={async () => {}}
           sessionRemoved={() => {}}
           onOpen={onOpen}
@@ -81,9 +82,9 @@ describe("SessionRow ingest markers (#92 Reviews rows)", () => {
         <SessionRow
           s={s}
           opening={null}
-          deleting={null}
+          deleting={false}
           confirmDelete={null}
-          setConfirmDelete={() => {}}
+          onConfirmDeleteChange={() => {}}
           removeSession={async () => {}}
           sessionRemoved={() => {}}
           onOpen={() => {}}
@@ -103,9 +104,9 @@ describe("SessionRow ingest markers (#92 Reviews rows)", () => {
         <SessionRow
           s={s}
           opening={null}
-          deleting={null}
+          deleting={false}
           confirmDelete={null}
-          setConfirmDelete={() => {}}
+          onConfirmDeleteChange={() => {}}
           removeSession={async () => {}}
           sessionRemoved={() => {}}
           retrySession={async () => {}}
@@ -119,9 +120,9 @@ describe("SessionRow ingest markers (#92 Reviews rows)", () => {
         <SessionRow
           s={s}
           opening={null}
-          deleting={null}
+          deleting={false}
           confirmDelete={null}
-          setConfirmDelete={() => {}}
+          onConfirmDeleteChange={() => {}}
           removeSession={async () => {}}
           sessionRemoved={() => {}}
           onOpen={() => {}}
@@ -167,9 +168,9 @@ describe("EmptyOpen (#179 empty diff)", () => {
         <SessionRow
           s={s}
           opening={null}
-          deleting={null}
+          deleting={false}
           confirmDelete={null}
-          setConfirmDelete={() => {}}
+          onConfirmDeleteChange={() => {}}
           removeSession={async () => {}}
           sessionRemoved={() => {}}
           onOpen={() => {}}

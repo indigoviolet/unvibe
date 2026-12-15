@@ -144,9 +144,10 @@ UI); nothing below was edited by this pass.
 - Review bar (the only bar on a review per #141: home control first, then
   identity + version selector next to it per #120 + GitHub link-out + Debug
   icon + compact preview marker, [ Guide | Source ] pane toggles incl.
-  full-width source per #83, Comments + primary Submit; at narrow widths
-  the title gives way first and the selector never truncates; no Settings
-  gear) — met
+  full-width source per #83, Submit icon + pending count link (fixed
+  width; #466 removed the Comments menu and the Submit button); at narrow
+  widths the title gives way first and the selector never truncates; no
+  Settings gear) — met
   (`ReviewBar.tsx`, `AppShell.test.tsx`,
   `journeys/j245-reviewbar-pr.spec.ts`; old-version viewing removed in
   #427; `docs/screenshots/55-review.png`,
@@ -159,9 +160,30 @@ UI); nothing below was edited by this pass.
   `141-review-1440-dark.png`,
   `141-review-readonly-800-light.png`,
   `141-review-readonly-800-dark.png`).
-- Guide left / Source pane right (PR description + Diff tabs, Comments
-  menu), drag resize, arrow keys on handle — met (`e2e/diff.spec.ts`,
-  `journeys/j3-comments-submit.spec.ts`; walk shows pane + tabs).
+- Guide left / Source pane right (PR description + Diff + Submit N
+  tabs), drag resize, arrow keys on handle — met (`e2e/diff.spec.ts`,
+  `journeys/l17-submit-tab.spec.ts`; walk shows pane + tabs).
+  Default split is even at every width (#479: source pane =
+  (window − 6px handle) / 2 until the user resizes; only a real user
+  resize — drag, Arrow keys, Split widen — persists, under
+  `localStorage["unvibe.paneWidth.v2"]`; the pre-#479 key, which
+  auto-saved the old computed default on every open, is deliberately
+  unread, so every install gets the even default once. The displayed
+  width is clamped to the current window on load and on resize
+  without overwriting the stored width (a wide stored pane shrinks
+  on a narrow window and restores on widening). Card headings wrap
+  over the full heading-row width — the hover actions are out of
+  flow (#479 follow-up), so short headings stay on one line in a
+  477px guide; the actions stay hit-testable above the heading
+  (their buttons receive pointer events while hidden, and the
+  revealed bar carries an opaque chip backing like #457) so the
+  heading box spanning the row cannot intercept them) — met
+  (`journeys/l15-topbar.spec.ts` even-split + drag + stored-clamp
+  test, `journeys/j475-brief.spec.ts` brief-page split measure,
+  `journeys/l6-diff.spec.ts` plotline clamp at 900px,
+  `journeys/l3-reading.spec.ts` card-controls `elementFromPoint`
+  guard;
+  `docs/mockups/479/`).
 - Docked ≥900px, overlay below — met (`App.tsx` responsive layout,
   covered by `guide.spec.ts` viewport cases).
 - Nothing lost when narrow (wrap/icons/pinned) — met (`diff.spec.ts`
@@ -888,19 +910,18 @@ needed (that deviation is closed, not added).
   expanding a row restores that thread — met (store
   `collapseAll`/`expandedThreads`, `ThreadCollapsedRow`, journey J273,
   visual-tour collapsed frames).
-- Comments menu (two counted tabs in the segmented control — Comments
-  (This review + On GitHub) and Outbox (#236; opening shows Comments,
-  the top-bar “N in Outbox” pill opens the Outbox tab); the sections keep
-  #226's disjoint hierarchy, counts, tags and fold/show-hide, posted
-  threads return to This review; jump, Outbox drafts + export Markdown
-  box with Copy (#223, hidden when the Outbox is empty), never posts;
-  lives in the review bar next to Submit since round 2, so it opens with
-  the source pane closed) — met (`comments/CommentsMenu.test.tsx`
-  tabs/counts/fold cases, `comments-service.spec.ts` “mark Outbox, edit
-  the draft, submit posts exactly one review”; branch-review tabs covered
-  by `journeys/j223-outbox.spec.ts`;
-  `journeys/j245-reviewbar-pr.spec.ts` “comments menu with source pane
-  closed”).
+- Submit tab (issue #466, replacing the old Comments menu + Outbox +
+  Submit panel): one comment box (the review body, server draft) over the
+  compact pending-inline list (file:line chip + first line, click jumps,
+  trash deletes), then the “Submit review” dropdown (Comment / Approve /
+  Request changes — picking one posts exactly one review, never a
+  top-level comment). The review bar keeps only a fixed-width icon +
+  count link opening the tab; the tab label carries the same count.
+  Outbox drafts are edited through the comments API (the menu's draft
+  box and the Markdown export box are gone; the data-reset export in
+  DataFormatNotice stays) — met (`shell/ReviewBar.test.tsx`,
+  `journeys/l17-submit-tab.spec.ts`, `journeys/l5-submit.spec.ts`,
+  tour frames `submit-empty/pending/menu/submitting/submitted/failed`).
 - Already on GitHub (issue #168) — met: existing review comments load
   with the review and reload on refresh (read-only `gh api`, stubbed in
   tests), render as collapsed read-only threads on their diff lines
@@ -2022,7 +2043,7 @@ no-queue/no-ctx 501 fallbacks, which never trigger in production wiring.
   diagrams/undo; expansions→links; open-as-page; read; contents; log +
   change lists + contributions + per-review shared-context debug page,
   issue #32).
-- M4 comments/submit — met (threads ×3, Comments menu + Outbox drafts,
+- M4 comments/submit — met (threads ×3, Submit tab + server box draft,
   suggested comments, author-gated description edit, one-review submit).
 - M5 versions — met (refresh mapping, the #427 timeline menu,
   hash-preserved hunk state, explain-since-X pass, rebase-no-change
@@ -3760,8 +3781,10 @@ hunk coverage) is reported for a separate issue, not fixed here.
   `UpdateBuildInfo.dataFormat`. The shared switch core refuses a
   format-changing install until the user confirms; the CLI spells it
   as `unvibe update <channel> --yes`, and Settings → Version shows
-  the reset warning with an Export Outbox first button in the confirm
-  step, sends `acceptDataReset`, and the switch route re-checks
+  the reset warning as a warn icon in the target's row (the full
+  "Needs a data reset (format X → Y)" text in its title and
+  aria-label, #472 — the old warn line and its Export drafts action
+  are gone), sends `acceptDataReset`, and the switch route re-checks
   server-side (409 without it). An unreadable target format cannot
   warn — the switch proceeds and the new build's own gate catches a
   mismatch on start.
@@ -3821,6 +3844,26 @@ hunk coverage) is reported for a separate issue, not fixed here.
   scratch HOME/data dir/prefix with byte-identical data), tour
   frames `data-reset-notice-1440-{light,dark}.png` re-inspected.
   Full gates not yet run.
+- **Owner follow-up (#473, branch `fix/473-reset-notice`):** the
+  notice is shortened per the approved mockup
+  (`docs/mockups/473/mock.html` + `mock.png`): an h1 "Reset needed",
+  a muted "Your data is format X; this version reads format Y." line
+  (unstamped data keeps the "before data formats were stamped"
+  shape), the primary "Reset and start fresh" inline-confirm button
+  with small muted "Old data is moved aside, not deleted." directly
+  under it, a thin rule, then "Or go back:" with the copyable install
+  command and Copy button (previous channel unknown) or "Or go back to
+  <channel>" with the existing in-app go-back button in the same spot
+  and footprint (previous channel known). The "no conversion" sentence,
+  the traces sentence and the "Prefer a terminal?" footnote are gone;
+  Export, the reset move-aside and the go-back behaviour are unchanged,
+  in the app's real styles (no new CSS). Evidence: journey
+  `e2e/journeys/l10-recovery.spec.ts` (heading, format line, button
+  text, caption geometry under the button, copy command shape,
+  known-variant row, same-footprint rows, removed sentences absent),
+  side-by-side frames `test-results/473-build/side-{unknown,known}.png`
+  (inspected before any test suite ran), tour `data-reset-notice`
+  expected text updated to the new heading. Full gates not yet run.
 - **Owner follow-up (branch `fix/311-notice-card-width`):** the
   notice column is sized to the text's measure (720px, the heading's
   single-line width) instead of the 760px start column, so the
@@ -4043,16 +4086,19 @@ hunk coverage) is reported for a separate issue, not fixed here.
 - **Version Switch/Update** is the shared `InlineConfirm`
   (`placement="stack"`): idle "Switch"/"Update" expands to "Confirm
   switch"/"Confirm update" ✓ ✕, then "Switching…"/"Updating…"
-  while the restart wait runs detached and the bottom status takes
-  over. The restart/backups note moved to the button tooltip and the
-  pill's accessible name. A format-changing target gets one short
-  warn line under its row ("Needs a data reset (format X → Y)",
-  real from/to formats) with an "Export N drafts" action only when
-  unposted drafts exist — the paragraph, the "No unposted drafts"
-  sentence and the "Then Confirm…" sentence are gone. Blocked-jobs
-  handling is unchanged (the refusal panel with "Switch anyway" +
-  Cancel replaces the pill), as are rollback and the bottom reason
-  text.
+  while a sticky toast owns the restart wait (#472: it stays up until
+  the page reloads; an error replaces it with an error toast) — no
+  inline status line. The restart/backups note moved to the button
+  tooltip and the pill's accessible name. A format-changing target
+  gets a small warn icon in its row ("Needs a data reset
+  (format X → Y)", real from/to formats, in its title and aria-label;
+  the row stays one line) — the old warn line under the row and its
+  "Export N drafts" action are gone. The `debug` pill on the
+  release-debug row is gone too (the name already says debug).
+  Blocked-jobs handling is unchanged (the refusal panel with
+  "Switch anyway" + Cancel replaces the pill), as are the rollback
+  and the Last-switch outcome line (a rollback also toasts its
+  reason).
 - **Full access enable** is the shared `InlineConfirm`
   (`placement="stack"`, `danger`): "Confirm full access" ✓ ✕ with
   one short visible line ("The review helper can run shell
@@ -5216,3 +5262,777 @@ muse-spark-1.3-contributor plus the prompt hash of the shipped prompts.
   stored `files`) is fixed by reading `review_version_files`, and the
   l5 500s (stale seeder DDL) by the `dist/seed.cjs` reuse. Tour
   skipped — no UI changed. Full gates not yet run.
+
+## Addendum: #468 — Guide personas: duplicate, Focus, emoji, separate reviews (branch `feat/468-guide-personas`)
+
+- **Stored shape (`DATA_FORMAT` 13 → 14):** `Persona` gains required
+  `guideCapable` (Guide, its duplicates), `focus` (guide-only, empty
+  by default; empty leaves every prompt byte-identical) and `emoji`
+  (every persona, auto-assigned from a fixed list, editable); seeds are
+  🧭 Guide and 🔍 Second opinion. `Settings` loses
+  `defaultGuidePersonaId` (the #401 picker is gone); the default review
+  is always the Guide. Reviews grow a `guide_persona_id` summary
+  column. Stored data needs a reset (moved aside, never deleted).
+- **Duplicate** (every guide persona): copies provider, model, thinking
+  level, writing style and Focus under a new name with the next colour
+  and a fresh emoji; own fields, deletable; the new row's editor opens
+  at once.
+- **Reviews:** several per PR, each with its own guide persona (at
+  most one per persona per source). Every default path (open PR, PR
+  lists, stacks, links, extension, refresh) resolves to the Guide's
+  review. Plain Re-do guide replaces this review with its own persona.
+  "Re-do with X" creates (or replaces) X's review of the same source,
+  pinned to the original's commit (`atSha` ingest), leaving the
+  original untouched. No "Re-do with Guide" off an alternate review.
+  Either review can submit; no warnings. No comparison view.
+- **Focus:** `# Focus — what this review prioritises` sits in the
+  guide session system prompt below the hard rules (no tone
+  disclaimer) for every guide stage (reader, critic/findings, hunk
+  pass, go deeper, slower, ask, explain); the hunk turn carries it in
+  the turn prompt (its session has no system prompt). The shared base
+  is keyed by persona.
+- **UI exactly as the approved mockup:** emoji before every name in
+  Settings with quiet "Writes guides" text and Duplicate on guide
+  rows; guide editors show the verbatim Writing style block, Focus
+  ("What this guide looks for and prioritises.") and a small Emoji
+  field; the Re-do menu lists the other guide-capable personas with
+  the replacement caption and self-exclusion; start-page rows and the
+  review bar show only the emoji on alternates (full name in hover
+  title + aria-label), nothing on the default.
+- Evidence: unit `guide-focus-468` (empty Focus byte-identical per
+  stage; section placement), `guide-persona-468` (fake runner: base
+  system prompts + persona-keyed base keys; deleted persona falls back
+  to the Guide — Guide model, no Focus, Guide base key — and only a
+  persona list with no Guide at all throws), journey
+  `j468-guide-personas` (Duplicate + Focus via UI; redo-with creates a
+  pinned second review; two rows with emoji-only alternate + 960
+  geometry asserts; PR open routes to default; redo-with replacement;
+  bars; hunk prompts carry Focus on the alternate only; deleting the
+  duplicate keeps its review as a ghost row + ghost bar, and an Ask on
+  it records the Guide's model with a Focus-free prompt), tour frames
+  `personas-duplicate-editor`, `personas-redo-menu`,
+  `personas-start-two-rows`, `personas-alternate-bar`,
+  `personas-ghost-delete-confirm`, `personas-ghost-start-1440-light`,
+  `personas-ghost-bar-1440-light` at 1440 light,
+  side-by-sides in `test-results/468-build/` (incl. `sbs-ghost-*` next
+  to the closest mockup frames), large-demo hands-on in
+  `test-results/468-mockup/` log `468-hands-on.log`. Full gates not yet
+  run.
+- **Deleted guide persona (owner answer: keep separate, fall back to
+  the Guide):** no stored-shape change, no `DATA_FORMAT` bump. The
+  review keeps its `guidePersonaId` and its row; it never becomes a
+  default/Guide review and the default-path lookups are unaffected.
+  `guidePersonaForReview` resolves a missing persona to the Guide, so
+  every guide action (Re-do guide, go deeper, slower, Ask, Explain)
+  runs on the Guide's model with no Focus; base-session keys use the
+  resolved persona, so the orphan shares the Guide's base. The row and
+  the bar show 👻 with title/aria-label "by a deleted persona". The
+  delete confirm for a persona with N alternate reviews says "Its N
+  reviews stay; they'll use the Guide from now on." (singular for
+  one); with no reviews the confirm is unchanged. The Re-do with menu
+  on a ghost lists the remaining non-default guide personas (the
+  deleted one can't appear).
+
+## Addendum: #470 — PR base fetched with an explicit destination; diff checked against GitHub's counts (branch `fix/470-pr-base-diff`)
+
+Opening a PR could show a diff far bigger than the PR: ingest fetched
+`refs/pull/<n>/head <base>` with no destination, which only updates
+`origin/<base>` through git's opportunistic remote-tracking update —
+a single-branch or narrowed clone (or a stacked PR whose base isn't
+the default branch) left `origin/<base>` missing or stale, and the
+fallback to a stale local `<base>` produced the huge diff. The base
+fetch failure itself was silent.
+
+- **Fix:** bases fetch as `+refs/heads/<base>:refs/remotes/origin/<base>`
+  (ingest `fetchPrHeadAndBase` and the #459 refresh fetch in
+  `resolveHead`), so `origin/<base>` is fresh whatever the clone's
+  fetch refspec covers. All entry paths (start page, extension open,
+  `/open` confirm) share this ingest path, first open included.
+- **Accurate by construction:** `fetchPrInfo` also reads
+  `changedFiles/additions/deletions`; after building the diff the
+  counts are compared, on a big mismatch the base is re-fetched
+  explicitly and retried once, and a persistent disagreement is kept
+  as `Version.diffMismatch` (snapshot JSON; pre-#470 snapshots lack
+  it, so no note) for the visible note. Big = file count differs AND
+  line churn differs by more than `max(20 lines, 10% of gh total)` —
+  either signal alone is recount noise (binary/rename miscounts).
+  The check is skipped when `gh` omits the counts. Refresh runs the
+  same check with one explicit re-fetch + rebuild.
+- **Note UI** (mockup `docs/mockups/470/`, approved): warning icon on
+  the note-soft wash at the top of the Diff tab, directly above the
+  files toolbar — "This diff doesn't match GitHub's: 3 files here,
+  1 on GitHub. It may include changes that aren't part of this PR."
+  (fewer-here variant: "…1 file here, 3 on GitHub. It may be missing
+  changes from this PR."). No pill, no implementation words; full
+  pane width, wraps at 960.
+- **Tests:** failing-first `pr-stale-base-470` (single-branch clone,
+  stale local base → PR-sized diff after fix); `pr-diff-check-470`
+  (threshold unit tests incl. binary/rename noise, ingest retry +
+  persistent note, refresh note on rebased head); journey
+  `j470-diff-check` ((a) clean open with no note, (b) forced stale
+  base shows the note with full-width/no-overlap/960-wrap geometry);
+  tour frame `j470-mismatch-1440-light`; side-by-side
+  `test-results/470-build/` (main-rc huge diff without note vs this
+  branch identical diff with note — only the note differs in the
+  Diff tab). Full gates not yet run.
+
+## Addendum: #471 — branch reviews fetch the default branch with an explicit destination (branch `fix/471-branch-base-fetch`)
+
+A branch review (no PR) could show the same bloated diff: branch
+ingest fetched only the branch name, and the refresh path fetched
+only the branch too, so in a narrowed clone (or a checkout that
+never pulls the default) `origin/<default>` stayed missing or stale
+and the merge-base fell back to a stale local default branch. Same
+mechanism as #470, no GitHub counts to check against, so fetch fix
+only — no mismatch check, no note, no UI change.
+
+- **Fix:** new `fetchDefaultBranch` helper in
+  `packages/service/src/ingest/source.ts` fetches the default into
+  `+refs/heads/<default>:refs/remotes/origin/<default>` (reusing
+  `baseFetchRefspec`, not duplicated) before the merge-base, on both
+  paths: `resolveBranchBase` (first open) and the branch half of
+  `resolveHead` (refresh; the refresh merge-base in
+  `versions/refresh.ts` then reads the fresh tip). `origin/HEAD` is
+  absent in narrowed clones of a non-default branch, so an unknown
+  default falls back to fetching `origin/main` / `origin/master`
+  (the same names the base candidates try). Best-effort throughout,
+  so remote-less fixtures keep working.
+- **Tests:** failing-first `branch-stale-base-471` (single-branch
+  clone, no upstream, no `origin/main`, stale local `main` →
+  branch-sized diff with the merge-base at the remote's default tip
+  after the fix; `resolveHead` updates `origin/main` on the refresh
+  path). Full gates not yet run.
+
+## Addendum: #474 — start-page "Build guide" action (branch `feat/474-build-guide-action`)
+
+- **Stored shape (no bump):** `ExperimentalSettings` gains required
+  `designBrief` (default off everywhere: service `DEFAULT_SETTINGS`,
+  mock defaults, and the Experimental section fallback). Stored rows
+  without the leaf merge over the default on read, so no reset. The
+  Settings → Experimental toggle itself ships with #475; until then
+  the flag stays off outside tests.
+- **UI exactly as the approved mockup (`docs/mockups/474/`, states
+  a–g):** PR rows without a review grow a hover/focus-revealed "Build
+  guide" action (quiet small, always visible on touch) in a fixed
+  [badge][main][caret slot] right-aligned action cell; the slot is a
+  fixed 40px reserved on every row when the Design brief flag is on
+  (off: the cell matches the real app exactly). Clicking builds the
+  review exactly as opening the PR would (same ingest path, default
+  Guide persona, automatic pipeline start) and stays on the start
+  page: the row reads "Building…" while the review is opening (also
+  while a retry is in flight), then shows its review tag. Several can
+  start in a row; each is independent; the job queue's per-provider
+  concurrency applies; no batching, no new setting. Reviews appear at
+  once with the "Opening ·" progress line; the #463 chip appears only
+  once jobs exist; a failure shows Retry on its row with the tag on
+  the PR row. With the flag on, no-review rows get the split button
+  and reviewed rows the same compact caret menu ("Build design
+  brief", app `.fmenu` like the Submit/Re-do menus); the menu renders
+  only with a handler (`onBuildDesignBrief` prop, else the
+  `window.__unvibeBuildBrief` test seam #475 phase 2 removes). Branch
+  rows never get the action. The visible label edge lines up with the
+  tag pill's edge (quiet button keeps no right padding in the cell).
+  The author combobox no longer paints a nested bordered box (its
+  field rule beat the generic input rule on specificity).
+- **Evidence:** unit `StartPage.*` (6 files, 77 tests);
+  `e2e/journeys/j474-build-guide.spec.ts` (real service + fake
+  AgentRunner/gh/git: hover reveal + caret absence with the flag
+  off; two builds staying on the page with Opening lines and no
+  chips, then tags; failure with Retry + tag, retry rebuilding;
+  flag on: split + caret menu calling through, caret on every
+  reviewed row, visible-edge alignment ≤1px at 1440 and 960 plus the
+  fixed-column geometry, no branch action, no nested select box);
+  visual-tour frame `start-build-guide-1440-light` (action revealed
+  on a stacked row, badge beside it). Full gates not yet run.
+
+## Addendum: #475 phase 1 — experimental Design brief (branch `feat/475-design-brief`)
+
+Owner-approved mockup in `docs/mockups/475/` (frames start/startmenu,
+settings, confirm, brief, reviews, reviews-hover at 1440 + 960 light).
+Phase 1 only: gate, storage, confirm screen, brief pipeline + prompts,
+brief page, Reviews row, routing. The start-entry wiring (phase 2)
+waits for #474's split button to land.
+
+- **Gate:** `designBrief: boolean` in `ExperimentalSettings`
+  (`packages/shared`), off by default (service default + validation
+  allowlist from #474's `1c7ff20`; toggle UI in `ExperimentalSection`).
+  Gate off hides the confirm flow; existing briefs stay visible.
+  Evidence: `j475-brief.spec.ts` "gate off hides the confirm flow".
+- **Storage:** a new `brief` review kind covering several PRs, each
+  pinned at its current head (`BriefContent`/`BriefPr` in
+  `packages/shared`; `isBriefReview` + `reviewKindOf`). The confirm
+  screen expands via the existing stack detection
+  (`POST /api/briefs/expand`); no stack found yields a one-PR set.
+  Companion paste expands the same way; unregistered repos clone
+  through `POST /api/repos` before expanding. Limits 3 repos / 15 PRs
+  with a live count and Build disabled past them
+  (`BRIEF_MAX_REPOS`/`BRIEF_MAX_PRS`, 400s covered in j475).
+- **Pipeline:** one guide across all PRs via the guide pipeline
+  (`runSmall`, kind `brief`, new `prompts/brief.md`): PR descriptions,
+  commits and diffs as source, five fixed sections, no diffs, PR refs
+  as Markdown links plus file code spans. Markdown links render as
+  plain anchors (no `data-link`), so the citation validator never sees
+  them: out-of-set PR refs are kept verbatim, never flagged (verified
+  by unit probe of `renderInline` + the passing j475 build).
+- **Prompt craft (#476):** briefs share the guide's writing guidance
+  via `prompts/includes/writing.md` (loader `{{include:<name>}}`
+  expansion, missing/nested includes fail loudly), carry the access
+  policy in the user prompt (job path + prompts preview, both modes
+  unit-tested), cite PRs by copying the exact `Cite as:` link stamped
+  per PR in the source material, and may use `::: background` /
+  `::: example` containers, tables and `d2` diagrams without `diff:`
+  links (the brief page renders all three through the guide's own
+  CardView and on-demand diagram endpoint). The wording trial is
+  logged in `docs/prompt-tweaks.md` with its revert path.
+- **Brief page:** guide column, cards, contents, Ask/Explain/personas
+  as-is; header shows title, `brief` pill and N PRs · M repos; the
+  right pane has PRs|Files tabs with the pinned list; no Submit tab or
+  button, no Re-do, no new-commits handling (refresh is a no-op for
+  briefs; submit/redo already refuse PR-less reviews).
+- **Reviews list:** brief rows show the `brief` pill and the title
+  only (hover reveals Remove). A brief never becomes a PR's default
+  review (pr_number stays NULL, so change marks and reuse lookups
+  ignore it). Evidence: j475 "a brief never becomes a PR's default
+  review".
+- **Routing:** briefs are reached only from their Reviews row or the
+  start action (`/brief/confirm?repo=&pr=`, `/review/:id`).
+- **Stored shapes:** no migration. The `brief` snapshot field and the
+  `brief` stage/summary kinds are additive; existing rows and snapshots
+  read as before. DATA_FORMAT unchanged.
+- **Tests:** `j475-brief.spec.ts` (5 tests, real service + replay
+  agent + fake gh/git), `visual-tour-brief.spec.ts` (confirm + brief
+  page, 1440 light). Geometry asserts from the mockup in both.
+- **Side-by-sides:** `test-results/475-build/` (build-*.png next to
+  mock-*.png copies), reviewed before suites.
+- **Quality pilot:** `test-results/475-pilot/` (real pi,
+  muse-spark-1.3-contributor, `--cap 5`, 1-PR check then the stack,
+  spend report + verdict).
+- **Deviations from the mockup:** none. The start frames reuse
+  #474's split-button/caret markup verbatim (phase-2 wiring pending).
+  Verified: j475 green, tour green, pilot PASS ($0.0033 of $5).
+  Final test:affected runs after this commit (see report).
+
+## Addendum: #475 phase 2 follow-up — frame review fixes (branch `feat/475-design-brief`)
+
+- **Author mismatch:** the confirm screen showed `teammate` where
+  the start page showed `you` (#23). The service reads
+  `author.login` from `gh pr view` correctly; the j474 fake's `pr
+  view` hardcoded `teammate` while its list fixture authors #21/#23
+  to `you`. Fixed at the source: the fake's `pr view` now returns
+  per-PR authors (21/23 `you`, rest `teammate`). j475's fakes gain
+  per-PR authors (`BriefFakePr.author`, mixed `you`/`teammate`) used
+  in `prViewPayload`.
+- **Lone-PR copy:** a one-PR set no longer claims a stack expansion
+  and shows no badge: the sub-line reads `From #N.` (the row keeps
+  its own `started here` marker, as in the mockup). Real
+  stacks keep `Stack expanded … · in stack order, base first.` plus
+  badges. No stored-shape change; DATA_FORMAT still 14.
+- **Tests:** j475 asserts per-row authors from `pr view`, the stack
+  copy + two badges on expansion, and after removing #11 the lone
+  `From #12` copy with no `Stack expanded from #12` and only the
+  companion stack's two badges. j474's caret test asserts the lone
+  #25 confirm shows `From #25`, the list's `teammate` author, and no
+  badges.
+- **Side-by-sides (re-shot):** `build-start-{1440,960}.png` and
+  `build-startmenu-{1440,960}.png` are full page from the top (tall
+  viewport, no scroll, so the sticky header renders once) with the
+  reveal transition settled; `build-confirm-from-caret-1440.png` now
+  comes from stacked row #21 (#21 + #22, `Stack expanded from #21`,
+  badges 1/2 + 2/2, authors `you`/`teammate` matching the start page),
+  and `build-confirm-lone-1440.png` from lone row #23 (`From #23`,
+  author `you`, no badge). Tags, Build guide label, badges and
+  carets share one right-edge column (j474 geometry holds ≤1px). No
+  mockup deviations.
+
+## Addendum: #475 phase 2 — start caret entry + confirm popover fix (branch `feat/475-design-brief`)
+
+- **Wiring:** `StartPage` takes `onBuildDesignBrief(repoId, c)`; the
+  new `StartWithBrief` route host navigates to
+  `/brief/confirm?repo=&pr=` for PR rows (branch rows never get
+  carets). The `window.__unvibeBuildBrief` test seam and its journey
+  setup are deleted; the caret renders only when the flag is on AND
+  the real handler is present. The tour start-frame seam is deleted
+  the same way.
+- **Journey conversion:** `j474-build-guide.spec.ts` "split button
+  plus caret menu" now clicks through to the confirm screen and
+  asserts `/brief/confirm?repo=&pr=25` plus the expanded `#25` set.
+  The start-page geometry loop moved before the navigation (the
+  confirm page has no `pr-block` rows); an early version of this
+  conversion failed exactly there (`rows` 0) and was fixed by
+  reordering, no timeout change.
+- **Confirm popover fix:** the confirm screen's `StackBadge` passed
+  `onOpenPr={() => {}}`, so popover members were clickable buttons
+  that did nothing. `StackBadge.onOpenPr` is now optional; without
+  it members render as static text (same testids, no pointer
+  cursor). The confirm screen passes no handler — its rows already
+  link out. j475 asserts the popover has no buttons. Start page and
+  review bar keep the review-opening handler.
+- **Stored shapes:** additive only (optional prop, removed no-op).
+  DATA_FORMAT unchanged (still 14).
+- **Tests:** j474 4/4 green (real service, agent:none + fake
+  gh/git). j475 extended with the popover assert — runs in the final
+  test:affected below.
+- **Side-by-sides:** `test-results/475-build/build-start-{1440,960}.png`
+  (hovered unreviewed row: Build guide + caret, opaque after the
+  reveal transition settles), `build-startmenu-{1440,960}.png`
+  (caret menu open on the reviewed row), `build-confirm-from-caret-1440.png`
+  (menu pick lands on the confirm screen with the stack expanded;
+  #23 has no stack in the fakes so it correctly shows a one-PR set).
+  Tags, Build guide label, stack badges and carets line up (right
+  edges share one column; the j474 geometry asserts hold spreads
+  ≤1px). Viewport frames: fullPage stitching smears the sticky
+  start header, so the start frames are viewport shots (the tour
+  pattern); the confirm shot is fullPage and clean. No deviations
+  from the mockup: caret/menu markup is #474's verbatim, and the
+  hover-only caret follows #474's design (only Build guide + caret
+  hide until hover/focus).
+
+## Addendum: #474 follow-up — action-cell overlap (stack badge over PR badges)
+
+- **Bug:** on a stacked, unreviewed PR row that also carried a PR
+  state/decision badge, the PR icons rendered inside the fixed-width
+  main slot overflowed it to the left, on top of the stack badge.
+- **Fix:** the action cell is now
+  [stack badge][PR badges][main][caret]. `PrBadges` moved out of
+  `.slot-main` into its own `.slot-prbadges` slot left of the main
+  slot; both badge slots collapse when empty (`:empty`), so rows
+  without badges gain no stray gap. `.slot-main` holds only the main
+  action at its measured 76px, so the tag pill and the Build guide
+  label keep sharing one right edge. Covers every combination: stack
+  + decision, stack + state + decision, badges without a stack,
+  neither, reviewed rows and Building… rows.
+- **Mockup:** `docs/mockups/474/` state `h` (1440 + 960) shows all
+  combinations, the hovered row carrying stack + Draft + Approved
+  beside Build guide.
+- **Evidence:** the j474 fakes now serve Approved on #21/#23 and
+  Draft + Approved on stacked #22 (search nodes, `pr view` and the
+  status query agree); the journey asserts the stack badge, PR badges
+  and main slot pairwise do not intersect on those rows (hovered Build
+  guide, Building… and the reviewed row) plus the existing ≤1px
+  right-edge geometry. The visual-tour start frame hovers the same
+  stacked + Approved row at 1440 light. Side-by-sides:
+  `test-results/474-overlap-build/` (`build-{1440,960}.png` next to
+  `mock-{1440,960}.png`), reviewed before suites: no overlap, no
+  clipping, consistent data. DATA_FORMAT unchanged; no stored-shape
+  change.
+
+## Addendum: #474 follow-up — tight split button + Reviews badge alignment
+
+- **Split button (owner-approved redesign, mockup states a–i):** with
+  the Design brief flag on, an unreviewed PR row's hover/focus action
+  is ONE tight bordered split button `[ Build guide | ▾ ]` — surface
+  fill, rounded outer corners only, a 1px hairline divider, zero
+  whitespace between the halves, sm-control height (border-box, so
+  it matches the plain button's height exactly). Both halves are
+  real buttons; the chevron half keeps `aria-haspopup="menu"` /
+  `aria-expanded` and its label, Escape closes the menu. Flag off:
+  the same bordered secondary sm button alone. Reviewed (and
+  Building…) rows: the always-visible `review` pill plus, on
+  hover/focus, a compact bordered `[ ▾ ]` in a 24px slot reserved
+  whenever the flag is on (~6px from the tag), flush with the split
+  button's right edge — every row's rightmost control shares one
+  right edge. One compact font size across `Build guide`, the
+  chevron segment and the `Build design brief` menu item (scoped
+  `.caret-menu`); the menu anchors tightly under the button, its
+  right edge flush with the caret's (the portal width is border-box,
+  so `.fmenu` padding/border no longer overshoot it by 10px). The
+  76px fixed main slot and 42px caret slot and the quiet-button
+  no-right-padding rule are gone (remeasured: 24px chevron segment
+  for the 16px `down` icon). Stack/PR badges still sit cleanly left
+  of the action with zero overlap, re-verified with the wider
+  bordered button at 960 and 1440.
+- **Reviews list alignment:** a session row's PR badges moved after
+  Retry/Remove in the row's right cluster, so they sit at the row's
+  right edge (card padding only) instead of floating mid-row left
+  of the hover-hidden Remove slot. The remove confirm pill is
+  right-anchored to Remove and expands left, never covering them.
+- **Evidence:** j474 asserts the split button's presence, 1px
+  divider, flush halves, 23–27px chevron segment/slot, 4–8px
+  review→caret gap, shared right edge across row kinds (≤1px) at
+  1440 and 960, menu anchoring (container right edge == caret right
+  edge, ≤6px below) with uniform computed font sizes, Escape-close,
+  keyboard focus on both halves, the brief-off plain bordered button
+  (1px border, sm height), and pairwise badge no-overlap; l1-start
+  asserts a session row's badges sit within card padding of the
+  row's right edge. The `start-build-guide` tour frame (1440 light)
+  shows the split button on the stacked + Approved row.
+  Side-by-sides: `test-results/474-split-build/`
+  (`build-{off,split,menu,reviewed,building}-{1440,960}.png` next to
+  `mock-{a,d,e,f,i}-{1440,960}.png`), reviewed before suites: no
+  overlap, no clipping, no mid-transition frames (opacity-1 waits),
+  no leftover focus state, consistent data. No stored-shape change;
+  DATA_FORMAT unchanged.
+
+## Addendum: #477 — writing guidance leads with motivation (branch `feat/477-motivation-first`)
+
+- **Prompt craft (#477):** guide cards, design briefs and
+  go-deeper/concept pages lead with motivation — the problem,
+  constraint or user-facing change — never a code inventory, and
+  cover whichever of the five reviewer angles genuinely apply
+  (product/user-facing impact; implementation choices and
+  trade-offs; correctness, performance and failure modes; why a
+  refactor was needed or why more complex than expected; blast
+  radius and tricky assumptions), with identifiers only as evidence
+  and no call-graph narration (a sequence that matters goes in a
+  short numbered list or a `d2` diagram). The reader prompt
+  reinforces this per plotline and tightens the one-line plotline
+  description to the capability, behaviour change or constraint
+  introduced, not the code touched. Instructions/reader goldens
+  regenerated and diff read. The trial is logged in
+  `docs/prompt-tweaks.md` with its revert path (`git revert` of the
+  single content commit). No stored-shape change; DATA_FORMAT
+  unchanged.
+
+
+## Addendum: #475 follow-up — brief header/pane polish, inline badges
+
+Owner-directed polish on the merged #475 work, all in
+`feat/475-design-brief` (mockups `docs/mockups/475/` reworked,
+`docs/mockups/474/` states kept truthful):
+
+- **Brief header:** the redundant `Design brief · …` tagline under
+  the guide `<h1>` is gone (`PageView`), and the review bar keeps
+  just the title + `brief` pill — the `N PRs · M repos` count and
+  its `briefRepoCount` variable are deleted (`ReviewBar`).
+- **Shared ChangeRow:** `ChangeRow` (with its caret menu, `changeKey`
+  and `timeAgo`) moved verbatim from `StartPage.tsx` into
+  `start/ChangeRow.tsx`; the Start page renders the same component.
+  The brief's source pane renders it per pinned PR (grouped under an
+  `owner/name` heading per repo, always shown), with the Design
+  brief caret hidden (`designBriefOn={false}`), Build guide building
+  that PR's own guide in the background through the same
+  create/settle path, and row clicks opening (or creating) that PR's
+  review. Review pills come from the existing Reviews list
+  (`api.reviews()` + the kept-reviews cache, refreshed on settle —
+  no new fetch path or polling).
+- **No Files tab:** the pane is a plain `PRs` header
+  (`var(--space-4)` under it) over the rows; the Files tab, its CSS
+  and the now-dead `BriefPr.files` plumbing (shared type, ingest
+  pinning in `routes/briefs.ts`) are deleted. Stored brief snapshots
+  carrying the old optional `files` field still load (the field is
+  ignored); DATA_FORMAT unchanged.
+- **Badges inline (supersedes #474 right-edge):** PrBadges +
+  StackBadge sit inline on the top metadata line in both SessionRow
+  and the shared ChangeRow (`.rowbadges`, after the `#N` segment);
+  `.slot-badge`/`.slot-prbadges` and their CSS are gone, so the
+  action cell holds only the action and the right side of a Reviews
+  row only Retry/Remove. Scoped `visibleSessions` rows drop the
+  `owner/name ·` prefix (`showRepoPrefix` prop, default on); orphan
+  rows keep it.
+- **Evidence:** j475 asserts no tagline/count/Files tab, the shared
+  row (testid/classes, `#N` ref href/target, headings, padding,
+  dividers, no overflow), a background Build-guide click
+  (Building… → review pill, page stays on the brief) and a row
+  click opening that PR's review; j474 asserts badges on the meta
+  line (same line box, no overlap with title/action) at 1440 and
+  960 alongside the kept shared-right-edge/split asserts; l1-start
+  asserts scoped rows start at `#N` with badges inline and orphan
+  rows keep `gone/gone ·`. Mockup render gates (fonts, link colour,
+  geometry, brief-pane checks) green at 1440 + 960 for both mockups.
+  Side-by-sides: `test-results/475-polish-build/`
+  (`build-{brief,brief-building,brief-built,start}-{1440,960}.png`
+  next to mock copies), every frame reviewed: no overlap, clipping
+  or mid-transition frames; data consistent within each set.
+  Final `test:affected` runs after this commit (see the report).
+
+## Addendum: #480 — briefs share the guide's d2 diagram repair
+
+Design briefs could carry a fenced `d2` block (the brief prompt invites
+one), but brief jobs ride `runSmall`, which skipped the diagram
+finalize step the guide fills use — a broken diagram landed unchecked
+in the stored card and showed the error state.
+
+- **Shared path:** `runSmall` gains an opt-in `finalizeDiagrams`
+  (`RunSmallOptions` in `packages/service/src/pipeline/types.ts`); when
+  set, after the citation repair it calls the guide's
+  `finalizeInlineBlocks` (`pipeline/runner.ts` — the same function the
+  reader, concept-page and go-deeper fills call) on the job's own
+  session, flattened across cards and split back with
+  `splitFinalizedBlocks`. That is validate + render plus exactly one
+  repair turn on the same session (same `diagram` template, same caps,
+  no new job or setting); a failed repair keeps the error-status
+  blocks and the prose, as in guides. Repair-turn usage is reported to
+  the job by the callback and recorded inside the shared inline repair
+  (review totals), so it lands exactly once; the returned usage
+  includes it.
+- **Briefs only:** `enqueueBriefJob` passes `finalizeDiagrams: true`
+  with a `Design brief: <title>` repair label. Every other `runSmall`
+  caller is unchanged, and the guide's finalize/repair code is
+  untouched, so guide behaviour is byte-for-byte the same. Brief
+  diagrams carry no `diff:` links (the brief prompt forbids them); the
+  shared finalize validates whatever links a diagram has, and a
+  link-free diagram compiles/renders with empty citations, so nothing
+  new is required of briefs.
+- **Tests:** `packages/service/test/brief-diagram-480.test.ts` (fake
+  runner + stub `d2` via `UNVIBE_D2_BIN`, no spend, no real binary
+  needed): a broken brief diagram gets exactly one repair turn and the
+  stored brief card holds the repaired, rendering diagram with its
+  prose; a clean diagram renders with no repair turn; a repair reply
+  with no diagram keeps the error block and prose and the brief stage
+  still completes. Existing guide diagram suites
+  (`diagrams.test.ts`, `pipeline-122`, `trailing-433`) stay green
+  unchanged.
+- **Stored shapes:** no change. Stored brief diagrams now carry a real
+  `render` status (finalize stamps `ok`/`error`/`unavailable` exactly
+  as guide cards do). DATA_FORMAT unchanged. Final `test:affected`
+  runs after this commit (see the report).
+
+## Addendum: #478 (branch `fix/478-l10-remove-flake`)
+
+- **Remove-while-building keeps its "Confirmed" flash:** cancelling a
+  building review's jobs (the first step of its DELETE) emits the
+  terminal job-counts event that reloads the start page's sessions
+  list; a refresh landing after the server-side delete unmounted the
+  row and its inline confirm before the flash, so removing a building
+  review silently skipped the confirmation every other remove shows
+  (and the l10 journey timed out waiting for it under load —
+  0/10 throttled before, 10/10 after). `loadSessions` now holds the
+  row whose removal is in flight (`withDeletingRowHeld`) until
+  `sessionRemoved` applies the result after the flash; the kept
+  (stored) list stays the fresh server list. No stored-shape change;
+  DATA_FORMAT unchanged.
+
+## Addendum: #482 — brief PR references always link to the PR
+
+Generated briefs sometimes mentioned a pinned PR as a bare `#42`
+(typically a bold numbered-list lead-in in *The arc of the PRs*).
+Following the prompt-only pattern that already works on the Related
+PRs card: `enqueueBriefJob` now puts the ready-to-use
+`[owner/name#N](url)` link in each PR's `## The set` heading in the
+source material (one link form, superseding the separate #476
+`Cite as:` line), and the brief prompt's Citations section requires
+every PR mention — bold lead-ins included — to use that Markdown
+link, never a bare `#42`. Logged in `docs/prompt-tweaks.md`; the
+whole change is the single revertable commit
+`#482: prompt tweak — every PR mention is a link`. No stored-shape
+change; DATA_FORMAT unchanged.
+
+## Addendum: #481 — brief confirm limits counter (branch `feat/481-brief-limits-red`)
+
+Owner request: the “N of 15 PRs · M of 3 repos” counter next to Build
+brief / Cancel on the brief confirm screen is noise while the set is
+small.
+
+- **Counter only at/over a limit, in danger red:** `BriefConfirmPage`
+  renders the counter (`data-testid="brief-confirm-count"`, keeping
+  `aria-live="polite"` and the `.hint` size) only once a limit is
+  reached (`totalPrs >= 15 || totalRepos >= 3`), coloured with the
+  existing danger text token `var(--warn)` — the token behind
+  `.ui-btn[data-variant="danger"]`, `.ui-badge[data-tone="error"]` and
+  `.uic-error` (`ui.css` / `prototype.css`), no new colours. The
+  over-limit alert (“Too many for one brief…”) uses the same token.
+  Exactly at a limit the counter is red with Build still enabled and
+  no alert; over a limit Build stays disabled as before. This
+  supersedes the #475 phase-1 “live count” wording above.
+- **Mockup first (#461):** `docs/mockups/475/` gains `confirm`
+  (under-limit clean footer), `confirm-atlimit` and
+  `confirm-overlimit` frames (generic `example-org/example-extra` /
+  `example-more` companions to reach 3–4 repos), and `render.mjs`
+  gains a limits gate: counter absent under; at/over, counter (and
+  alert, over) computed colour equals a `--warn` probe element,
+  `aria-live` kept, Build enabled at / disabled over. Rendered and
+  eyeballed at 1440 + 960, gates green, committed (`c9097c3`) before
+  the production change.
+- **Tests:** `j475-brief.spec.ts` gains “limits counter appears in
+  danger red only at or over a limit”: the fakes gain two stacked
+  repos (`acme/extra`, `acme/more`, registered by path; the fake
+  `gh` GraphQL stack cases now generate from `BRIEF_FAKE_PRS`) so the
+  real UI reaches 3 repos at-limit and 4 over. Asserts: counter
+  absent under (1 and 2 repos), present with the exact count and a
+  probe-compared `--warn` colour at 3 repos (Build enabled, no
+  alert), counter + alert both `--warn` with Build disabled at 4,
+  and the return to at-limit on removing the fourth repo. The four
+  pre-existing always-visible counter asserts now assert absence.
+  Evidence: `j475-brief.spec.ts` (real service). The catalogue
+  (`test:affected --list`) names no other journey for the brief
+  confirm screen (the tour brief spec is on-demand only).
+- **Side-by-sides:** `/home/venky/dev/unvibe/test-results/481-build/`
+  (`build-{under,atlimit,overlimit}-{1440,960}.png` next to
+  `mock-*.png` copies, captured from the real service through the
+  confirm UI with a temporary capture spec, deleted before commit;
+  tall-viewport captures so the tall at/over cards fit whole).
+  Every frame eyeballed: footer states and colours match the mockup
+  at both widths, no overlap.
+- **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
+  run; the one final `test:affected` runs after this commit (see
+  the report).
+
+## Addendum: #483 — brief confirm rows follow the start-page row rules (branch `feat/483-confirm-rows`)
+
+Owner request: the design-brief confirm screen's PR rows repeat
+`owner/name · ` under their own repo heading and keep the stack badge
+on the right, unlike the start-page rows (#475 rules).
+
+- **Rows:** `BriefConfirmPage` drops the repeated `owner/name · `
+  prefix (each group heading already names the repo; the meta reads
+  `#11 · author · open`) and renders the `StackBadge` inline on that
+  top metadata line inside `.rowbadges` after the `#N` link —
+  vertically centred with the small gap the start page uses
+  (`ChangeRow`/`SessionRow`, `prototype.css` `.rowbadges`), reusing
+  that class rather than a third style. The right side of a confirm
+  row holds only Remove. The confirm row shows no PR state/decision
+  badge icons (the expand payload carries state as text, which stays
+  in the meta line), so the stack badge is the badge that moved. The
+  `.rowbadges` wrapper collapses for a lone PR. Everything else on
+  the confirm screen is unchanged (the #481 limits counter, headings,
+  companion paste).
+- **Mockup first (#461):** `docs/mockups/475/` confirm frames
+  (rest, at-limit, over-limit) updated to the new row treatment at
+  1440 + 960, with a render gate in `render.mjs`: every confirm row's
+  meta starts at `#N`, its stack badge sits inside `.rowbadges` in
+  `.cw` on the same line box as the `#N` link (centre within 6px),
+  overlapping neither the link nor Remove, and the right side is
+  exactly the Remove button. Rendered and eyeballed at both widths,
+  gates green, committed (`03ec1d1`) before the production change.
+- **Tests:** `j475-brief.spec.ts` gains confirm-row asserts (initial
+  stack, after the companion paste, and for the lone PR left after a
+  removal): meta starts with `#` and names no repo, any stack badge
+  is inside `.rowbadges` on the meta line with no overlap against the
+  link text or Remove, and the right side holds only Remove.
+  Evidence: `j475-brief.spec.ts` (real service), 7/7 passing on the
+  targeted run; the `test:affected --list` catalogue names no other
+  journey for the confirm screen (the tour brief spec is on-demand
+  only).
+- **Side-by-sides:** `/home/venky/dev/unvibe/test-results/483-build/`
+  (`build-{1440,960}.png` real-service captures through the confirm
+  UI, tall viewports so the whole card fits, next to
+  `side-by-side-{1440,960}.png` composites with the mockup frames;
+  capture spec deleted before commit). Every frame eyeballed: badge
+  inline after `#N`, no prefix, only Remove on the right, no overlap
+  or clipping at either width.
+- **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
+  run; the one final `test:affected` runs after this commit (see
+  the report).
+
+> #486 empty Approve (branch `feat/486-empty-approve`, unmerged): the
+> Submit dropdown is enabled with an empty box and zero pending
+> comments; **Approve** is always enabled and posts one empty-body
+> APPROVE review, while **Comment** and **Request changes** stay
+> disabled until there is box text or a pending comment, with the
+> "Write a note or add an inline comment first" hint as their tooltip
+> and a hint line in the menu. Service: `wantReview` now also fires
+> for `event === "APPROVE"`; COMMENT/REQUEST_CHANGES with no content
+> still return the nothing-to-post response with no `gh` call. The
+> payload sends `body: ""` for an empty Approve — the same shape an
+> inline-only Approve already posted. The in-flight lease reconciles
+> a crashed empty Approve (same commit + blank body + APPROVED state,
+> no inline comments to match) instead of double-posting. Route
+> validation and the shared `SubmitReviewRequest` type already accept
+> an empty body, so neither changed.
+>
+> - **Tests:** service units in `submit-m6.test.ts` (empty APPROVE
+>   posts with `body: ""`, `commentCount: 0`, lease cleared; empty
+>   COMMENT/REQUEST_CHANGES refused with zero `gh` calls; crashed
+>   empty APPROVE recovered from its lease), 11/11 on the targeted
+>   run. Journeys: `l17-submit-tab.spec.ts` extended (empty state,
+>   second-submit step, new empty-Approve describe) 6/6 and
+>   `l5-submit.spec.ts` second-submit step updated, 13/13, both
+>   targeted runs against the real service with the fake `gh`.
+> - **Frame:** `/home/venky/dev/unvibe/test-results/486-build/empty-approve-menu-1440.png`
+>   (1440px, open menu in the empty state taken by the new L17 test
+>   under `UNVIBE_486_FRAMES`): Submit review enabled, Approve solid,
+>   Comment/Request changes greyed, hint line under them, no overlap.
+>   No mockup — a small state change in an existing menu.
+> - **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
+>   run; the one final `test:affected` runs after this commit (see
+>   the report).
+
+## Addendum: #484 — removing one review must not block other removals or opening reviews (branch `feat/484-async-remove`)
+
+Owner request: after Remove → ✓ on one start-page row, nothing else
+could be removed or opened until that DELETE and its "✓ Confirmed"
+flash finished.
+
+- **Concurrent removals:** `deleting`/`deletingRef` are now a
+  `Set<string>` of in-flight review ids (new Set per change);
+  `removeSession` adds only its id (its failure path releases only
+  that id and re-claims the open-confirm slot for the inline error),
+  and `sessionRemoved` removes only its id. Rows disable
+  Remove/Retry/opening only for their own id (`deleting.has(s.id)`
+  passed down as a per-row boolean). `withDeletingRowHeld` now takes
+  the id set and holds every deleting row the fresh list dropped at
+  its shown index, in shown order (#478 reasoning kept); the
+  Documents page, which shares `SessionRow`, got the same set shape.
+- **Confirm slot:** `confirmDelete` still names the one idle confirm
+  awaiting ✓/✕, but a row whose DELETE/flash is in flight stays open
+  through its deleting membership, and every clear is conditional
+  (`prev === id ? null : prev`, via `onConfirmDeleteChange`): one
+  row finishing cannot close another row's confirm, and opening a
+  second confirm mid-delete cannot cut the first row's pill short.
+  `InlineConfirm` itself now treats running/confirmed/error as past
+  the gate: the parent closing the gate mid-run no longer unmounts
+  the flash or discards an error (the confirmed timer resets the
+  stage for the next open).
+- **Faded rows:** the merged/closed 0.55 fade now sits on the
+  content column (`.cj`) only — never on the right-side actions —
+  so Remove/Retry and the confirm pill keep full opacity on faded
+  rows. (`ChangeRow`, the PR row, carries no fade and no Remove;
+  checked, nothing to fix there.)
+- **Tests:** unit — `StartPage.remove-refresh.test.ts` extended for
+  several held rows (indices/order, one releasing while the other
+  stays held, fresh-list rows not duplicated) and
+  `InlineConfirm.test.tsx` gains gate-closes-mid-run and
+  error-survives-gate-close tests. Journey —
+  `j484-async-remove.spec.ts` (real service): A's DELETE held with
+  `page.route`, B's confirm opens and runs beside it, A flashes
+  without closing B, both rows gone with their own flashes, C opens
+  while D's delete is held, A's own Remove/open disabled while
+  others stay enabled; the faded row asserts by ancestor-multiplied
+  computed opacity (pill/✓/Retry/Remove 1, content column 0.55).
+  Targeted evidence before this audit: the four unit files pass
+  (35 tests) and `j484-async-remove.spec.ts` passes (1 test, 10.5 s).
+- **Frames:** `/home/venky/dev/unvibe/test-results/484-build/`
+  (`484-a-removing-b-confirm-open.png`,
+  `484-a-flashing-b-confirm-open.png` — A flashing "✓ Confirmed"
+  beside B's open confirm — and `484-faded-confirm-open.png`), all
+  real-service 1440 captures, eyeballed.
+- **Large-demo hands-on:** attempted (`mise run demo:large:open`
+  browse, port 4539); the cached demo DB is data format 13 while
+  this build reads 14, so the start page shows the reset notice
+  and the pass could not exercise removals. Cache rebuild needed
+  (separate spend/decision); the journey above covers the same
+  flows on seeded reviews.
+- **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not
+  yet run; the one final `test:affected` runs after this commit
+  (see the report).
+- **Fix round (supervisor frame review):** on failed rows the open
+  pill showed the Retry button through its middle. Diagnosis:
+  stacking was already correct (pill z-30, opaque;
+  `elementFromPoint` at the pill centre/label resolved inside the
+  pill) — Retry showed through the pill's .16s fade-in animation
+  (`uic-in` opacity 0→1). Fix, matching how the pill already covers
+  the idle Remove button: `SessionRow` now hides the Retry slot
+  (`visibility: hidden`, layout kept) in both row branches while
+  this row's pill is open. The journey gains a failed non-faded row
+  (G) and geometry asserts (`elementFromPoint` at pill centre and
+  label midpoint inside the pill, never Retry) on both failed
+  rows, plus recaptured frames
+  (`484-faded-confirm-open.png`, `484-failed-confirm-open.png`)
+  zoom-checked clean. Fix-round runs: j484 + l10-recovery +
+  l11-documents (8 tests) and the SessionRow unit files (19 tests)
+  pass; InlineConfirm untouched this round.
+
+## Addendum: #487 — writing guidance in natural engineering English (branch `feat/487-natural-prose`)
+
+- **Prompt craft (#487):** the shared writing guidance
+  (`prompts/includes/writing.md`, included into the guide, brief and
+  reader prompts) is rewritten in plain, direct engineering English.
+  The actor-and-verb sentence rule, the no-contractions rule and the
+  "parts by their role" rules are dropped (owner-approved) and
+  replaced by one voice rule: write like a senior engineer's design
+  doc, skip throat-clearing and counted lead-ins, no stilted textbook
+  voice. Every substantive rule keeps its thresholds and formats —
+  lead with motivation, the five reviewer angles including blast
+  radius and tricky assumptions, no call-graph narration, the
+  three-or-more-item list trigger with `**Short label:**` bullets,
+  numbered lists for sequences, the two-paragraph prose cap,
+  `::: background` / `::: example` blocks and tables, precise
+  technical terms, introduce-before-use, grounding, reply hygiene.
+  The matching "parts by their role" / "textbook chapter" lines in
+  `prompts/instructions.md` (*How to teach*) and `prompts/reader.md`
+  are trimmed the same way; `prompts/brief.md` needed no change (it
+  only includes the shared guidance). Instructions/reader goldens
+  regenerated and diff read. The trial is logged in
+  `docs/prompt-tweaks.md` with its revert path (`git revert` of the
+  single content commit). No stored-shape change; DATA_FORMAT
+  unchanged.

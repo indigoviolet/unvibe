@@ -920,7 +920,6 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   uiTheme: "default",
   small: { provider: "claude", model: "mock-small", effort: "" },
   personas: [MOCK_GUIDE_PERSONA, MOCK_BUILT_IN_PERSONA],
-  defaultGuidePersonaId: "guide",
   sessionsPerProvider: 16,
   inlineBudgetTokens: 40000, promptSizeLimitTokens: 400000,
   rebuildSupersededRatio: 0.2,
@@ -934,8 +933,8 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   fullAccessAcknowledgedAt: null,
   autoGoDeeper: false,
   recordTraces: false,
-  // Issue #422: experimental gates, both off by default.
-  experimental: { explainTerms: false, markdownDocs: false },
+  // Issue #422: experimental gates, all off by default.
+  experimental: { explainTerms: false, markdownDocs: false, designBrief: false },
   extensionActiveRepoIds: null,
   extensionModel: { provider: "pi", model: "muse-spark-1.3-contributor", effort: "" },
 };
@@ -1244,6 +1243,7 @@ function seedReviewList(): ReviewSummary[] {
       title: "Unfold obsolete folded response headers",
       branch: "fix-obs-fold",
       prNumber: 5020,
+      guidePersonaId: "guide",
       createdAt: NOW - 3600000,
       lastOpened: NOW - 600000,
       versionCount: 1,
@@ -1264,6 +1264,7 @@ function seedReviewList(): ReviewSummary[] {
       title: "Fix retry backoff on 429s",
       branch: "fix-retry-backoff",
       prNumber: 5011,
+      guidePersonaId: "guide",
       createdAt: NOW - 86400000 * 2,
       lastOpened: NOW - 86400000,
       versionCount: 2,
@@ -2287,6 +2288,13 @@ export const mockApi = {
 
   refreshReviewStatuses: async (): Promise<RepoReviewStatusesResponse> => ({ statuses: [] }),
   repoStacks: async (): Promise<import("@unvibe/shared").RepoStacksResponse> => ({ stacks: {} }),
+  /** Issue #475: briefs need the real service (stack detection + clone + pipeline). */
+  briefsExpand: async (): Promise<import("@unvibe/shared").BriefExpandResponse> => {
+    throw new Error("Design briefs need the real service (mock mode has no git)");
+  },
+  createBrief: async (): Promise<import("@unvibe/shared").CreateBriefResponse> => {
+    throw new Error("Design briefs need the real service (mock mode has no git)");
+  },
   refreshManagedClone: async (): Promise<import("@unvibe/shared").RepoRefreshResponse> => ({ fetched: false }),
 
   repoChanges: async (
@@ -2578,6 +2586,7 @@ export const mockApi = {
         title,
         branch,
         ...(body.pr !== undefined ? { prNumber: body.pr } : {}),
+        guidePersonaId: "guide",
         createdAt: Date.now(),
         lastOpened: Date.now(),
         versionCount: 0,
@@ -2637,6 +2646,7 @@ export const mockApi = {
         title,
         branch,
         ...(body.pr !== undefined ? { prNumber: body.pr } : {}),
+        guidePersonaId: "guide",
         createdAt: Date.now(),
         lastOpened: Date.now(),
         versionCount: 0,
@@ -2739,11 +2749,20 @@ export const mockApi = {
         `POST /api/reviews/${id}/redo: 409 {"error":"${old.ingestError ?? "the review couldn't be opened"}"}`,
       );
     // Same as delete + create: the old row goes, a new loading review
-    // takes its source (repo, PR/branch, title). Issue #393: a persona
-    // choice rides along and the new review records it.
+    // takes its source (repo, PR/branch, title). Issue #468: plain
+    // redo keeps the review's own persona; Re-do with X records X and
+    // replaces X's existing review for the source (at most one per
+    // persona per source).
     const newId = `mock-loading-${Date.now().toString(36)}`;
-    mockRedoPersonaById.set(newId, personaId ?? "guide");
+    const requested = personaId ?? old.guidePersonaId ?? "guide";
+    mockRedoPersonaById.set(newId, requested);
     mockReviewList.splice(i, 1);
+    if (requested !== (old.guidePersonaId ?? "guide")) {
+      const prior = mockReviewList.findIndex(
+        (r) => r.repoId === old.repoId && (r.prNumber ?? null) === (old.prNumber ?? null) && r.branch === old.branch && r.guidePersonaId === requested,
+      );
+      if (prior >= 0) mockReviewList.splice(prior, 1);
+    }
     const entry = {
       ...old,
       id: newId,
@@ -4017,6 +4036,8 @@ export const mockApi = {
       reviewUrl: "https://github.com/urllib3/urllib3/pull/5020#pullrequestreview-mock",
     };
   },
+
+  updateSubmitBody: async () => ({ ok: true }),
 
   submitPreview: async () => ({ preview: buildMockPreview() }),
 

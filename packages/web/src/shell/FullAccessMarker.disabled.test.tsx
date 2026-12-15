@@ -22,8 +22,7 @@ function settings(fullAccess: boolean): Awaited<ReturnType<typeof api.settings>>
   return {
     small: { provider: "claude", model: "m", effort: "" },
     personas: [MOCK_GUIDE],
-    defaultGuidePersonaId: "guide",
-    sessionsPerProvider: 4,
+      sessionsPerProvider: 4,
     inlineBudgetTokens: 40000, promptSizeLimitTokens: 400000,
     rebuildSupersededRatio: 0.2,
     rebuildAppendedTokens: 10000,
@@ -34,7 +33,7 @@ function settings(fullAccess: boolean): Awaited<ReturnType<typeof api.settings>>
     uiTheme: "default",
   versionPickerEnabled: false,
     fullAccess,
-    autoGoDeeper: true, recordTraces: false, experimental: { explainTerms: false, markdownDocs: false },
+    autoGoDeeper: true, recordTraces: false, experimental: { explainTerms: false, markdownDocs: false, designBrief: false },
   extensionActiveRepoIds: null,
   extensionModel: { provider: "pi", model: "muse-spark-1.3-contributor", effort: "" },
   fullAccessAcknowledgedAt: fullAccess ? 1 : null,

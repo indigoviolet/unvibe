@@ -18,10 +18,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../network-guard.js";
 import { cpuThrottleFromEnv } from "../cpu-throttle.js";
-import { openPopup } from "../select.js";
 import { selectText } from "../select-text.js";
 import { SERVICE_ENTRY, startService, type RunningService } from "../service-harness.js";
-import { TUTOR_LENS, apiJson, createSeededDemoReview, makeTutorForkPrompts } from "../journeys/journey-helpers.js";
+import { apiJson, createSeededDemoReview, makeScratchRepo } from "../journeys/journey-helpers.js";
 import { checkLayout } from "../layout-check.js";
 
 test.skip(!existsSync(SERVICE_ENTRY), "needs `mise run build` first");
@@ -62,28 +61,43 @@ async function gotoPersonas(
 test.describe("J349 personas settings", () => {
   let dataDir = "";
   let svc: RunningService | null = null;
-  let promptDirs: string[] = [];
+  let repoDirs: string[] = [];
 
   test.beforeAll(async () => {
     mkdirSync(SHOTS, { recursive: true });
     dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-j349-data-"));
-    // Issue #405: the default-guide frame needs a non-Guide guide-capable
-    // choice, so this service boots over the Tutor fixture fork (#393).
-    const prompts = makeTutorForkPrompts("tourpersonas");
-    promptDirs.push(prompts.dir);
-    svc = await startService(dataDir, {
-      agent: "none",
-      extraEnv: { UNVIBE_PROMPTS_DIR: prompts.dir },
-    });
+    svc = await startService(dataDir, { agent: "none" });
   });
 
   test.afterAll(async () => {
     await svc?.stop().catch(() => {});
     svc = null;
     rmSync(dataDir, { recursive: true, force: true });
-    for (const d of promptDirs) rmSync(d, { recursive: true, force: true });
-    promptDirs = [];
+    for (const d of repoDirs) rmSync(d, { recursive: true, force: true });
+    repoDirs = [];
   });
+
+  /** Repo id for a registered local path. */
+  async function repoIdFor(s: RunningService, dir: string): Promise<string> {
+    const res = await apiJson(s, "GET", "/api/repos");
+    expect(res.status).toBe(200);
+    const found = ((res.json as { repos: { id: string; localPath: string }[] }).repos ?? []).find(
+      (r) => r.localPath === dir,
+    );
+    if (!found) throw new Error("repo not registered");
+    return found.id;
+  }
+
+  async function waitReady(s: RunningService, reviewId: string): Promise<void> {
+    await expect
+      .poll(
+        async () =>
+          ((await apiJson(s, "GET", `/api/reviews/${reviewId}`)).json as { ingest?: { status?: string } })
+            .ingest?.status,
+        { timeout: 120_000 },
+      )
+      .toBe("ready");
+  }
 
   test("built-ins are seeded and listed", async ({ page }) => {
     if (!svc) throw new Error("service not running");
@@ -97,6 +111,9 @@ test.describe("J349 personas settings", () => {
       followMain: false,
       enabled: true,
       cardInstruction: "",
+      guideCapable: true,
+      focus: "",
+      emoji: "🧭",
     });
     expect(list[0].lens).toBe("");
     expect(list[1]).toMatchObject({
@@ -106,6 +123,9 @@ test.describe("J349 personas settings", () => {
       provider: "codex",
       model: "gpt-6.1-sol",
       enabled: true,
+      guideCapable: false,
+      focus: "",
+      emoji: "🔍",
     });
     expect(list[1].lens).toContain("second reader");
     expect(list[1].cardInstruction).toContain("check its claims against the code");
@@ -118,22 +138,20 @@ test.describe("J349 personas settings", () => {
     await expect(row).toBeVisible();
     await expect(row).toContainText("Second opinion");
     await expect(row).toContainText("codex/gpt-6.1-sol");
-    await expect(row.getByTestId("persona-second-opinion-swatch")).toBeVisible();
+    // No colour dots anywhere: the row's colour is its left border.
+    await expect(row.getByTestId("persona-second-opinion-swatch")).toHaveCount(0);
     await expect(page.getByTestId("persona-clarity")).toHaveCount(0);
     await expect(page.getByTestId("persona-teach")).toHaveCount(0);
     await checkLayout(page, "personas-1440-light");
     await page.screenshot({ path: path.join(SHOTS, "personas-1440-light.png") });
   });
 
-  test("default guide picker frame", async ({ page }) => {
+  test("duplicate editor frame (issue #468)", async ({ page }) => {
     if (!svc) throw new Error("service not running");
-    const active: RunningService = svc;
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    // Issue #401: one Default guide picker above the list. Issue #405
-    // removes the Teach built-in, so the Tutor fixture fork (#393) is the
-    // non-Guide guide-capable choice: add its persona before the page
-    // loads, so the forks it fetches on mount include Tutor.
+    // A prior duplicate with a filled Focus, as Settings would hold one.
+    const FOCUS = "Concurrency and thread safety: shared state, locks, ordering";
     const seed = (await apiJson(svc, "GET", "/api/settings")).json as {
       personas: Record<string, unknown>[];
     };
@@ -141,59 +159,211 @@ test.describe("J349 personas settings", () => {
       personas: [
         ...seed.personas,
         {
-          id: "tutor",
-          name: "Tutor",
+          id: "guide-careful",
+          name: "Guide (careful)",
           followMain: false,
-          provider: "codex",
-          model: "gpt-6.1-sol",
-          lens: TUTOR_LENS,
+          provider: "claude",
+          model: "claude-opus-5-5",
+          lens: "",
           cardInstruction: "",
           enabled: true,
-          color: "#BE123C",
+          color: "#C2410C",
+          guideCapable: true,
+          focus: FOCUS,
+          emoji: "🦉",
+          effort: "",
         },
       ],
     });
     expect(added.status).toBe(200);
     await gotoPersonas(page, svc);
-    const picker = page.getByTestId("default-guide");
-    await expect(picker).toBeVisible();
-    await expect(picker).toContainText("Guide");
-    await picker.click();
-    const tutorOption = openPopup(page).getByRole("option", { name: "Tutor" });
-    await expect(tutorOption).toBeVisible();
-    await tutorOption.scrollIntoViewIfNeeded();
-    await tutorOption.click();
-    await expect
-      .poll(
-        async () =>
-          ((await apiJson(active, "GET", "/api/settings")).json as { defaultGuidePersonaId?: string })
-            .defaultGuidePersonaId,
-        { timeout: 15_000 },
-      )
-      .toBe("tutor");
-    await expect(picker).toContainText("Tutor");
-    // Disable Tutor with the default still on it: the one-line fallback
-    // notice says the Guide stands in (read-time fallback; the stored
-    // value is left for the owner to change).
-    const full = (await apiJson(svc, "GET", "/api/settings")).json as { personas: Record<string, unknown>[] };
-    const disabled = await apiJson(svc, "PUT", "/api/settings", {
-      personas: full.personas.map((p) => (p["id"] === "tutor" ? { ...p, enabled: false } : p)),
-    });
-    expect(disabled.status).toBe(200);
-    await page.reload();
-    await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible({ timeout: 30_000 });
-    await page.getByRole("tab", { name: "Personas" }).click();
-    await expect(page.getByTestId("personas-section")).toBeVisible();
-    await expect(page.getByTestId("default-guide-fallback")).toContainText("stands in");
+    // Duplicating the duplicate: fresh emoji + colour, copied fields.
+    // 🦉 is taken by the source, so the fresh one is 🐢.
+    await page.getByTestId("persona-guide-careful-duplicate").click();
+    const row = page.getByTestId("persona-guide-careful-2");
+    await expect(row.getByTestId("persona-guide-careful-2-name")).toBeVisible({ timeout: 15_000 });
+    await expect(row.getByTestId("persona-guide-careful-2-focus")).toHaveValue(FOCUS);
+    // 🦉 is taken by the source, so the fresh one is 🐢.
+    await expect(row.getByTestId("persona-guide-careful-2-emoji")).toHaveValue("🐢");
+    await expect(row.getByText("Writes guides")).toBeVisible();
     await page.mouse.move(720, 20);
-    await checkLayout(page, "personas-default-guide-1440-light");
-    await page.screenshot({ path: path.join(SHOTS, "personas-default-guide-1440-light.png") });
-    // Restore: Tutor removed, default back to Guide.
-    const restored = await apiJson(svc, "PUT", "/api/settings", {
-      personas: seed.personas,
-      defaultGuidePersonaId: "guide",
-    });
+    await checkLayout(page, "personas-duplicate-editor-1440-light");
+    await page.screenshot({ path: path.join(SHOTS, "personas-duplicate-editor-1440-light.png") });
+    // Restore the seeded pair.
+    const restored = await apiJson(svc, "PUT", "/api/settings", { personas: seed.personas });
     expect(restored.status).toBe(200);
+  });
+
+  test("redo menu, two start-page rows and the alternate bar (issue #468)", async ({ page }) => {
+    if (!svc) throw new Error("service not running");
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Self-contained: the careful duplicate lives only for this test.
+    const seed = (await apiJson(svc, "GET", "/api/settings")).json as {
+      personas: Record<string, unknown>[];
+    };
+    const added = await apiJson(svc, "PUT", "/api/settings", {
+      personas: [
+        ...seed.personas,
+        {
+          id: "careful",
+          name: "Guide (careful)",
+          followMain: false,
+          provider: "claude",
+          model: "claude-opus-5-5",
+          lens: "",
+          cardInstruction: "",
+          enabled: true,
+          color: "#C2410C",
+          guideCapable: true,
+          focus: "",
+          emoji: "🦉",
+          effort: "",
+        },
+      ],
+    });
+    expect(added.status).toBe(200);
+    // A scratch branch review plus its careful redo (agent:none: the
+    // ingest completes, no guide runs — the rows and bar are what these
+    // frames prove).
+    const repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour468-repo-"));
+    repoDirs.push(repoDir);
+    const scratch = await makeScratchRepo(repoDir);
+    const registered = await apiJson(svc, "POST", "/api/repos", { path: scratch.dir });
+    expect(registered.status).toBe(200);
+    const created = await apiJson(svc, "POST", "/api/reviews", { repoId: (await repoIdFor(svc, scratch.dir)), branch: "feature" });
+    expect([200, 201, 202]).toContain(created.status);
+    const defaultId = (created.json as { review: { id: string } }).review.id;
+    await waitReady(svc, defaultId);
+    const redo = await apiJson(svc, "POST", `/api/reviews/${defaultId}/redo`, { personaId: "careful" });
+    expect(redo.status).toBe(202);
+    const altId = (redo.json as { review: { id: string } }).review.id;
+    await waitReady(svc, altId);
+
+    // Re-do menu on the default review: the with-entry plus caption.
+    await page.goto(`${svc.origin}/review/${defaultId}?token=${svc.token}`);
+    await expect(page.locator("#reviewbar")).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Re-do guide" }).click();
+    const menu = page.getByTestId("redo-menu");
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Re-do with Guide (careful)" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Re-do with Guide", exact: true })).toHaveCount(0);
+    await page.mouse.move(1100, 300);
+    await checkLayout(page, "personas-redo-menu-1440-light");
+    await page.screenshot({ path: path.join(SHOTS, "personas-redo-menu-1440-light.png") });
+    await page.keyboard.press("Escape");
+
+    // Start page: two rows for the same branch, emoji only on the alternate.
+    await page.goto(`${svc.origin}/?token=${svc.token}`);
+    await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible({ timeout: 30_000 });
+    const altRow = page.getByTestId(`session-${altId}`);
+    await expect(altRow).toBeVisible({ timeout: 30_000 });
+    await expect(altRow.getByRole("img", { name: "by Guide (careful)" })).toHaveText("🦉");
+    await expect(page.getByTestId(`session-${defaultId}`).getByRole("img", { name: /by / })).toHaveCount(0);
+    await page.mouse.move(720, 20);
+    await checkLayout(page, "personas-start-two-rows-1440-light");
+    await page.screenshot({ path: path.join(SHOTS, "personas-start-two-rows-1440-light.png") });
+
+    // Alternate bar: the emoji after the PR link.
+    await page.goto(`${svc.origin}/review/${altId}?token=${svc.token}`);
+    await expect(page.locator("#reviewbar")).toBeVisible({ timeout: 30_000 });
+    const mark = page.locator("#reviewbar").getByRole("img", { name: "by Guide (careful)" });
+    await expect(mark).toHaveText("🦉");
+    await page.mouse.move(1100, 300);
+    await checkLayout(page, "personas-alternate-bar-1440-light");
+    await page.screenshot({ path: path.join(SHOTS, "personas-alternate-bar-1440-light.png") });
+    const restored = await apiJson(svc, "PUT", "/api/settings", { personas: seed.personas });
+    expect(restored.status).toBe(200);
+  });
+
+  test("ghost rows, bar and delete confirm after a persona delete (issue #468)", async ({ page }) => {
+    if (!svc) throw new Error("service not running");
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Self-contained: the careful duplicate lives only for this test.
+    const seed = (await apiJson(svc, "GET", "/api/settings")).json as {
+      personas: Record<string, unknown>[];
+    };
+    const added = await apiJson(svc, "PUT", "/api/settings", {
+      personas: [
+        ...seed.personas,
+        {
+          id: "careful",
+          name: "Guide (careful)",
+          followMain: false,
+          provider: "claude",
+          model: "claude-opus-5-5",
+          lens: "",
+          cardInstruction: "",
+          enabled: true,
+          color: "#C2410C",
+          guideCapable: true,
+          focus: "",
+          emoji: "🦉",
+          effort: "",
+        },
+      ],
+    });
+    expect(added.status).toBe(200);
+    // The file shares one service: drop earlier tests' careful reviews
+    // first, so this test's delete confirm always names exactly 1.
+    const prior = (await apiJson(svc, "GET", "/api/reviews")).json as {
+      reviews: { id: string; guidePersonaId: string }[];
+    };
+    for (const r of prior.reviews.filter((q) => q.guidePersonaId === "careful")) {
+      const dropped = await apiJson(svc, "DELETE", `/api/reviews/${r.id}`);
+      expect(dropped.status).toBe(200);
+    }
+    // A scratch branch review plus its careful redo, as in the frames above.
+    const repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour468-ghost-repo-"));
+    repoDirs.push(repoDir);
+    const scratch = await makeScratchRepo(repoDir);
+    const registered = await apiJson(svc, "POST", "/api/repos", { path: scratch.dir });
+    expect(registered.status).toBe(200);
+    const created = await apiJson(svc, "POST", "/api/reviews", { repoId: (await repoIdFor(svc, scratch.dir)), branch: "feature" });
+    expect([200, 201, 202]).toContain(created.status);
+    const defaultId = (created.json as { review: { id: string } }).review.id;
+    await waitReady(svc, defaultId);
+    const redo = await apiJson(svc, "POST", `/api/reviews/${defaultId}/redo`, { personaId: "careful" });
+    expect(redo.status).toBe(202);
+    const altId = (redo.json as { review: { id: string } }).review.id;
+    await waitReady(svc, altId);
+
+    // The delete confirm names the staying review before it is gone.
+    await gotoPersonas(page, svc);
+    const row = page.getByTestId("persona-careful");
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "Delete Guide (careful)" }).click();
+    await expect(row.getByText("Confirm delete the “Guide (careful)” persona")).toBeVisible();
+    await expect(row.getByText("Its 1 review stays; it'll use the Guide from now on.")).toBeVisible();
+    await page.mouse.move(720, 20);
+    await checkLayout(page, "personas-ghost-delete-confirm-1440-light");
+    await page.screenshot({ path: path.join(SHOTS, "personas-ghost-delete-confirm-1440-light.png") });
+    // Confirm: the row goes, the review stays as a ghost.
+    await row.getByRole("button", { name: "Confirm delete the “Guide (careful)” persona" }).click();
+    await expect(row).toHaveCount(0);
+
+    // Start page: the orphaned row stays, marked with the ghost.
+    await page.goto(`${svc.origin}/?token=${svc.token}`);
+    await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible({ timeout: 30_000 });
+    const altRow = page.getByTestId(`session-${altId}`);
+    await expect(altRow).toBeVisible({ timeout: 30_000 });
+    await expect(altRow.getByRole("img", { name: "by a deleted persona" })).toHaveText("👻");
+    await expect(page.getByTestId(`session-${defaultId}`).getByRole("img", { name: /by / })).toHaveCount(0);
+    await page.mouse.move(720, 20);
+    await checkLayout(page, "personas-ghost-start-1440-light");
+    await page.screenshot({ path: path.join(SHOTS, "personas-ghost-start-1440-light.png") });
+
+    // The ghost review bar carries the same mark.
+    await page.goto(`${svc.origin}/review/${altId}?token=${svc.token}`);
+    await expect(page.locator("#reviewbar")).toBeVisible({ timeout: 30_000 });
+    const mark = page.locator("#reviewbar").getByRole("img", { name: "by a deleted persona" });
+    await expect(mark).toHaveText("👻");
+    await page.mouse.move(1100, 300);
+    await checkLayout(page, "personas-ghost-bar-1440-light");
+    await page.screenshot({ path: path.join(SHOTS, "personas-ghost-bar-1440-light.png") });
+    const restoredGhost = await apiJson(svc, "PUT", "/api/settings", { personas: seed.personas });
+    expect(restoredGhost.status).toBe(200);
   });
 
   test("edit form frame", async ({ page }) => {
@@ -225,6 +395,9 @@ test.describe("J349 personas settings", () => {
     await expect(page.getByTestId("persona-guide-lens")).toBeVisible();
     await expect(page.getByTestId("persona-guide-provider")).toBeVisible();
     await expect(page.getByTestId("persona-guide-model")).toBeVisible();
+    await expect(page.getByTestId("persona-guide-emoji")).toBeVisible();
+    await expect(page.getByTestId("persona-guide-focus")).toBeVisible();
+    await expect(page.getByTestId("persona-guide-effort")).toBeVisible();
     await expect(page.getByTestId("persona-guide-card-instruction")).toHaveCount(0);
     await expect(page.getByTestId("persona-guide-follow-main")).toHaveCount(0);
     await expect(page.getByTestId("persona-guide-enabled")).toHaveCount(0);
@@ -264,6 +437,9 @@ test.describe("J349 personas settings", () => {
       cardInstruction: "",
       enabled: true,
       color: "#C2410C",
+      guideCapable: false,
+      focus: "",
+      emoji: "🦉",
     };
     const seed = await personas(svc);
     const added = await apiJson(svc, "PUT", "/api/settings", { personas: [...seed, custom] });
@@ -349,7 +525,7 @@ test.describe("J349b persona versions", () => {
     // Issue #422: the persona-run frame presses Simplify through the
     // #418 menu, so the Explain-terms gate goes on.
     const gate = await apiJson(svc, "PUT", "/api/settings", {
-      experimental: { explainTerms: true, markdownDocs: false },
+      experimental: { explainTerms: true, markdownDocs: false, designBrief: false },
     });
     expect(gate.status).toBe(200);
   });

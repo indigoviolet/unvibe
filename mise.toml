@@ -327,6 +327,10 @@ run = "UNVIBE_LIVE=1 UNVIBE_ALLOW_LIVE_AGENT=1 node ./scripts/live-submit.mjs"
 description = "Live M3 pipeline smoke on real agents (default pi; token spend, capped; never run by check)"
 run = "mise run build && UNVIBE_ALLOW_LIVE_AGENT=1 node scripts/live-pipeline.mjs"
 
+[tasks."test:live:brief"]
+description = "Live design-brief pilot on real pi (default muse-spark; usage: mise run test:live:brief -- --cap 5 [--provider pi --model muse-spark-1.3-contributor]; token spend, capped; never run by check)"
+run = "mise run build && UNVIBE_ALLOW_LIVE_AGENT=1 node scripts/live-brief.mjs"
+
 [tasks."test:live:record-demo"]
 description = "Live demo recording with capture (usage: mise run test:live:record-demo -- --cap 5 [--provider claude --model sonnet] [--phase auto]; then --phase blocks for authoring, --phase pilot with --questions <pilot> --full-questions <full>, then --phase ondemand --review <id> --data-dir <dir> --questions <file>; never run by check)"
 run = "mise run build && UNVIBE_ALLOW_LIVE_AGENT=1 node scripts/live-record-demo.mjs"

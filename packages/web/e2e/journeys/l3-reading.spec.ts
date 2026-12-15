@@ -351,11 +351,28 @@ test.describe("L3 guide mock shell", () => {
       // own control row so the answer's controls do not match.
       const toolbar = page.locator("#C-problem .chead .ctl").first();
       const examples = toolbar.getByRole("button", { name: "Use examples" });
+      // #479 regression guard: elementFromPoint at the action's centre must
+      // return the action (or its icon), never the heading — the heading box
+      // spans the full row over the out-of-flow actions, so inert hidden
+      // actions let `h2.ct` intercept their clicks and tooltips.
+      const hitIsExamples = (): Promise<boolean> =>
+        examples.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return !!hit && (hit === el || el.contains(hit));
+        });
       await expect.soft(toolbar).toHaveCSS("opacity", "0");
       await page.locator("#C-problem").hover();
       await expect.soft(toolbar).toHaveCSS("opacity", "1");
+      expect(await hitIsExamples(), "#479: revealed card action receives the hit at its centre").toBe(true);
       // Keyboard: focusing a control reveals the row via :focus-within.
       await page.mouse.move(0, 0);
+      // Hidden again, the action must still be the hit target: a click that
+      // hit-tests before moving the mouse must not deadlock on the heading.
+      await expect.soft(toolbar).toHaveCSS("opacity", "0");
+      await examples.scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+      expect(await hitIsExamples(), "#479: hidden card action is not covered by the heading").toBe(true);
       await examples.focus();
       await expect.soft(toolbar).toHaveCSS("opacity", "1");
       await expect.soft(examples).toBeEnabled();
@@ -1165,7 +1182,7 @@ test.describe("L3 demo guide reading", () => {
       // Issue #422: the #418 steps need the Explain-terms gate on, and
       // the #255 code-comment step creates a document review, so the
       // Markdown-docs gate goes on too.
-      experimental: { explainTerms: true, markdownDocs: true },
+      experimental: { explainTerms: true, markdownDocs: true, designBrief: false },
     });
     readReview = await createDemoReview(svc);
     askReview = await createDemoReview(svc);
@@ -1504,7 +1521,7 @@ test.describe("L3 demo guide reading", () => {
     });
   });
 
-  test("description reads like a guide card; comments-menu jump works (#263)", async ({ page }) => {
+  test("description reads like a guide card; submit-list jump works (#263)", async ({ page }) => {
     const s = service();
     if (!s) throw new Error("no service");
 
@@ -1579,7 +1596,7 @@ test.describe("L3 demo guide reading", () => {
       expect.soft(parseFloat(box.olPad ?? "0")).toBeGreaterThanOrEqual(22);
     });
 
-    await test.step("comments-menu jump keeps working", async () => {
+    await test.step("submit-list jump keeps working", async () => {
       // One guide-anchored thread, seeded like J9.
       const snapRes = await apiJson(s, "GET", `/api/reviews/${commentReview}`);
       const snap = snapRes.json as {
@@ -1594,21 +1611,22 @@ test.describe("L3 demo guide reading", () => {
         text: "J263 guide note",
       });
       expect.soft(made.status).toBe(201);
-      const threadId = (made.json as { id: string }).id;
-
       await openReview(page, commentReview);
-      // Comments-menu row jumps to the guide thread (opens + scrolls to it).
-      await page.locator("#page").evaluate((el) => {
-        el.scrollTop = el.scrollHeight;
+      // A pending inline thread is listed on the Submit tab; its row
+      // jumps to the thread (opens + scrolls to it). Seed a diff-line
+      // comment through the API so the row exists.
+      const inline = await apiJson(s, "POST", `/api/reviews/${commentReview}/comments`, {
+        anchor: { where: "diff-line", fileKey: "src-urllib3-connection.py", line: 88 },
+        quote: "",
+        text: "J263 inline note",
       });
-      await page.locator('#reviewbar [data-cm=""]').click();
-      await expect.soft(page.locator(".cmenu")).toBeVisible({ timeout: 15_000 });
-      // New comments land in the Outbox by default: the seeded guide note
-      // rides the Outbox tab.
-      await page.locator('.cmenu [data-cmtab="outbox"]').click();
-      await expect.soft(page.locator(`[data-cjump="${threadId}"]`)).toBeVisible({ timeout: 15_000 });
-      await page.locator(`[data-cjump="${threadId}"]`).click();
-      const thread = page.locator(`.ithread[data-thread="${threadId}"]`);
+      expect.soft(inline.status).toBe(201);
+      const inlineId = (inline.json as { id: string }).id;
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      const row = page.locator("#submit .ob-item", { hasText: "J263 inline note" });
+      await expect.soft(row).toBeVisible({ timeout: 15_000 });
+      await row.click();
+      const thread = page.locator(`.ithread[data-thread="${inlineId}"]`);
       await expect.soft(thread).toBeVisible({ timeout: 15_000 });
       await expect.soft(thread).toBeInViewport({ timeout: 15_000 });
     });

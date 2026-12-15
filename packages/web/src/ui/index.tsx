@@ -351,8 +351,12 @@ function inlineConfirmMessage(err: unknown): string {
  *   error must be read and acted on, never timed out.
  * - `open`/`onOpenChange` make the idle↔confirming gate controlled so
  *   a list keeps only one confirm open at a time; without them the
- *   gate is local. `onConfirm` rejections stay inside the pill, shown
- *   through `formatError`.
+ *   gate is local. Once ✓ is pressed the pill is past the gate
+ *   (issue #484): running, the confirmed flash and an error show —
+ *   and finish — even if the parent closes the gate meanwhile (e.g.
+ *   another row's confirm opens), so concurrent actions on sibling
+ *   rows never cut each other's flash short. `onConfirm` rejections
+ *   stay inside the pill, shown through `formatError`.
  * - The expanded group carries an `aria-label` ("Confirm <action>:
  *   confirm or cancel" by default) on a polite live region, and both
  *   segments are buttons with names. `danger` keeps a warn ring
@@ -460,15 +464,20 @@ export function InlineConfirm({
   );
   const [stage, setStage] = useState<"confirming" | "running" | "confirmed" | "error">("confirming");
   const [errorText, setErrorText] = useState<string | null>(null);
-  const phase: InlineConfirmPhase = gateOpen ? stage : "idle";
+  // Issue #484: the gate owns only idle↔confirming. A stage past
+  // confirming (running / confirmed / error) is the phase regardless
+  // of the gate, so the parent closing it mid-run cannot unmount the
+  // flash or discard an error.
+  const phase: InlineConfirmPhase = stage !== "confirming" ? stage : gateOpen ? "confirming" : "idle";
 
-  // A closed gate always resets the inner stage, so reopening starts clean.
+  // A closed gate leaves an idle (confirming) pill clean for the next
+  // open; stages past confirming reset themselves (the confirmed
+  // timer below, cancel on error).
   useEffect(() => {
-    if (!gateOpen) {
-      setStage("confirming");
+    if (!gateOpen && stage === "confirming") {
       setErrorText(null);
     }
-  }, [gateOpen]);
+  }, [gateOpen, stage]);
 
   const [refocusIdle, setRefocusIdle] = useState(false);
   useEffect(() => {
@@ -508,6 +517,10 @@ export function InlineConfirm({
         window.clearTimeout(doneTimer.current);
         doneTimer.current = window.setTimeout(() => {
           if (!alive.current) return;
+          // Reset for the next open before reporting done: the parent
+          // may keep the row (and this pill) mounted.
+          setStage("confirming");
+          setErrorText(null);
           setGate(false);
           onDone?.();
         }, INLINE_CONFIRM_DONE_MS);

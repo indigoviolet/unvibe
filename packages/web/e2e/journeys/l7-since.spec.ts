@@ -1455,7 +1455,7 @@ test.describe("L7 version settings and update system", () => {
     }
   });
 
-  test("format-changing target warns in one line; no Export drafts without drafts", async ({ page }) => {
+  test("format-changing target shows the reset icon in its row; no Export without drafts", async ({ page }) => {
     const s = service();
     mkdirSync(path.join(dataDir, "update"), { recursive: true });
     writeFileSync(
@@ -1483,12 +1483,15 @@ test.describe("L7 version settings and update system", () => {
       await toggle.click();
       await expect(toggle).toBeChecked({ timeout: 15_000 });
     }
-    const warn = page.locator('[data-testid="update-data-reset-warning"][data-ref="preview/feat-x"]');
-    await expect(warn).toContainText("Needs a data reset (format 1 → 2)", { timeout: 15_000 });
-    // Fresh data dir: no unposted drafts, so no Export action on the line.
-    await expect(warn.getByRole("button")).toHaveCount(0);
-    // The release row (same format) gets no warn line.
-    await expect(page.locator('[data-testid="update-data-reset-warning"][data-ref="release"]')).toHaveCount(0);
+    // #472: the reset warning is a warn icon inside the row — the full
+    // text rides its title and aria-label, and the row stays one line.
+    // Fresh data dir: no unposted drafts, so no Export action anywhere.
+    const icon = page.locator('[data-testid="update-data-reset-icon"][data-ref="preview/feat-x"]');
+    await expect(icon).toHaveAttribute("aria-label", "Needs a data reset (format 1 → 2)", { timeout: 15_000 });
+    await expect(icon).toHaveAttribute("title", "Needs a data reset (format 1 → 2)");
+    await expect(page.getByTestId("update-data-reset-warning")).toHaveCount(0);
+    // The release row (same format) gets no icon.
+    await expect(page.locator('[data-testid="update-data-reset-icon"][data-ref="release"]')).toHaveCount(0);
     // The switch itself still confirms through the row's inline confirm
     // (opened and cancelled here — the switch is never committed).
     const feat = page.locator('[data-testid="update-channel"][data-ref="preview/feat-x"]');

@@ -237,7 +237,7 @@ test.describe("tour document review bar", () => {
     svc = await startService(dataDir, { agent: "replay", label: "tourdoc" });
     // Issue #422: creating the document review needs the Markdown-docs gate on.
     const gate = await apiJson(svc, "PUT", "/api/settings", {
-      experimental: { explainTerms: false, markdownDocs: true },
+      experimental: { explainTerms: false, markdownDocs: true, designBrief: false },
     });
     expect(gate.status).toBe(200);
     const added = await apiJson(svc, "POST", "/api/repos", { path: repoDir });
@@ -290,8 +290,6 @@ test.describe("tour document review bar", () => {
           ["doc", ".docid"],
           ["debug", 'a[aria-label="Debug"]'],
           ["panes", ".seg"],
-          ["comments", '[data-cm=""]'],
-          ["submit", ".ra .ui-btn[data-variant='primary']"],
         ];
         return sels.flatMap(([name, sel]) => {
           const n = el.querySelector(sel);
@@ -301,7 +299,7 @@ test.describe("tour document review bar", () => {
         });
       });
       expect(boxes.map((b) => b.name)).toEqual(
-        expect.arrayContaining(["home", "doc", "panes", "comments", "submit"]),
+        expect.arrayContaining(["home", "doc", "panes"]),
       );
       const h = boxes[0].height;
       for (const b of boxes) expect(Math.abs(b.height - h), `${b.name} height ${b.height} vs ${h}`).toBeLessThanOrEqual(1);

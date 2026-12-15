@@ -35,8 +35,8 @@ import type {
   SinceHunks,
   Version,
 } from "@unvibe/shared";
-import { DEFAULT_REVIEW_VIEW_PREFS, GUIDE_PERSONA_ID, ingestStatusOf, isCommitSha, isDocumentReview, isReadySnapshot, parseDocumentMarkdown, summarizeComparison } from "@unvibe/shared";
-import { effectiveDefaultGuideId, guidePersonaForReview, isGuideCapable } from "../prompts/personas.js";
+import { DEFAULT_REVIEW_VIEW_PREFS, GUIDE_PERSONA_ID, ingestStatusOf, isBriefReview, isCommitSha, isDocumentReview, isReadySnapshot, parseDocumentMarkdown, summarizeComparison } from "@unvibe/shared";
+import { guidePersonaForReview, isGuideCapable } from "../prompts/personas.js";
 import { resolvePromptsDir } from "../prompts/index.js";
 import { ingestRefusal } from "../reviews/index.js";
 import {
@@ -140,7 +140,50 @@ function findReusableReview(
   for (const row of rows) {
     const snap = ctx.reviews.getSnapshot(row.id);
     if (!snap) continue;
+    // Issue #468: default paths resolve only to the Guide's review.
+    if (snap.review.guidePersonaId !== GUIDE_PERSONA_ID) continue;
     return { id: row.id, snapshot: snap };
+  }
+  return null;
+}
+
+/**
+ * Issue #468: find a review for the same source recorded with one
+ * guide persona (at most one per persona per source exists). Returns
+ * the review id, or null. Used to replace X's existing review before
+ * a Re-do with X creates the new one.
+ */
+function findReviewByPersona(
+  ctx: ServiceContext,
+  repoId: string,
+  pr: number | null,
+  branch: string,
+  personaId: string,
+): string | null {
+  let rows: { id: string }[];
+  try {
+    if (pr !== null) {
+      rows = ctx.db
+        .prepare(
+          `SELECT r.id AS id FROM reviews r
+           WHERE r.repo_id = ? AND r.pr_number = ? ORDER BY r.last_opened DESC, r.created_at DESC`,
+        )
+        .all(repoId, pr) as { id: string }[];
+    } else {
+      rows = ctx.db
+        .prepare(
+          `SELECT r.id AS id FROM reviews r
+           WHERE r.repo_id = ? AND r.pr_number IS NULL AND r.branch = ?
+           ORDER BY r.last_opened DESC, r.created_at DESC`,
+        )
+        .all(repoId, branch) as { id: string }[];
+    }
+  } catch {
+    return null;
+  }
+  for (const row of rows) {
+    const snap = ctx.reviews.getSnapshot(row.id);
+    if (snap && snap.review.guidePersonaId === personaId) return row.id;
   }
   return null;
 }
@@ -220,7 +263,7 @@ function startIngestBackground(
 async function runIngestBackground(
   ctx: ServiceContext,
   opts: { pipeline?: Pipeline; autoPipeline?: boolean },
-  args: { repoId: string; repoPath: string; reviewId: string; pr?: number; branch?: string },
+  args: { repoId: string; repoPath: string; reviewId: string; pr?: number; branch?: string; atSha?: string },
 ): Promise<void> {
   const { reviewId, repoPath, repoId } = args;
   const pipeline = opts.pipeline;
@@ -243,7 +286,7 @@ async function runIngestBackground(
       .catch(() => {});
     const ingested = await ingestReview(
       { runner: ctx.runner, dataDir: ctx.dataDir },
-      { repoPath, ...(args.pr !== undefined ? { pr: args.pr } : { branch: args.branch }) },
+      { repoPath, ...(args.pr !== undefined ? { pr: args.pr } : { branch: args.branch }), ...(args.atSha ? { atSha: args.atSha } : {}) },
       reviewId,
       refresh,
     );
@@ -386,6 +429,17 @@ interface BeginCreateArgs {
   author?: string;
   /** Issue #393: which Guide persona the new review records. */
   guidePersonaId: string;
+  /**
+   * Issue #468: skip the reuse lookup and create unconditionally
+   * (redo paths: the replaced review is gone, and surviving reviews
+   * for the source belong to other personas).
+   */
+  skipReuse?: boolean;
+  /**
+   * Issue #468: ingest the PR/branch at this commit instead of the
+   * latest (Re-do with X pins X's review to the original's commit).
+   */
+  atSha?: string;
 }
 
 type BeginCreateResult =
@@ -452,22 +506,28 @@ async function beginReviewFromSourceInner(
   // the service so two tabs share one row. A ready review is reused too
   // (#149): opening it again opens it (with its refresh when the source
   // moved), never a second review.
-  const key = dedupeKeyFor(repo.id, args.pr, args.branch);
+  // Issue #468: redo creates (`skipReuse`) bypass every reuse check
+  // under a persona-scoped in-flight key, so a concurrent plain open
+  // never shares X's new review and vice versa.
+  const skip = args.skipReuse === true;
+  const key = skip
+    ? `${dedupeKeyFor(repo.id, args.pr, args.branch)}|persona:${args.guidePersonaId}`
+    : dedupeKeyFor(repo.id, args.pr, args.branch);
   // #149: a concurrent create for the same source is already inserting —
   // await it and share its review instead of inserting a second row. (The
   // #92 `pendingIngests` entry below covers creates whose ingest is still
   // running; this covers creates that have not inserted yet.)
-  const concurrent = inFlightCreates.get(key);
+  const concurrent = skip ? undefined : inFlightCreates.get(key);
   if (concurrent) {
     const settled = await concurrent;
     if (settled.ok) return { ok: true, status: 200, snapshot: { ...settled.snapshot, reused: true } };
-    const retry = findReusableReview(ctx, repo.id, args.pr, args.branch);
+    const retry = skip ? null : findReusableReview(ctx, repo.id, args.pr, args.branch);
     if (retry) {
       if (ingestStatusOf(retry.snapshot) === "ready") markReviewOpened(ctx.db, retry.id);
       return { ok: true, status: 200, snapshot: { ...retry.snapshot, reused: true } };
     }
   }
-  const pendingId = pendingIngests.get(key);
+  const pendingId = skip ? undefined : pendingIngests.get(key);
   if (pendingId) {
     const pendingSnap = ctx.reviews.getSnapshot(pendingId);
     if (pendingSnap && ingestStatusOf(pendingSnap) !== "ready") {
@@ -475,7 +535,7 @@ async function beginReviewFromSourceInner(
     }
     pendingIngests.delete(key);
   }
-  const reusable = findReusableReview(ctx, repo.id, args.pr, args.branch);
+  const reusable = skip ? null : findReusableReview(ctx, repo.id, args.pr, args.branch);
   if (reusable) {
     pendingIngests.set(key, reusable.id);
     // Opening a finished review counts as opening it (front-screen order).
@@ -500,8 +560,9 @@ async function beginReviewFromSourceInner(
   };
   try {
     // A waiter may have inserted while this call awaited the repo lookup:
-    // re-check the DB under the slot before inserting.
-    const late = findReusableReview(ctx, repo.id, args.pr, args.branch);
+    // re-check the DB under the slot before inserting. Skipped for
+    // redo creates (see above).
+    const late = skip ? null : findReusableReview(ctx, repo.id, args.pr, args.branch);
     if (late) {
       pendingIngests.set(key, late.id);
       if (ingestStatusOf(late.snapshot) === "ready") markReviewOpened(ctx.db, late.id);
@@ -545,13 +606,14 @@ async function beginReviewFromSourceInner(
   transaction(ctx.db, () => {
     ctx.db
       .prepare(
-        "INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO reviews (id, repo_id, branch, pr_number, guide_persona_id, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         reviewId,
         repo.id,
         branchPlaceholder,
         args.pr ?? null,
+        args.guidePersonaId,
         0,
         now,
         // Issue #454: creation is an explicit open.
@@ -582,6 +644,7 @@ async function beginReviewFromSourceInner(
       repoPath: repo.localPath,
       reviewId,
       ...(args.pr !== undefined ? { pr: args.pr } : { branch: args.branch }),
+      ...(args.atSha ? { atSha: args.atSha } : {}),
     },
   )
       .catch(() => {})
@@ -591,28 +654,6 @@ async function beginReviewFromSourceInner(
     return done({ ok: true, status: 202, snapshot: placeholder });
   } catch (err) {
     return done({ ok: false, status: 500, error: (err as Error).message });
-  }
-}
-
-/**
- * Issue #401: which Guide persona a fresh review or a plain re-do
- * records — the effective default (the stored id when it names an
- * enabled guide-capable persona, else the built-in Guide). Never throws:
- * a guide never fails to start because of the default.
- */
-/** Issue #401: exported for unit tests (the create/redo call sites are one-liners). */
-export function defaultGuideForNewReview(deps: RegisterReviewsDeps): string {
-  try {
-    const settings = (deps as RouteDeps).settings?.get();
-    if (!settings) return GUIDE_PERSONA_ID;
-    const dir = (deps as RouteDeps).promptsDir ?? resolvePromptsDir();
-    return effectiveDefaultGuideId(
-      settings.personas ?? [],
-      dir,
-      settings.defaultGuidePersonaId ?? GUIDE_PERSONA_ID,
-    );
-  } catch {
-    return GUIDE_PERSONA_ID;
   }
 }
 
@@ -722,7 +763,7 @@ export async function registerReviews(
         { ...(pipeline ? { pipeline } : {}), autoPipeline },
         pendingIngests,
         inFlightCreates,
-        { repoId, pr, guidePersonaId: defaultGuideForNewReview(deps) },
+        { repoId, pr, guidePersonaId: GUIDE_PERSONA_ID },
       );
       return r.ok ? { ok: true, snapshot: r.snapshot } : { ok: false, status: r.status, error: r.error };
     },
@@ -860,8 +901,8 @@ export async function registerReviews(
       };
       transaction(ctx.db, () => {
         ctx.db
-          .prepare("INSERT INTO reviews (id, repo_id, branch, pr_number, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(reviewId, contextRepos[0].repoId, "document", null, 1, now, now, JSON.stringify({ title: document.title }));
+          .prepare("INSERT INTO reviews (id, repo_id, branch, pr_number, guide_persona_id, current_version, created_at, last_opened, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(reviewId, contextRepos[0].repoId, "document", null, snapshot.review.guidePersonaId, 1, now, now, JSON.stringify({ title: document.title }));
         ctx.db
           .prepare("INSERT INTO versions (review_id, n, head_sha, merge_base_sha, base_ref, fetched_at, id_mapping) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(review_id, n) DO NOTHING")
           .run(reviewId, 1, docSha, docSha, "document", now, "{}");
@@ -945,7 +986,7 @@ export async function registerReviews(
         ...(body.pr !== undefined ? { pr: body.pr } : { branch: body.branch }),
         ...(body.title !== undefined ? { title: body.title } : {}),
         ...(body.author !== undefined ? { author: body.author } : {}),
-        guidePersonaId: defaultGuideForNewReview(deps),
+        guidePersonaId: GUIDE_PERSONA_ID,
       },
     );
     if (!created.ok) return reply.code(created.status).send({ error: created.error });
@@ -1003,18 +1044,30 @@ export async function registerReviews(
       return reply.code(409).send({ error: "A review is being submitted. Try again when it has finished." });
     }
     const body = (req.body ?? {}) as { personaId?: unknown };
-    const requested =
+    const ownPersona = snap.review.guidePersonaId;
+    const requestedRaw =
       typeof body.personaId === "string" && body.personaId.trim() !== ""
-        ? body.personaId
-        : defaultGuideForNewReview(deps);
-    if (requested !== GUIDE_PERSONA_ID) {
-      const settings = (deps as RouteDeps).settings?.get();
+        ? body.personaId.trim()
+        : null;
+    // Issue #468: plain Re-do guide replaces this review with its own
+    // persona. "Re-do with X" creates (or replaces) X's own review of
+    // the same source, pinned to this review's commit — this review
+    // stays untouched, and at most one review per persona per source
+    // exists. There is no "Re-do with Guide" off an alternate review
+    // (plain Re-do on the default review already covers the Guide).
+    const requested = requestedRaw ?? ownPersona;
+    if (requestedRaw === GUIDE_PERSONA_ID && ownPersona !== GUIDE_PERSONA_ID) {
+      return reply.code(409).send({ error: "plain Re-do guide already re-runs this review — switch to the default review to re-do the Guide" });
+    }
+    const settings = (deps as RouteDeps).settings?.get();
+    if (requested !== ownPersona) {
       const persona = settings?.personas?.find((p) => p.id === requested);
       if (!persona) return reply.code(404).send({ error: `unknown persona ${requested}` });
       if (!persona.enabled) return reply.code(409).send({ error: `persona "${persona.name}" is disabled` });
       const dir = deps.promptsDir ?? resolvePromptsDir();
-      if (!dir || !isGuideCapable(dir, requested)) {
-        return reply.code(409).send({ error: `persona "${persona.name}" can't write a guide (its prompt folder holds no reader.md)` });
+      const hasFork = dir ? isGuideCapable(dir, requested) : false;
+      if (!persona.guideCapable && !hasFork) {
+        return reply.code(409).send({ error: `persona "${persona.name}" can't write a guide` });
       }
     }
     const row = readReviewRow(ctx.db, id);
@@ -1030,7 +1083,18 @@ export async function registerReviews(
         .send({ error: "this review's repo is gone — add the repo again, then open the review again" });
     }
     const title = storedTitle(ctx.db, id);
-    if (!(await removeReview(id))) return reply.code(404).send({ error: "unknown review" });
+    // Issue #468: replacing X's existing review (same source, same
+    // persona) first, so at most one review per persona per source
+    // exists. A plain re-do removes this review; a Re-do with X leaves
+    // it untouched.
+    if (requested !== ownPersona) {
+      const prior = findReviewByPersona(ctx, row.repoId, row.prNumber, row.branch, requested);
+      if (prior && prior !== id && !(await removeReview(prior))) {
+        return reply.code(404).send({ error: "unknown review" });
+      }
+    } else if (!(await removeReview(id))) {
+      return reply.code(404).send({ error: "unknown review" });
+    }
     const created = await beginReviewFromSource(
       ctx,
       { ...(pipeline ? { pipeline } : {}), autoPipeline },
@@ -1041,6 +1105,15 @@ export async function registerReviews(
         ...(row.prNumber !== null ? { pr: row.prNumber } : { branch: row.branch }),
         ...(title !== undefined ? { title } : {}),
         guidePersonaId: requested,
+        // Redo never reuses (the replaced review is gone, and any other
+        // surviving review for this source belongs to another persona).
+        skipReuse: true,
+        // Issue #468: a Re-do with X reviews the same commit this
+        // review was written at — never newer commits that landed
+        // since. Plain re-do re-ingests latest, as before.
+        ...(requested !== ownPersona && snap.version.headSha
+          ? { atSha: snap.version.headSha }
+          : {}),
       },
     );
     if (!created.ok) return reply.code(created.status).send({ error: created.error });
@@ -1092,6 +1165,11 @@ export async function registerReviews(
     // Issue #222: document reviews have a single version — refresh is a
     // no-op (the web checks for new commits on every review open).
     if (isDocumentReview(first)) {
+      const response: RefreshResponse = { review: first.review, newVersion: false };
+      return response;
+    }
+    // Issue #475: briefs pin their PRs at build time and never refresh.
+    if (isBriefReview(first)) {
       const response: RefreshResponse = { review: first.review, newVersion: false };
       return response;
     }

@@ -19,7 +19,7 @@ import { migrate, openDatabase } from "../src/store/index.js";
 
 describe("DATA_FORMAT bump (#454)", () => {
   it("pins the batch B format", () => {
-    expect(DATA_FORMAT).toBe(13);
+    expect(DATA_FORMAT).toBe(14);
   });
 
   it("a v12 DB reports mismatch and the doctor warns", () => {

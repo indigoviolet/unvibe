@@ -37,9 +37,9 @@
  */
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
-import { ingestStatusOf, isDocumentReview, jobCounts } from "@unvibe/shared";
-import { CommentsMenu } from "../comments/CommentsMenu.js";
+import { GUIDE_PERSONA_ID, ingestStatusOf, isBriefReview, isDocumentReview, jobCounts } from "@unvibe/shared";
 import { Jcount } from "./Jcount.js";
+import { inlinePendingThreads } from "../comments/threads.js";
 import { Icon } from "../components/Icon.js";
 import { api } from "../api/client.js";
 import { useReview } from "../state/store.js";
@@ -52,8 +52,8 @@ import { useState } from "react";
 import { ExplainMenu } from "./ExplainMenu.js";
 import { RedoGuideButton } from "./RedoGuideButton.js";
 import { GuideCopyButton } from "../guide/GuideCopyButton.js";
+import { usePersonas } from "./usePersonas.js";
 import { useReviewIdentity } from "./reviewIdentity.js";
-import { SubmitPanel } from "./SubmitPanel.js";
 import { STATIC_DEMO } from "../demo.js";
 
 export function ReviewBar({
@@ -62,12 +62,14 @@ export function ReviewBar({
   sourceOpen,
   onToggleGuide,
   onToggleSource,
+  onOpenSubmit,
 }: {
   reviewId: string;
   guideOpen: boolean;
   sourceOpen: boolean;
   onToggleGuide: () => void;
   onToggleSource: () => void;
+  onOpenSubmit: () => void;
 }): React.JSX.Element {
   const { short, prUrl, prState, reviewDecision } = useReviewIdentity(reviewId);
   const navigate = useNavigate();
@@ -79,6 +81,27 @@ export function ReviewBar({
   const collapseAll = useReview((s) => s.collapseAll);
   const setCollapseAll = useReview((s) => s.setCollapseAll);
   const snapshot = useReview((s) => s.snapshot);
+  // Issue #468: an alternate review shows only its persona's emoji
+  // after the PR link (full name in the hover title and accessible
+  // name); the default review shows nothing. A stored persona absent
+  // from loaded settings was deleted after its review was written:
+  // the bar keeps its row, marked with the 👻 ghost.
+  const personas = usePersonas();
+  const altPersona =
+    snapshot && !isDocumentReview(snapshot) && snapshot.review.guidePersonaId !== GUIDE_PERSONA_ID
+      ? (personas ?? []).find((p) => p.id === snapshot.review.guidePersonaId) ?? null
+      : null;
+  const ghost =
+    snapshot !== null &&
+    !isDocumentReview(snapshot) &&
+    snapshot.review.guidePersonaId !== GUIDE_PERSONA_ID &&
+    personas !== null &&
+    altPersona === null;
+  const altMark = altPersona
+    ? { emoji: altPersona.emoji, label: `by ${altPersona.name}` }
+    : ghost
+      ? { emoji: "\u{1F47B}", label: "by a deleted persona" }
+      : null;
   const ingestReady =
     (snapshot?.ingest.status ?? "ready") === "ready" && (snapshot?.version?.n ?? 0) >= 1;
   // #98: live job count for this review (running · queued). The open
@@ -89,11 +112,20 @@ export function ReviewBar({
   // region) so screen readers are not spammed on every change.
   const counts = jobCounts(snapshot?.jobs ?? []);
   const showJobs = ingestReady && counts.running + counts.queued > 0;
+  // Issue #466: the review bar's only review action is the fixed-width
+  // Submit link (icon + pending-inline count, no words). Fixed width so
+  // the Guide|Source segment never shifts when the count appears or
+  // disappears. Hidden on document reviews, which have no PR to submit.
+  const submitCount = inlinePendingThreads(snapshot).length;
   // #241: Refresh lives here now (moved from the diff toolbar). Same
   // handler/check/banner as before; hidden for document reviews, which
   // never had it. Tooltip says it pulls new commits from GitHub (#420).
   const { refreshing, doRefresh } = useRefresh(reviewId);
   const isDocument = snapshot ? isDocumentReview(snapshot) : false;
+  // Issue #475: a brief shows the multi-PR identity (title + pill)
+  // instead of a PR link, and never pulls, explains changes, re-does
+  // or submits — the set stays pinned.
+  const brief = snapshot && isBriefReview(snapshot) ? snapshot.brief : null;
   // Refresh on open: a cheap fetch-and-compare, no agent time (PRD §8).
   // A no-op for reviews with no git source (demo) or document reviews.
   // Check-only: new commits are picked up into the snapshot (never
@@ -114,7 +146,7 @@ export function ReviewBar({
   const autoRefreshKey = useRef<string | null>(null);
   useEffect(() => {
     if (!sourceRepoId || sourceRepoId === "demo") return;
-    if (snapshot && isDocumentReview(snapshot)) return;
+    if (snapshot && (isDocumentReview(snapshot) || isBriefReview(snapshot))) return;
     // Issue #449: the check waits until the open finishes. Firing while
     // loading 409s ("the review is still opening") and used to toast
     // the generic failure on every open — without ever actually checking.
@@ -175,7 +207,12 @@ export function ReviewBar({
         >
           <Icon name="home" />
         </Link>
-        {isDocument ? (
+        {brief ? (
+          <span className="briefid" title={brief.title}>
+            <span className="t">{brief.title}</span>
+            <span className="prtag">brief</span>
+          </span>
+        ) : isDocument ? (
           <span className="docid" title={short}>
             <Icon name="doc" />
             <span className="docname">{short}</span>
@@ -200,7 +237,19 @@ export function ReviewBar({
             {stackBadge}
           </>
         )}
-        {!isDocument && !STATIC_DEMO ? (
+        {/* Issue #468: alternate reviews show only the persona emoji. */}
+        {altMark ? (
+          <span
+            role="img"
+            aria-label={altMark.label}
+            data-tip={altMark.label}
+            title={altMark.label}
+            style={{ fontSize: 15, lineHeight: 1 }}
+          >
+            {altMark.emoji}
+          </span>
+        ) : null}
+        {!isDocument && !brief && !STATIC_DEMO ? (
           <button
             className="ib"
             type="button"
@@ -215,7 +264,7 @@ export function ReviewBar({
         {/* #421: Explain changes since a picked commit — icon-only
             like Pull, hidden wherever Pull hides (plus old versions
             and with nothing pickable). */}
-        <ExplainMenu reviewId={reviewId} />
+        {!brief ? <ExplainMenu reviewId={reviewId} /> : null}
         {ingestReady && !STATIC_DEMO ? (
           <Link
             className="ib"
@@ -232,7 +281,7 @@ export function ReviewBar({
         {/* #345: re-do lives next to the other review actions (after
             Debug, before Collapse threads); hidden for the demo and for
             failed/empty opens, disabled while the review is opening. */}
-        <RedoGuideButton reviewId={reviewId} />
+        {!brief ? <RedoGuideButton reviewId={reviewId} /> : null}
         {(snapshot?.annotations?.length ?? 0) > 0 ? (
           <button
             className="ib"
@@ -263,8 +312,19 @@ export function ReviewBar({
       <span className="ra">
         {/* Reset demo lives in the demo banner on the static demo (issue
             #341), not here — one copy only. */}
-        <CommentsMenu reviewId={reviewId} />
-        <SubmitPanel reviewId={reviewId} primary />
+        {!isDocument && !brief ? (
+          <button
+            className="racount"
+            type="button"
+            data-submitlink=""
+            title="Open the Submit tab"
+            aria-label={submitCount > 0 ? `Open the Submit tab, ${submitCount} pending` : "Open the Submit tab"}
+            onClick={onOpenSubmit}
+          >
+            <Icon name="comment" />
+            {submitCount > 0 ? <span className="mono">{submitCount > 99 ? "99+" : submitCount}</span> : null}
+          </button>
+        ) : null}
         {showJobs ? <Jcount reviewId={reviewId} counts={counts} /> : null}
       </span>
     </div>

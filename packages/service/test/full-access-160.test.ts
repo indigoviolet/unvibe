@@ -32,7 +32,7 @@ import { JobQueue } from "../src/jobs/queue.js";
 import { createFakeState, fakeTransportFactory } from "./fake-acp.js";
 import { setupReview, HEAD_SHA } from "./m6-helpers.js";
 import { FakeAgentRunner } from "../src/agent/fake.js";
-import { SessionManager } from "../src/sessions/manager.js";
+import { SessionManager, type BaseKey } from "../src/sessions/manager.js";
 import { SessionStore } from "../src/sessions/store.js";
 import { createApp } from "../src/server.js";
 import { StaticModelCatalog } from "../src/settings/index.js";
@@ -635,7 +635,7 @@ describe("pipeline posture (fake runner)", () => {
           ensureBase: (reviewId: string) => Promise<{ sessionId: string; key: string }>;
         };
         const handle = await pipeline.ensureBase(reviewId);
-        expect(handle.key.endsWith(fullAccess ? "|full" : "|lockdown")).toBe(true);
+        expect(handle.key.endsWith(fullAccess ? "|full|guide" : "|lockdown|guide")).toBe(true);
         const starts = fake.starts;
         expect(starts).toHaveLength(1);
         expect(starts[0].readOnly).toBe(!fullAccess);
@@ -670,21 +670,14 @@ describe("pipeline posture (fake runner)", () => {
   });
 });
 
-describe("restart across the shape change", () => {  it("pre-#160 session rows (no access posture) are dropped and rebuild", () => {
+describe("restart across the shape change", () => { it("pre-#468 session rows (no guide persona) are dropped and rebuild", () => {
     const db = openDatabase(":memory:");
     migrate(db);
     const store = new SessionStore(db);
-    // A base persisted before the posture existed: 5-part key, no readOnly.
+    // A base persisted before the persona key existed: 7-part key,
+    // no guide persona (dropped on restore, like earlier shapes).
     store.saveBase({
-      key: { reviewId: "r1", reviewVersion: "v1", guideRevision: "g1", provider: "claude", model: "m" } as unknown as {
-        reviewId: string;
-        reviewVersion: string;
-        guideRevision: string;
-        provider: string;
-        model: string;
-        access: "lockdown";
-        effort: string;
-      },
+      key: { reviewId: "r1", reviewVersion: "v1", guideRevision: "g1", provider: "claude", model: "m", access: "lockdown", effort: "" } as unknown as BaseKey,
       session: { id: "old-base", provider: "claude", model: "m" },
       build: { cwd: "/", systemPrompt: "s", mcpServers: [] } as unknown as {
         cwd: string;
@@ -793,7 +786,7 @@ describe("conn retry keeps the session's posture", () => {
       // The retry forked from the full base: one base exists, keyed full,
       // built from a full-access session — no lock-down base was started.
       expect(ctx.sessions.baseKeys()).toHaveLength(1);
-      expect(ctx.sessions.baseKeys()[0].endsWith("|full")).toBe(true);
+      expect(ctx.sessions.baseKeys()[0].endsWith("|full|guide")).toBe(true);
       const baseStarts = agents.starts.filter((s) => s.systemPrompt !== "");
       expect(baseStarts).toHaveLength(1);
       expect(baseStarts[0].readOnly).toBe(false);
@@ -943,7 +936,7 @@ describe("follow-ups across a posture flip (owner report)", () => {
     expect(r.oldClosed).toBe(true);
     // The reply ran under full access, never on the lock-down session.
     expect(r.replyAccess).toBe("full");
-    expect(r.baseKeys.some((k) => k.endsWith("|full"))).toBe(true);
+    expect(r.baseKeys.some((k) => k.endsWith("|full|guide"))).toBe(true);
     const fullBases = r.baseStarts.filter((s) => s.systemPrompt !== "" && s.readOnly === false);
     expect(fullBases).toHaveLength(1);
     expect(fullBases[0].systemPrompt).toContain("You may run `gh` to read");
@@ -956,7 +949,7 @@ describe("follow-ups across a posture flip (owner report)", () => {
     expect(r.replySession).not.toBe(r.firstSession);
     expect(r.oldClosed).toBe(true);
     expect(r.replyAccess).toBe("lockdown");
-    expect(r.baseKeys.some((k) => k.endsWith("|lockdown"))).toBe(true);
+    expect(r.baseKeys.some((k) => k.endsWith("|lockdown|guide"))).toBe(true);
     const bases = r.baseStarts.filter((s) => s.systemPrompt !== "");
     expect(bases).toHaveLength(2);
     expect(bases[bases.length - 1].readOnly).toBe(true);

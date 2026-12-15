@@ -9,7 +9,7 @@
  * #222 reuses) opens file tabs for `code:` refs: one tab per file at a
  * commit, each with a close button.
  */
-import { isDocumentReview } from "@unvibe/shared";
+import { isBriefReview, isDocumentReview } from "@unvibe/shared";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { useDiffCommentBindings } from "../comments/DiffComments.js";
@@ -17,16 +17,19 @@ import { ErrorBoundary, InlineFallback } from "../components/ErrorBoundary.js";
 import { performFollowUp } from "../guide/actions.js";
 import { PaneLoading } from "../ui/index.js";
 import { useDiffExpansionBindings } from "../guide/expansions/DiffExpansions.js";
-import { showGuidePane } from "../shell/panes.js";
+import { showGuidePane, OPEN_SUBMIT_EVENT } from "../shell/panes.js";
 import { useReview } from "../state/store.js";
+import { SubmitTab } from "./submit/SubmitTab.js";
 import { DescriptionView } from "./description/DescriptionView.js";
+import { inlinePendingThreads } from "../comments/threads.js";
 import { descriptionPaneName } from "./description/paneName.js";
 import { DiffView } from "./diff/DiffView.js";
 import { REVEAL_EVENT } from "./diff/revealSource.js";
 import { FileView } from "./file/FileView.js";
+import { BriefSourcePane } from "./BriefSourcePane.js";
 import { OPEN_FILE_EVENT, openFileKey, type OpenFileRequest } from "./file/openFile.js";
 
-export type SourceTab = "desc" | "diff";
+export type SourceTab = "desc" | "diff" | "submit";
 
 interface Props {
   reviewId: string;
@@ -87,6 +90,7 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
   const commentedLines = diffComments.commentedLines;
   // Finding 22: branch reviews (no PR) name this tab "Commits".
   const snapshot = useReview((s) => s.snapshot);
+  const submitCount = inlinePendingThreads(snapshot).length;
   const [openFiles, setOpenFiles] = useState<OpenFileRequest[]>([]);
   const [activeFile, setActiveFile] = useState<string | null>(null);
   useEffect(() => {
@@ -98,6 +102,16 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
     };
     window.addEventListener(REVEAL_EVENT, onReveal);
     return () => window.removeEventListener(REVEAL_EVENT, onReveal);
+  }, [onTab]);
+  useEffect(() => {
+    // Issue #466: the review bar's Submit link closes any open file tab
+    // and switches to the Submit tab.
+    const onOpenSubmit = (): void => {
+      setActiveFile(null);
+      onTab("submit");
+    };
+    window.addEventListener(OPEN_SUBMIT_EVENT, onOpenSubmit);
+    return () => window.removeEventListener(OPEN_SUBMIT_EVENT, onOpenSubmit);
   }, [onTab]);
   useEffect(() => {
     const onOpenFile = (e: Event): void => {
@@ -137,7 +151,10 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
       </div>
     );
   }
-  if (ingestStatus === "failed" || ingestStatus === "empty") {
+  // An emptied or failed diff keeps the Submit tab reachable so pending
+  // work is never stranded (issue #466); every other tab keeps its
+  // placeholder.
+  if ((ingestStatus === "failed" || ingestStatus === "empty") && tab !== "submit") {
     return (
       <div className="doc">
         <p className="hint">
@@ -145,6 +162,12 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
         </p>
       </div>
     );
+  }
+
+  // Issue #475: a brief's source pane holds only the PRs and Files
+  // tabs (pinned heads, no diffs) — never description, diff or Submit.
+  if (snapshot && isBriefReview(snapshot)) {
+    return <BriefSourcePane brief={snapshot.brief} />;
   }
 
   return (
@@ -179,6 +202,19 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
                 }}
               >
                 Diff
+              </button>
+              <button
+                className="tab"
+                role="tab"
+                type="button"
+                aria-selected={activeFile === null && tab === "submit"}
+                data-submittab=""
+                onClick={() => {
+                  setActiveFile(null);
+                  onTab("submit");
+                }}
+              >
+                Submit{submitCount > 0 ? ` ${submitCount}` : ""}
               </button>
             </>
           )}
@@ -239,6 +275,14 @@ export function SourcePane({ reviewId, tab, onTab }: Props) {
           </p>
         ) : tab === "desc" ? (
           <DescriptionView reviewId={reviewId} />
+        ) : tab === "submit" ? (
+          <SubmitTab
+            reviewId={reviewId}
+            onBackToDescription={() => {
+              setActiveFile(null);
+              onTab("desc");
+            }}
+          />
         ) : (
           <DiffView
             reviewId={reviewId}

@@ -88,6 +88,16 @@ const DEFAULT_PREFS: DiffPrefs = {
   filesOpen: false,
 };
 
+/** #470: "3 files" / "1 file" with thousands separators for the mismatch note. */
+function fileCount(n: number): string {
+  return `${n.toLocaleString("en-US")} file${n === 1 ? "" : "s"}`;
+}
+
+/** #470: the GitHub count stays a bare numeral ("1 on GitHub", never "1 file"). */
+function bareCount(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
 function loadPrefs(): DiffPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
@@ -749,6 +759,17 @@ export function DiffView({ reviewId, lineSlots, commentedLines, onLineClick, loo
 
   return (
     <div>
+      {snapshot.version.diffMismatch ? (
+        <div className="diff-note" role="note" data-testid="diff-mismatch-note">
+          <Icon name="warn" />
+          <span>
+            This diff doesn&rsquo;t match GitHub&rsquo;s: <b>{fileCount(snapshot.version.diffMismatch.localFiles)} here, {bareCount(snapshot.version.diffMismatch.ghFiles)} on GitHub</b>.{" "}
+            {snapshot.version.diffMismatch.localFiles > snapshot.version.diffMismatch.ghFiles
+              ? "It may include changes that aren\u2019t part of this PR."
+              : "It may be missing changes from this PR."}
+          </span>
+        </div>
+      ) : null}
       <div className="dtool">
         {plotFilter.plotline !== undefined ? (
           <span className="fchip" data-filterchip="plotline">

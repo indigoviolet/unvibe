@@ -1,6 +1,6 @@
 /**
- * VersionSection debug badge (issue #356): debug channels read clearly
- * as debug in the version picker.
+ * No debug pill (issue #472): debug channels read as plain rows — the
+ * channel name itself already says debug, so the `debug` pill is gone.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -21,11 +21,10 @@ const settings: Settings = {
   uiTheme: "default",
   small: { provider: "claude", model: "mock-small", effort: "" },
   personas: [MOCK_GUIDE],
-  defaultGuidePersonaId: "guide",
   sessionsPerProvider: 4, inlineBudgetTokens: 40000, promptSizeLimitTokens: 400000, rebuildSupersededRatio: 0.2,
   rebuildAppendedTokens: 10000, logBatchTokens: 2000, cacheLifetimeMs: 300000,
   idleExitMinutes: 10, hunkSummaryLimit: 50, versionPickerEnabled: true, fullAccess: false,
-  fullAccessAcknowledgedAt: null, autoGoDeeper: true, recordTraces: false, experimental: { explainTerms: false, markdownDocs: false },
+  fullAccessAcknowledgedAt: null, autoGoDeeper: true, recordTraces: false, experimental: { explainTerms: false, markdownDocs: false, designBrief: false },
   extensionActiveRepoIds: null,
   extensionModel: { provider: "pi", model: "muse-spark-1.3-contributor", effort: "" },
 };
@@ -42,16 +41,14 @@ const CHANNELS: UpdateChannel[] = [
 ];
 
 describe("VersionSection debug channels", () => {
-  it("marks debug channels with a badge", async () => {
+  it("marks no channel with a debug pill", async () => {
     vi.spyOn(api, "updateStatus").mockResolvedValue({ enabled: true, build, pending: null, outcome: null });
     vi.spyOn(api, "updateChannels").mockResolvedValue({ channels: CHANNELS });
     render(<VersionSection settings={settings} onSaved={() => {}} />);
-    const badges = await screen.findAllByTestId("update-debug");
-    expect(badges).toHaveLength(2);
-    expect(badges[0]).toHaveTextContent("debug");
-    // The lean release row stays unmarked.
-    const rows = screen.getAllByTestId("update-channel");
-    const releaseRow = rows.find((r) => r.getAttribute("data-ref") === "release")!;
-    expect(releaseRow.querySelector('[data-testid="update-debug"]')).toBeNull();
+    const rows = await screen.findAllByTestId("update-channel");
+    expect(rows).toHaveLength(3);
+    expect(screen.queryByTestId("update-debug")).toBeNull();
+    // The names themselves still say debug.
+    expect(screen.getByText("release-debug")).toBeInTheDocument();
   });
 });

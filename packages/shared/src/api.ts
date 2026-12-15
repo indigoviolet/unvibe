@@ -636,6 +636,13 @@ interface ReviewSnapshotBase {
    */
   existingComments?: ExistingReviewComment[];
   /**
+   * Issue #466: the Submit tab's comment-box draft (the review body).
+   * Stored server-side so it survives reloads; posted as the review
+   * body when the Submit request carries no explicit body. Absent =
+   * empty box. Optional, so pre-#466 snapshots stay readable.
+   */
+  submitBody?: string;
+  /**
    * Issue #351: read-only cache of PR conversation (issue-comment)
    * remarks, refreshed with the existing-comments ingest on PR reviews
    * (best effort). The explain pass matches them to the delta by time.
@@ -730,6 +737,7 @@ export interface ChangeReviewSnapshot extends ReviewSnapshotBase {
   document?: undefined;
   contextRepos?: undefined;
   web?: undefined;
+  brief?: undefined;
 }
 
 /** Issue #222: a document review — the pasted document and its context repos. */
@@ -737,6 +745,7 @@ export interface DocumentReviewSnapshot extends ReviewSnapshotBase {
   document: DocumentContent;
   contextRepos: ContextRepoRef[];
   web?: undefined;
+  brief?: undefined;
 }
 
 /** Issue #322: a web review — one panel thread per captured page. */
@@ -744,14 +753,24 @@ export interface WebReviewSnapshot extends ReviewSnapshotBase {
   document?: undefined;
   contextRepos?: undefined;
   web: WebContent;
+  brief?: undefined;
+}
+
+/** Issue #475: a design-brief review — one retrospective guide across several pinned PRs. */
+export interface BriefReviewSnapshot extends ReviewSnapshotBase {
+  document?: undefined;
+  contextRepos?: undefined;
+  web?: undefined;
+  brief: import("./entities.js").BriefContent;
 }
 
 /**
  * Issue #222: a review snapshot, discriminated by shape. The kind is
  * derived, never stored: a snapshot carrying the pasted document is a
- * document review; every other snapshot is a change review.
+ * document review, a panel capture is a web review, a brief is a brief
+ * review, and every other snapshot is a change review.
  */
-export type ReviewSnapshot = ChangeReviewSnapshot | DocumentReviewSnapshot | WebReviewSnapshot;
+export type ReviewSnapshot = ChangeReviewSnapshot | DocumentReviewSnapshot | WebReviewSnapshot | BriefReviewSnapshot;
 
 /** Issue #222: true when the snapshot is a document review's. */
 export function isDocumentReview(
@@ -767,8 +786,16 @@ export function isWebReview(
   return snap.web !== undefined;
 }
 
+/** Issue #475: true when the snapshot carries a design brief. */
+export function isBriefReview(
+  snap: Pick<ReviewSnapshot, "brief">,
+): snap is BriefReviewSnapshot {
+  return snap.brief !== undefined;
+}
+
 /** The derived review kind of a snapshot. */
-export function reviewKindOf(snap: Pick<ReviewSnapshot, "document" | "web">): ReviewKind {
+export function reviewKindOf(snap: Pick<ReviewSnapshot, "document" | "web" | "brief">): ReviewKind {
+  if (isBriefReview(snap)) return "brief";
   if (isWebReview(snap)) return "web";
   return isDocumentReview(snap) ? "document" : "change";
 }
@@ -785,10 +812,49 @@ export type ReviewResponse = ReviewSnapshot;
 export type CreateReviewResponse = ReviewSnapshot & { reused?: boolean };
 
 /**
- * Issue #393: `POST /api/reviews/:id/redo` body. Absent (or the built-in
- * Guide id) re-does the guide exactly as before; a guide-capable
- * persona id re-does it with that persona (same confirm/delete/create
- * semantics, same refusals), and the new review records it.
+ * Issue #475: `POST /api/briefs` — build a design brief. `prs` is the
+ * confirmed set (stacks already expanded by the confirm screen): 1–15
+ * PRs across 1–3 repos. Answers 202 with the loading brief snapshot;
+ * each PR is pinned at its head when the ingest runs.
+ */
+export interface CreateBriefRequest {
+  prs: { repoId: string; pr: number }[];
+}
+
+export type CreateBriefResponse = CreateReviewResponse;
+
+/** Issue #475: `POST /api/briefs/expand` — one PR expanded to its stack. */
+export interface BriefExpandRequest {
+  repoId: string;
+  pr: number;
+}
+
+export interface BriefExpandPr {
+  pr: number;
+  title: string;
+  state: string;
+  author: string;
+  /** Head branch name, when known (for the stack popover). */
+  headRef?: string;
+  /** Base ref name, when known. */
+  baseRef?: string;
+  /** Stack source ("native" from GitHub, "inferred" from branch links). */
+  stackSource?: "native" | "inferred";
+}
+
+export interface BriefExpandResponse {
+  repo: { id: string; owner: string; name: string };
+  /** In stack order, base first (one entry when no stack was found). */
+  prs: BriefExpandPr[];
+}
+
+/**
+ * Issue #468: `POST /api/reviews/:id/redo` body. Absent (or this
+ * review's own persona id) replaces this review's guide with its own
+ * persona. Any other guide-capable persona id creates (or replaces)
+ * that persona's own review of the same PR, pinned to this review's
+ * commit — this review stays untouched. At most one review per
+ * persona per PR.
  */
 export interface RedoReviewRequest {
   personaId?: string;
@@ -854,6 +920,12 @@ export interface ReviewSummary {
   /** Guide generation state (reader/base/critic pipeline). */
   guideStatus: "ready" | "running" | "error" | "idle" | "disabled";
   guideDetail?: string;
+  /**
+   * Issue #468: which Guide persona wrote this review (`guide` for the
+   * default review). The start page shows an alternate review's emoji
+   * (looked up in settings) and nothing for the default review.
+   */
+  guidePersonaId: string;
   /**
    * Issue #463: live job counts for the review (running · queued),
    * computed from the same job-queue source as the review bar's chip.
@@ -1356,7 +1428,9 @@ export interface ResumeReviewResponse {
   pendingStages: PipelineStage[];
 }
 
-/** Pipeline stages (PRD §11): reader → base → critic → hunk pass. */
+/** Pipeline stages (PRD §11): reader → base → critic → hunk pass. Issue #475's
+ * brief stage travels as a dynamic key (like `setStage`'s string stage):
+ * it never coexists with the five, so no literal enumerates it. */
 export type PipelineStage = "reader" | "base" | "critic" | "hunk-pass" | "go-deeper";
 
 /**
@@ -1496,6 +1570,17 @@ export interface SubmitReviewRequest {
   expectedCount?: number;
   /** M6: return the preview without posting (Submit panel). */
   dryRun?: boolean;
+  /**
+   * Issue #466: the review kind to post. The Submit tab always posts one
+   * review; the box text is the body and the kind comes from here.
+   * Absent means COMMENT.
+   */
+  event?: "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
+  /**
+   * Issue #466: the Submit tab's comment box (the review body).
+   * Absent means the stored `submitBody` draft, if any.
+   */
+  body?: string;
 }
 
 /** M6: where one Outbox thread lands on GitHub (PRD §4.8, §4.12). */
@@ -1610,15 +1695,6 @@ export interface Settings {
    * auto-assigned at creation.
    */
   personas: Persona[];
-  /**
-   * Default Guide persona (issue #401): which guide-capable persona
-   * writes new reviews and plain Re-do guide runs. A persona id;
-   * `"guide"` (the built-in Guide) when unset. Managed through
-   * Settings → Personas; must name an enabled guide-capable persona
-   * (its fork holds `reader.md`) at save time, and resolves back to
-   * `"guide"` at read time when it no longer does.
-   */
-  defaultGuidePersonaId: string;
   /** Max concurrent sessions per provider (default 16, PRD §12). */
   sessionsPerProvider: number;
   /**
@@ -1714,6 +1790,12 @@ export interface ExperimentalSettings {
    * existing doc reviews stay in storage. On: document reviews work.
    */
   markdownDocs: boolean;
+  /**
+   * Design briefs (#474, #475). Off: plain "Build guide" actions and
+   * no caret menus. On: the split button and the reviewed-row caret
+   * menu appear (#475 adds the Settings toggle and confirm screen).
+   */
+  designBrief: boolean;
 }
 
 /** PUT /api/settings accepts a partial update; GET returns full Settings. */

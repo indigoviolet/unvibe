@@ -1,4 +1,4 @@
-// covers: start-page frames — author filter, load more, reviewed lists, stacked PRs, review bar, row job chip (tour frame capture)
+// covers: start-page frames — author filter, load more, reviewed lists, stacked PRs, review bar, row job chip, build guide action (tour frame capture)
 /**
  * Tour: start page (package D re-adds the frames packages A removed
  * from the gate in #363).
@@ -6,8 +6,9 @@
  * On-demand only (`mise run visual-tour`): the start-page states the
  * owner reviews as frames — author-filter bob/all, the author-combo
  * rest/typing states, the Load-more button/loaded/error states, the
- * stacked badges/popover/header badge (1440 + the 960 named keep), and
- * the review-bar PR link with the icon inside it. Behaviour for all of
+ * stacked badges/popover/header badge (1440 + the 960 named keep), the
+ * review-bar PR link with the icon inside it, the Build guide action
+ * revealed on a stacked row, and the row job chip. Behaviour for all of
  * these lives in `e2e/journeys/l1-start.spec.ts`; this file keeps just
  * enough asserts to prove each framed state.
  *
@@ -25,6 +26,7 @@ import { openPopup } from "../select.js";
 import { SERVICE_ENTRY, startService, type RunningService } from "../service-harness.js";
 import { tourCombos } from "../tour-matrix.js";
 import {apiJson, createScratchReview, git, makeScratchRepo, realGitPath, writeFakeGitOffline, writeFakeShell, fakeServicePath} from "../journeys/journey-helpers.js";
+import { writeFakeGh474, writeFakeGit474 } from "../journeys/j474-fakes.js";
 import { writeL1Pools } from "../journeys/l1-fakes.js";
 
 test.skip(!existsSync(SERVICE_ENTRY), "needs `mise run build` first");
@@ -1013,8 +1015,7 @@ test.describe("J245 PR review bar frames (boxed link, icon inside)", () => {
           ["history", '#reviewbar [data-testid="explain-menu-button"]'],
           ["debug", 'a[aria-label="Debug"]'],
           ["panes", ".seg"],
-          ["comments", '[data-cm=""]'],
-          ["submit", ".ra .ui-btn[data-variant='primary']"],
+          ["submit", "[data-submitlink]"],
         ];
         return sels.flatMap(([name, sel]) => {
           const n = el.querySelector(sel);
@@ -1023,7 +1024,7 @@ test.describe("J245 PR review bar frames (boxed link, icon inside)", () => {
           return r.height > 0 ? [{ name, height: r.height, mid: r.top + r.height / 2 }] : [];
         });
       });
-      expect(boxes.map((b) => b.name)).toEqual(expect.arrayContaining(["home", "github", "refresh", "panes", "comments", "submit"]));
+      expect(boxes.map((b) => b.name)).toEqual(expect.arrayContaining(["home", "github", "refresh", "panes", "submit"]));
       const h = boxes[0].height;
       for (const b of boxes) expect(Math.abs(b.height - h), `${b.name} height ${b.height} vs ${h}`).toBeLessThanOrEqual(1);
       const mids = boxes.map((b) => b.mid);
@@ -1097,6 +1098,94 @@ test.describe("row job chip (#463)", () => {
       await row.scrollIntoViewIfNeeded();
       await checkLayout(page, `start-row-chip-${combo.name}`);
       await page.screenshot({ path: `${SHOTS}/start-row-chip-${combo.name}.png` });
+    });
+  }
+});
+
+// ---- Build guide action (from j474, frames re-added) ----
+/** J474 (#474): Build guide action revealed on hover, on a stacked row
+ * so the badge reads as a pill beside it. Behaviour lives in
+ * `e2e/journeys/j474-build-guide.spec.ts`; this file keeps just enough
+ * asserts to prove the framed state. */
+test.describe("J474 build guide action", () => {
+  let repoDir = "";
+  let dataDir = "";
+  let logDir = "";
+  let fakeBin = "";
+  let svc: RunningService | null = null;
+  let repoId = "";
+
+  test.beforeAll(async () => {
+    repoDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour474-repo-"));
+    const { headSha } = await makeScratchRepo(repoDir);
+    await git(repoDir, "remote", "add", "origin", "https://github.com/acme/app.git");
+    dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour474-data-"));
+    logDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour474-gh-"));
+    fakeBin = mkdtempSync(path.join(os.tmpdir(), "unvibe-tour474-bin-"));
+    writeFakeGh474(fakeBin, logDir, headSha);
+    writeFakeGit474(fakeBin, realGitPath(), headSha);
+    const fakeShell = writeFakeShell(fakeBin);
+    svc = await startService(dataDir, {
+      agent: "none",
+      label: "tour474",
+      extraEnv: { SHELL: fakeShell, PATH: fakeServicePath(fakeBin) },
+    });
+    const repos = await apiJson(svc, "POST", "/api/repos", { path: repoDir });
+    const list = (repos.json as { repos: { id: string; localPath: string }[] }).repos;
+    const registered = list.find((r) => r.localPath === repoDir);
+    if (!registered) throw new Error(`repo not registered: ${JSON.stringify(list)}`);
+    repoId = registered.id;
+    const put = await apiJson(svc, "PUT", "/api/settings", {
+      experimental: { explainTerms: false, markdownDocs: false, designBrief: true },
+    });
+    if (put.status !== 200) throw new Error(`flag on failed: ${put.status}`);
+  });
+  test.afterAll(async () => {
+    await svc?.stop().catch(() => {});
+    for (const d of [repoDir, dataDir, logDir, fakeBin]) rmSync(d, { recursive: true, force: true });
+  });
+
+  for (const combo of [{ name: "1440-light", width: 1440, dark: false }] as const) {
+    test(`build guide revealed on a stacked row (${combo.name})`, async ({ page }) => {
+      test.setTimeout(180_000);
+      if (!svc) throw new Error("no service");
+      await page.setViewportSize({ width: combo.width, height: 900 });
+      // The caret renders through the real #475 confirm handler
+      // (Design brief gate is on for this tour service).
+      await page.addInitScript((id) => {
+        try {
+          localStorage.setItem("unvibe.start.repoId", id);
+        } catch {
+          // Start page falls back to no selection; asserts below fail.
+        }
+      }, repoId);
+      await page.goto(`${svc.origin}/?token=${svc.token}`);
+      const row = page.locator('[data-testid="change-pr-21"]');
+      await expect(row).toBeVisible({ timeout: 30000 });
+      // The stacked row carries its badge, with the Approved PR badge
+      // beside it (left of the main action, never overlapping it);
+      // hovering reveals the tight bordered split button beside them
+      // (always visible on touch).
+      await expect(row.locator('[data-testid="stack-badge"]')).toContainText("1/2");
+      await expect(row.locator('[data-testid="pr-badges"]').getByRole("img", { name: "Approved" })).toBeVisible();
+      await row.hover();
+      await expect(row.locator(".splitbtn")).toBeVisible({ timeout: 10000 });
+      await expect(row.getByRole("button", { name: "Build guide" })).toBeVisible({ timeout: 10000 });
+      await expect(row.getByRole("button", { name: "More build options" })).toBeVisible({ timeout: 10000 });
+      // Let the hover reveal finish before framing (never a
+      // caught-mid-transition frame).
+      await expect
+        .poll(
+          async () =>
+            row.evaluate((r) => {
+              const el = r.querySelector(".uic-idlehold");
+              return el ? getComputedStyle(el).opacity : "?";
+            }),
+          { timeout: 10000 },
+        )
+        .toBe("1");
+      await checkLayout(page, `start-build-guide-${combo.name}`);
+      await page.screenshot({ path: `${SHOTS}/start-build-guide-${combo.name}.png` });
     });
   }
 });

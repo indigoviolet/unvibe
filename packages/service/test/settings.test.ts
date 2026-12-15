@@ -61,15 +61,15 @@ describe("SettingsStore", () => {
     expect(store.get()).toEqual(DEFAULT_SETTINGS);
   });
 
-  it("seeds both experimental gates off and validates them (issue #422)", () => {
+  it("seeds all experimental gates off and validates them (issue #422)", () => {
     const store = makeStore();
-    expect(store.get().experimental).toEqual({ explainTerms: false, markdownDocs: false });
+    expect(store.get().experimental).toEqual({ explainTerms: false, markdownDocs: false, designBrief: false });
     // Full object update.
-    expect(store.update({ experimental: { explainTerms: true, markdownDocs: true } }).errors).toBeUndefined();
-    expect(store.get().experimental).toEqual({ explainTerms: true, markdownDocs: true });
-    // Partial update merges leaf-wise: toggling one gate keeps the other.
+    expect(store.update({ experimental: { explainTerms: true, markdownDocs: true, designBrief: true } }).errors).toBeUndefined();
+    expect(store.get().experimental).toEqual({ explainTerms: true, markdownDocs: true, designBrief: true });
+    // Partial update merges leaf-wise: toggling one gate keeps the others.
     expect(store.update({ experimental: { explainTerms: false } } as never).errors).toBeUndefined();
-    expect(store.get().experimental).toEqual({ explainTerms: false, markdownDocs: true });
+    expect(store.get().experimental).toEqual({ explainTerms: false, markdownDocs: true, designBrief: true });
     // Non-boolean leaves and unknown leaves are rejected; nothing persists.
     expect(store.update({ experimental: { explainTerms: "yes" } } as never).errors).toMatchObject([
       expect.stringContaining("experimental.explainTerms"),
@@ -80,7 +80,7 @@ describe("SettingsStore", () => {
     expect(store.update({ experimental: true } as never).errors).toMatchObject([
       expect.stringContaining("experimental must be"),
     ]);
-    expect(store.get().experimental).toEqual({ explainTerms: false, markdownDocs: true });
+    expect(store.get().experimental).toEqual({ explainTerms: false, markdownDocs: true, designBrief: true });
   });
 
   it("budgets default to the raised caps; the diff limit cannot exceed the prompt cap (issue #446)", () => {
@@ -442,7 +442,7 @@ describe("Guide persona validation (issue #379)", () => {
       store
         .update({ personas: seed.map((p) => (p.id === other.id ? { ...p, effort: "high" } : p)) })
         .errors ?? [],
-    ).toMatchObject([expect.stringContaining("only the Guide persona carries an effort")]);
+    ).toMatchObject([expect.stringContaining("only guide-capable personas carry an effort")]);
   });
 
   it("allows an empty Guide lens but requires one for every other persona", () => {

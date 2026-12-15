@@ -2,7 +2,8 @@
  * ReviewBar tests (issue #31 round 2): review identity, the GitHub
  * link (PR reviews only, #235: no separate open-externally button, no
  * PR title, no preview/full-access badges), the Debug icon button, the
- * Guide|Source selector, and Comments + primary Submit side by side.
+ * Guide|Source selector, and the fixed-width Submit icon + count link
+ * (issue #466: no Comments menu, no Submit button in the bar).
  * Issue #427: no version selector anywhere (the old #120 switcher is
  * gone); the history menu owns the timeline now.
  */
@@ -12,6 +13,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, useLocation } from "react-router";
 import { api } from "../api/client.js";
 import { resetMockState } from "../mock/index.js";
+import { GUIDE_PERSONA, SECOND_OPINION_PERSONA } from "@unvibe/shared";
 import { useReview } from "../state/store.js";
 import { ReviewBar } from "./ReviewBar.js";
 
@@ -33,7 +35,7 @@ async function renderBar(reviewId: string, identity: string): Promise<void> {
   useReview.getState().setSnapshot(await api.review(reviewId));
   render(
     <MemoryRouter initialEntries={[`/review/${reviewId}`]}>
-      <ReviewBar reviewId={reviewId} guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} />
+      <ReviewBar reviewId={reviewId} guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
     </MemoryRouter>,
   );
   // The identity falls back to the review id until the summary arrives;
@@ -56,7 +58,7 @@ async function seedReview(review: Record<string, unknown>): Promise<void> {
 }
 
 describe("ReviewBar", () => {
-  it("shows identity, GitHub link, Debug icon, Guide|Source and Comments + Submit", async () => {
+  it("shows identity, GitHub link, Debug icon, Guide|Source and the Submit icon + count", async () => {
     // r-old is a PR review (urllib3/urllib3#5011); the demo hides its
     // GitHub link (see below), so the present-case uses r-old.
     await renderBar("r-old", "urllib3/urllib3#5011");
@@ -99,12 +101,32 @@ describe("ReviewBar", () => {
     expect(document.getElementById("reviewbar")).toContainElement(refresh);
     expect(screen.getByRole("button", { name: "Guide" })).toHaveAttribute("aria-pressed", "true");
     expect(document.getElementById("toggleRight")).toHaveTextContent("Source");
-    expect(screen.getByRole("button", { name: /Comments/ })).toBeInTheDocument();
-    // Submit is the primary (filled) action in the bar.
-    const submit = document.querySelector("#submitSlot [data-submit]");
-    expect(submit?.className).toContain("ui-btn");
-    expect(submit?.getAttribute("data-variant")).toBe("primary");
-    expect(submit?.textContent).toMatch(/Submit/);
+    // Issue #466: the bar's only review action is the Submit icon link
+    // (fixed width, icon + pending-inline count, no words). No Comments
+    // menu, no Submit button, no submit slot anywhere on the bar.
+    expect(screen.queryByRole("button", { name: /Comments/ })).toBeNull();
+    expect(document.querySelector("#submitSlot")).toBeNull();
+    expect(document.querySelector(".cmenu")).toBeNull();
+    const submit = screen.getByRole("button", { name: "Open the Submit tab" });
+    expect(submit).toHaveAttribute("data-submitlink", "");
+    expect(submit).toHaveAttribute("title", "Open the Submit tab");
+    expect(submit.className).toContain("racount");
+    // r-old's seeded snapshot has no pending inline comments: icon only.
+    expect(submit).toHaveTextContent("");
+    fireEvent.click(submit);
+  });
+
+  it("Submit icon calls onOpenSubmit (#466)", async () => {
+    const onOpenSubmit = vi.fn();
+    useReview.getState().setSnapshot(await api.review("r-old"));
+    render(
+      <MemoryRouter initialEntries={["/review/r-old"]}>
+        <ReviewBar reviewId="r-old" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={onOpenSubmit} />
+      </MemoryRouter>,
+    );
+    await screen.findByText("urllib3/urllib3#5011", {}, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: "Open the Submit tab" }));
+    expect(onOpenSubmit).toHaveBeenCalledOnce();
   });
 
   it("PR status icon sits inside the GitHub link with its own tooltip (#245)", async () => {
@@ -123,7 +145,7 @@ describe("ReviewBar", () => {
     } as typeof snap);
     render(
       <MemoryRouter initialEntries={["/review/r-old"]}>
-        <ReviewBar reviewId="r-old" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} />
+        <ReviewBar reviewId="r-old" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
       </MemoryRouter>,
     );
     const github = await screen.findByRole("link", { name: /urllib3\/urllib3#5011/ });
@@ -150,7 +172,7 @@ describe("ReviewBar", () => {
     await seedReview({ id: "branch-x", repoId: "urllib3", prNumber: undefined, branch: "feature" });
     render(
       <MemoryRouter initialEntries={["/review/branch-x"]}>
-        <ReviewBar reviewId="branch-x" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} />
+        <ReviewBar reviewId="branch-x" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
       </MemoryRouter>,
     );
     await screen.findByText("feature");
@@ -177,7 +199,7 @@ describe("ReviewBar", () => {
     } as typeof snap);
     render(
       <MemoryRouter initialEntries={["/review/doc-1"]}>
-        <ReviewBar reviewId="doc-1" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} />
+        <ReviewBar reviewId="doc-1" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
       </MemoryRouter>,
     );
     await screen.findByRole("button", { name: "Guide" });
@@ -193,7 +215,7 @@ describe("ReviewBar", () => {
     } as typeof snap);
     render(
       <MemoryRouter initialEntries={["/review/doc-1"]}>
-        <ReviewBar reviewId="doc-1" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} />
+        <ReviewBar reviewId="doc-1" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
       </MemoryRouter>,
     );
     await screen.findByRole("button", { name: "Guide" });
@@ -230,13 +252,14 @@ describe("ReviewBar", () => {
     } as typeof snap);
     render(
       <MemoryRouter initialEntries={["/review/opening-1"]}>
-        <ReviewBar reviewId="opening-1" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} />
+        <ReviewBar reviewId="opening-1" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
       </MemoryRouter>,
     );
     expect(screen.queryByRole("link", { name: "Debug" })).toBeNull();
     expect(screen.getByRole("button", { name: "Guide" })).toBeInTheDocument();
     expect(document.getElementById("toggleRight")).toHaveTextContent("Source");
-    expect(document.querySelector("#submitSlot")).toBeNull();
+    expect(document.querySelector(".submit")).toBeNull();
+    expect(document.querySelector(".cmenu")).toBeNull();
     // The open finishing (loading → ready) must not break the hook order:
     // the Debug icon appears without throwing.
     const { act } = await import("@testing-library/react");
@@ -271,7 +294,7 @@ describe("ReviewBar", () => {
     useReview.getState().setSnapshot({ ...snap, annotations: [] });
     render(
       <MemoryRouter initialEntries={["/review/demo"]}>
-        <ReviewBar reviewId="demo" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} />
+        <ReviewBar reviewId="demo" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
       </MemoryRouter>,
     );
     await screen.findByText("urllib3/urllib3#5020", {}, { timeout: 5000 });
@@ -301,7 +324,7 @@ describe("ReviewBar", () => {
       } as typeof snap);
       render(
         <MemoryRouter initialEntries={["/review/r-old"]}>
-          <ReviewBar reviewId="r-old" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} />
+          <ReviewBar reviewId="r-old" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
         </MemoryRouter>,
       );
       // Inside the GitHub PR button, right after the PR number. Query
@@ -335,6 +358,7 @@ describe("ReviewBar", () => {
           sourceOpen
           onToggleGuide={onToggleGuide}
           onToggleSource={onToggleSource}
+          onOpenSubmit={noop}
         />
       </MemoryRouter>,
     );
@@ -343,6 +367,87 @@ describe("ReviewBar", () => {
     screen.getByRole("button", { name: "Source" }).click();
     expect(onToggleGuide).toHaveBeenCalledOnce();
     expect(onToggleSource).toHaveBeenCalledOnce();
+  });
+
+  describe("alternate persona mark (issue #468)", () => {
+    const TUTOR = {
+      id: "tutor",
+      name: "Tutor",
+      followMain: false,
+      provider: "codex",
+      model: "mock-second",
+      lens: "You are a tutor.",
+      cardInstruction: "",
+      enabled: true,
+      color: "#15803D",
+      guideCapable: true,
+      focus: "",
+      emoji: "🦉",
+    };
+
+    function seedTutorSettings(): void {
+      localStorage.setItem(
+        "unvibe.mock.settings",
+        JSON.stringify({ personas: [GUIDE_PERSONA, SECOND_OPINION_PERSONA, TUTOR] }),
+      );
+    }
+
+    async function seedAlternateReview(): Promise<void> {
+      const snap = await api.review("r-old");
+      const rest: Record<string, unknown> = { ...snap };
+      delete rest.identity;
+      useReview.getState().setSnapshot({
+        ...rest,
+        review: { ...snap.review, id: "r-alt", guidePersonaId: "tutor" },
+      } as typeof snap);
+      render(
+        <MemoryRouter initialEntries={["/review/r-alt"]}>
+          <ReviewBar reviewId="r-alt" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
+        </MemoryRouter>,
+      );
+      await screen.findByRole("button", { name: "Guide" });
+    }
+
+    it("shows only the emoji on an alternate bar, with title and aria-label", async () => {
+      seedTutorSettings();
+      await seedAlternateReview();
+      const mark = screen.getByRole("img", { name: "by Tutor" });
+      expect(mark).toHaveTextContent("🦉");
+      expect(mark).toHaveAttribute("title", "by Tutor");
+      // No name text anywhere on the bar.
+      expect(document.getElementById("reviewbar")).not.toHaveTextContent("Tutor");
+    });
+
+    it("shows nothing on the default review's bar", async () => {
+      seedTutorSettings();
+      await renderBar("r-old", "urllib3/urllib3#5011");
+      expect(screen.queryByRole("img", { name: /by / })).toBeNull();
+    });
+
+    it("never offers Re-do with Guide, and excludes the review's own persona", async () => {
+      seedTutorSettings();
+      localStorage.setItem(
+        "unvibe.mock.forks",
+        JSON.stringify({
+          forks: [
+            { personaId: "guide", name: "Guide", enabled: true, guideCapable: false, drifted: [] },
+            { personaId: "tutor", name: "Tutor", enabled: true, guideCapable: true, drifted: [] },
+            { personaId: "edge", name: "Edge", enabled: true, guideCapable: true, drifted: [] },
+          ],
+        }),
+      );
+      await seedAlternateReview();
+      fireEvent.click(screen.getByRole("button", { name: "Re-do guide" }));
+      const menu = await screen.findByTestId("redo-menu");
+      const items = within(menu);
+      expect(items.getByRole("menuitem", { name: "Re-do guide" })).toBeInTheDocument();
+      expect(items.getByRole("menuitem", { name: "Re-do with Edge" })).toBeInTheDocument();
+      expect(items.queryByRole("menuitem", { name: "Re-do with Guide" })).toBeNull();
+      expect(items.queryByRole("menuitem", { name: "Re-do with Tutor" })).toBeNull();
+      expect(menu).toHaveTextContent(
+        "Re-do with … opens that persona's own review of this PR (replacing its earlier one). This one stays as it is.",
+      );
+    });
   });
 
   describe("Re-do guide (#345)", () => {
@@ -360,7 +465,7 @@ describe("ReviewBar", () => {
       render(
         <MemoryRouter initialEntries={[`/review/${reviewId}`]}>
           <Location />
-          <ReviewBar reviewId={reviewId} guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} />
+          <ReviewBar reviewId={reviewId} guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
         </MemoryRouter>,
       );
       await screen.findByRole("button", { name: "Guide" });
@@ -400,7 +505,7 @@ describe("ReviewBar", () => {
       } as typeof snap);
       render(
         <MemoryRouter initialEntries={["/review/opening-1"]}>
-          <ReviewBar reviewId="opening-1" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} />
+          <ReviewBar reviewId="opening-1" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
         </MemoryRouter>,
       );
       await screen.findByRole("button", { name: "Guide" });
@@ -421,7 +526,7 @@ describe("ReviewBar", () => {
       } as unknown as typeof snap);
       render(
         <MemoryRouter initialEntries={["/review/r-bad"]}>
-          <ReviewBar reviewId="r-bad" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} />
+          <ReviewBar reviewId="r-bad" guideOpen sourceOpen onToggleGuide={noop} onToggleSource={noop} onOpenSubmit={noop} />
         </MemoryRouter>,
       );
       await screen.findByRole("button", { name: "Guide" });
@@ -534,6 +639,7 @@ describe("ReviewBar", () => {
             sourceOpen
             onToggleGuide={noop}
             onToggleSource={noop}
+            onOpenSubmit={noop}
           />
         </MemoryRouter>,
       );

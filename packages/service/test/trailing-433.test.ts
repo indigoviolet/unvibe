@@ -521,6 +521,9 @@ describe("trailing shape repair (#433)", () => {
         cardInstruction: "",
         enabled: true,
         color: PERSONA_COLORS[0],
+        guideCapable: false,
+        focus: "",
+        emoji: "🦉",
       };
       const seed = ctx.settings.get().personas ?? [];
       const patched = await app.inject({

@@ -26,7 +26,8 @@ import { checkLayout } from "../layout-check.js";
 import { SERVICE_ENTRY, startService, type RunningService } from "../service-harness.js";
 import { tourCombos } from "../tour-matrix.js";
 import { fileKeyForPath } from "@unvibe/shared";
-import { apiJson, createDemoReview, createScratchReview, createSeededDemoReview, git, stampDataFormat } from "../journeys/journey-helpers.js";
+import { apiJson, createDemoReview, createScratchReview, createSeededDemoReview, fakeServicePath, git, readSeedVersionFiles, realGitPath, stampDataFormat, writeFakeShell } from "../journeys/journey-helpers.js";
+import { makeDriftedSeed, makeNarrowClone, writeFakeGh470, writeFakeGit470 } from "../journeys/j470-diff-fakes.js";
 
 const SHOTS = fileURLToPath(new URL("../../visual-tour", import.meta.url));
 const FRAMES = fileURLToPath(new URL("../../visual-tour/353", import.meta.url));
@@ -583,11 +584,14 @@ function seedScores(dataDir: string, reviewId: string): void {
   try {
     const row = db.prepare("SELECT snapshot FROM review_snapshots WHERE review_id = ?").get(reviewId) as { snapshot: string };
     const snap = JSON.parse(row.snapshot) as {
-      files: { path: string; hunks: { contentHash: string }[] }[];
+      version: { n: number };
       hunkStates: { contentHash: string; score?: string }[];
     };
+    // Issue #469: scores resolve through the version files (#454
+    // split) — the stored row's `files` is always empty.
+    const files = readSeedVersionFiles(dataDir, reviewId, snap.version.n);
     const byHash = new Map(snap.hunkStates.map((s) => [s.contentHash, s]));
-    for (const f of snap.files) {
+    for (const f of files) {
       f.hunks.forEach((h, i) => {
         const score = SCORES[`${f.path}:${i}`];
         const entry = byHash.get(h.contentHash) ?? { contentHash: h.contentHash };
@@ -1190,5 +1194,63 @@ test.describe("J19 blank band (#202)", () => {
     await page.getByRole("button", { name: "Unified" }).click();
     await expect(page.locator("#right table.diff:not(.split)").first()).toBeVisible({ timeout: 15_000 });
     await expectFirstHeadersVisible(page, "unified, filtered");
+  });
+});
+
+// ---- J470 diff-mismatch note (frame only; behaviour lives in journeys/j470-diff-check.spec.ts) ----
+test.describe("J470 diff-mismatch note", () => {
+  let dirs: string[] = [];
+  let svc: RunningService | null = null;
+  let reviewId = "";
+
+  test.beforeAll(async () => {
+    const tmp = (tag: string): string => {
+      const d = mkdtempSync(path.join(os.tmpdir(), `unvibe-j470tour-${tag}-`));
+      dirs.push(d);
+      return d;
+    };
+    const seed = makeDriftedSeed(tmp("seed"), tmp("origin"));
+    const work = makeNarrowClone(seed.origin, tmp("clones"), "work", seed.m0);
+    const dataDir = tmp("data");
+    const fakeBin = tmp("bin");
+    // Base fetches always fail: the merge-base stays stale and the note shows.
+    const flagDir = tmp("flag");
+    writeFileSync(path.join(flagDir, "no-base-fetch"), "stale");
+    writeFakeGh470(fakeBin, seed.head);
+    writeFakeGit470(fakeBin, realGitPath(), flagDir);
+    const fakeShell = writeFakeShell(fakeBin);
+    svc = await startService(dataDir, {
+      label: "j470tour",
+      extraEnv: { SHELL: fakeShell, PATH: fakeServicePath(fakeBin) },
+    });
+    reviewId = await createScratchReview(svc, work, { pr: 42 });
+    const deadline = Date.now() + 90_000;
+    for (;;) {
+      const snap = await apiJson(svc, "GET", `/api/reviews/${reviewId}`);
+      const got = snap.json as { ingest?: { status?: string }; version?: { n?: number } };
+      if ((got.ingest?.status ?? "ready") === "ready" && (got.version?.n ?? 0) >= 1) break;
+      if (Date.now() > deadline) throw new Error("review did not become ready");
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  });
+  test.afterAll(async () => {
+    await svc?.stop().catch(() => {});
+    svc = null;
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+    dirs = [];
+  });
+
+  test("mismatch note above the files toolbar (1440-light)", async ({ page }) => {
+    test.setTimeout(180_000);
+    if (!svc) throw new Error("no service");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(`${svc.origin}/review/${reviewId}?token=${svc.token}`);
+    await page.locator('#right [role="tab"]').getByText("Diff").click();
+    const note = page.getByTestId("diff-mismatch-note");
+    await expect(note).toBeVisible({ timeout: 30_000 });
+    await expect(note).toContainText("3 files here, 1 on GitHub");
+    await checkLayout(page, "mismatch-note-1440-light");
+    await page.screenshot({ path: path.join(SHOTS, "j470-mismatch-1440-light.png") });
   });
 });

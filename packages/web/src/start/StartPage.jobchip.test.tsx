@@ -18,6 +18,7 @@ function summary(over: Partial<ReviewSummary> = {}): ReviewSummary {
     repoOwner: "urllib3",
     repoName: "urllib3",
     title: "Unfold obsolete folded response headers",
+    guidePersonaId: "guide",
     branch: "fix-obs-fold",
     prNumber: 5020,
     createdAt: Date.now(),
@@ -41,9 +42,9 @@ function renderRow(s: ReviewSummary): void {
       <SessionRow
         s={s}
         opening={null}
-        deleting={null}
+        deleting={false}
         confirmDelete={null}
-        setConfirmDelete={() => {}}
+        onConfirmDeleteChange={() => {}}
         removeSession={async () => {}}
         sessionRemoved={() => {}}
         onOpen={() => {}}
@@ -67,9 +68,9 @@ describe("SessionRow job chip (#463)", () => {
         <SessionRow
           s={summary({ guideStatus: "ready" })}
           opening={null}
-          deleting={null}
+          deleting={false}
           confirmDelete={null}
-          setConfirmDelete={() => {}}
+          onConfirmDeleteChange={() => {}}
           removeSession={async () => {}}
           sessionRemoved={() => {}}
           onOpen={() => {}}

@@ -13,6 +13,7 @@ import { registerJobs } from "./jobs.js";
 import { registerPrompts, toPromptSnapshot } from "./prompts.js";
 import { registerReadiness } from "./readiness.js";
 import { registerRepos } from "./repos.js";
+import { registerBriefs } from "./briefs.js";
 import { registerDiagrams } from "./diagrams.js";
 import { registerReviews, type ReviewsRouteDeps } from "./reviews.js";
 import { registerSettings } from "./settings.js";
@@ -46,6 +47,7 @@ export async function registerRoutes(
     fixturesDir?: string;
   };
   await registerRepos(app, ctx, deps);
+  await registerBriefs(app, ctx, deps);
   await registerReadiness(app, ctx, deps);
   await registerReviews(app, ctx, deps);
   await registerDiagrams(app, ctx, deps);
@@ -93,3 +95,4 @@ export async function registerRoutes(
 
 export type { RouteDeps, UpdateHooks } from "./deps.js";
 export type { ReviewsRouteDeps, RegisterReviewsDeps } from "./reviews.js";
+export type { BriefsRouteDeps, RegisterBriefsDeps } from "./briefs.js";

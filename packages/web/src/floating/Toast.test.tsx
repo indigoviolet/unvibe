@@ -54,4 +54,24 @@ describe("Toast", () => {
     });
     expect(toastEl().hidden).toBe(true);
   });
+
+  it("a sticky toast stays up until replaced", () => {
+    render(<Toast />);
+    act(() => {
+      toast("Switching to preview/main-rc…", { sticky: true });
+    });
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByText("Switching to preview/main-rc…")).toBeInTheDocument();
+    // An error toast replaces it and auto-dismisses as normal.
+    act(() => {
+      toast("Switch failed");
+    });
+    expect(screen.getByText("Switch failed")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(2600);
+    });
+    expect(toastEl().hidden).toBe(true);
+  });
 });

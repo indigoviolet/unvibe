@@ -132,7 +132,7 @@ test.describe("L11 document review", () => {
     svc = await startService(dataDir, { agent: "replay", label: "l11doc" });
     // Issue #422: the document flow needs the Markdown-docs gate on.
     const gate = await apiJson(svc, "PUT", "/api/settings", {
-      experimental: { explainTerms: false, markdownDocs: true },
+      experimental: { explainTerms: false, markdownDocs: true, designBrief: false },
     });
     expect(gate.status).toBe(200);
     const added = await apiJson(svc, "POST", "/api/repos", { path: repoDir });
@@ -355,23 +355,13 @@ test.describe("L11 document review", () => {
     await expect(page.locator(".codefile")).not.toContainText("hello from the feature branch");
     await expect(page.locator('.codefile [data-code-line="2"]')).toHaveClass(/cited/);
 
-    // The earlier document comment is in the Outbox (#223, #226),
-    // exported under its document block with a Copy-able Markdown box.
-    // A document has no GitHub side on either tab (#236): no
-    // "On GitHub" section, no Submit-drafts line, and a short entry
-    // meta (the guide pattern).
-    await page.getByRole("button", { name: /Comments/ }).first().click();
-    await expect(page.locator(".cmenu")).not.toContainText("On GitHub");
-    await page.locator('.cmenu [data-cmtab="outbox"]').click();
-    await expect(page.locator('.cmenu [data-cmsec="outbox"]')).toContainText("Please expand this part.");
-    await expect(page.locator('.cmenu [data-cmsec="outbox"]')).toContainText("Design note");
-    await expect(page.locator(".cmenu")).not.toContainText("On GitHub");
-    await expect(page.locator(".cmenu")).not.toContainText("Nothing reaches GitHub");
-    await expect(page.locator(".cmenu")).not.toContainText("stays in the Outbox");
-    await expect(page.locator("[data-outbox-md]")).toContainText("# Comments on Design note", { timeout: 15_000 });
-    await expect(page.locator("[data-outbox-md]")).toContainText("## Design note › p3");
-    await expect(page.locator("[data-outbox-md]")).toContainText("Please expand this part.");
-    await page.keyboard.press("Escape");
+    // Document reviews have no PR: the review bar carries no Submit
+    // link and the source pane no Submit tab (issue #466 removed the
+    // old Comments menu and its Outbox/export box). The threads stay
+    // visible in place.
+    await expect(page.getByRole("button", { name: "Open the Submit tab" })).toHaveCount(0);
+    await expect(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveCount(0);
+    await expect(page.locator("#C-document .ithread", { hasText: "Please expand this part." }).first()).toBeVisible();
   });
 });
 

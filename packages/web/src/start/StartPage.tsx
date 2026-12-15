@@ -54,17 +54,19 @@ import { Link, useNavigate } from "react-router";
 import type {
   ContextRepoSource,
   CreateReviewRequest,
+  Persona,
   ReadinessCheck,
   Repo,
   RepoChange,
   RepoWorktree,
   ReviewSummary,
 } from "@unvibe/shared";
+import { GUIDE_PERSONA_ID } from "@unvibe/shared";
 import { CHANGES_DEFAULT_LIMIT, parseGitHubRepoInput } from "@unvibe/shared";
 import { decodeChangesCursor, encodeChangesCursor, type ChangesCursor } from "@unvibe/shared";
-import { changePrUrl, githubPrUrl } from "@unvibe/shared";
+import { githubPrUrl } from "@unvibe/shared";
 import { Combobox } from "@base-ui/react/combobox";
-import { Button, Card, DiffStat, InlineConfirm, PrBadges, ProcessingDots, Select } from "../ui/index.js";
+import { Button, Card, InlineConfirm, PrBadges, ProcessingDots, Select } from "../ui/index.js";
 import { api, friendlyError } from "../api/client.js";
 import { connectEvents } from "../api/ws.js";
 import { Jcount } from "../shell/Jcount.js";
@@ -96,6 +98,13 @@ import {
   setKeptViewer,
 } from "./keptChanges.js";
 import { StackBadge } from "./StackBadge.js";
+import { ChangeRow, changeKey, timeAgo } from "./ChangeRow.js";
+
+// #475: ChangeRow (and its helpers) live in ./ChangeRow.js so the brief
+// pane renders the same row; timeAgo keeps its StartPage import path
+// for existing consumers (DocumentsPage).
+export { timeAgo };
+import { usePersonas } from "../shell/usePersonas.js";
 import { clearKeptSnapshot } from "../review/keptSnapshot.js";
 import type { PrStackInfo } from "@unvibe/shared";
 
@@ -116,10 +125,6 @@ interface ListErrors {
 }
 
 const EMPTY_ERRORS: ListErrors = { authoring: null, requested: null, branches: null };
-
-function changeKey(c: RepoChange, i: number): string {
-  return `${c.kind}-${c.reviewId ?? c.prNumber ?? c.branch ?? i}`;
-}
 
 /**
  * Review-request scope (#95): rows the service marked team-only read as
@@ -278,19 +283,6 @@ export function inRecencyWindow(c: RepoChange, windowMs: number | null, now = Da
  */
 export function byUpdatedDesc(a: RepoChange, b: RepoChange): number {
   return (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
-}
-
-export function timeAgo(ts: number): string {
-  const d = Date.now() - ts;
-  if (d < 60_000) return "just now";
-  if (d < 3600_000) return `${Math.floor(d / 60_000)}m ago`;
-  if (d < 86400_000) return `${Math.floor(d / 3600_000)}h ago`;
-  if (d < 86400_000 * 30) return `${Math.floor(d / 86400_000)}d ago`;
-  try {
-    return new Date(ts).toLocaleDateString();
-  } catch {
-    return "";
-  }
 }
 
 /** Parse "123" / "#123" / PR URL / "owner/repo#123" into a target or an error. */
@@ -622,8 +614,46 @@ function AuthorCombobox({
   );
 }
 
-export function StartPage(): React.JSX.Element {
+/**
+ * Issue #478: a background sessions refresh must not drop the row whose
+ * removal is in flight. Cancelling a building review's jobs emits the
+ * terminal job-counts event that reloads the list while the DELETE is
+ * still running; a response that lands after the server-side delete
+ * would unmount the row (and its inline confirm) before the pill's
+ * "✓ Confirmed" flash, which is how the result is applied
+ * (`sessionRemoved`). Hold the shown row at its old index until
+ * `sessionRemoved` clears the deleting id; the fresh list is otherwise
+ * applied (and kept) as-is.
+ *
+ * Issue #484: several removals can be in flight at once, so the held
+ * rows are every deleting id the fresh list dropped, re-inserted in
+ * shown order at their old indices — the row order stays stable (and
+ * identical to the shown order for the held rows) however many are
+ * held. A deleting row the fresh list still carries is not duplicated;
+ * with nothing held the fresh list is returned as-is (same reference).
+ */
+export function withDeletingRowHeld(
+  fresh: ReviewSummary[],
+  shown: ReviewSummary[] | null,
+  deletingIds: ReadonlySet<string>,
+): ReviewSummary[] {
+  if (!shown || deletingIds.size === 0) return fresh;
+  const held: { index: number; row: ReviewSummary }[] = [];
+  shown.forEach((s, index) => {
+    if (deletingIds.has(s.id) && !fresh.some((f) => f.id === s.id)) held.push({ index, row: s });
+  });
+  if (held.length === 0) return fresh;
+  const next = [...fresh];
+  for (const { index, row } of held) {
+    next.splice(Math.min(index, next.length), 0, row);
+  }
+  return next;
+}
+
+export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId: string, c: RepoChange) => void }): React.JSX.Element {
   const navigate = useNavigate();
+  // Issue #468: persona emoji for alternate-review rows (null while loading).
+  const personas = usePersonas();
   const [repos, setRepos] = useState<Repo[]>(() => getKeptRepos()?.repos ?? []);
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     try {
@@ -677,15 +707,47 @@ export function StartPage(): React.JSX.Element {
     () => (initial.repoId ? getKeptStacks(initial.repoId)?.stacks : undefined) ?? {},
   );
   const [opening, setOpening] = useState<string | null>(null);
-
+  // #474: rows with a guide build in flight (per-row keys, so several
+  // can build at once and the page never navigates away). While set,
+  // the row reads "Building…" instead of its action.
+  const [building, setBuilding] = useState<ReadonlySet<string>>(new Set());
+  // #474/#475: the Design-brief experimental gate. Read once per mount
+  // like the personas above; a failed fetch stays off (plain buttons,
+  // no caret), never a broken page.
+  const [designBriefOn, setDesignBriefOn] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .settings()
+      .then((s) => {
+        if (!cancelled) setDesignBriefOn(s.experimental?.designBrief === true);
+      })
+      .catch(() => {
+        if (!cancelled) setDesignBriefOn(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   // Prior sessions (front-screen list, filtered to the selected repo
   // and to change reviews below — document reviews live on /documents).
   // #383: the last successful list is kept like the PR lists (#90) and
   // shows on first paint; the background refresh replaces it when it lands.
   const [sessions, setSessions] = useState<ReviewSummary[] | null>(() => getKeptReviews()?.reviews ?? null);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
+  // Issue #484: the id whose remove confirm is open awaiting ✓/✕.
+  // Only one idle confirm is open at a time; a row whose DELETE/flash
+  // is in flight stays open through `deleting` below (see SessionRow),
+  // so opening another row's confirm never cuts it short.
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  // Issue #484: removals in flight, one entry per row being removed —
+  // removing one review must not block removing or opening others.
+  // A new Set on every change (immutable, like `building`).
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
+  // Issue #478: ref mirror of `deleting` for `loadSessions` (a stable
+  // callback that must see the in-flight removals at response time).
+  // Kept in sync by `removeSession`/`sessionRemoved` below.
+  const deletingRef = useRef<ReadonlySet<string>>(new Set());
 
   // PR by URL / number.
   const [prInput, setPrInput] = useState("");
@@ -729,7 +791,10 @@ export function StartPage(): React.JSX.Element {
   const loadSessions = useCallback(async () => {
     try {
       const r = await api.reviews();
-      setSessions(r.reviews);
+      // Issue #478: hold a row whose removal is in flight (see
+      // `withDeletingRowHeld`); the kept list below stays the fresh
+      // server list, so storage never resurrects the deleted review.
+      setSessions((prev) => withDeletingRowHeld(r.reviews, prev, deletingRef.current));
       setSessionsError(null);
       // #383: keep the last successful list like the PR lists (#90). A
       // failed refresh keeps the shown rows with the error note above them.
@@ -1336,43 +1401,156 @@ export function StartPage(): React.JSX.Element {
     [openReview, selectedId],
   );
 
+  /**
+   * #474: wait for one review's ingest to leave loading (bounded).
+   * The start page otherwise never refetches on ingest completion (it
+   * follows job events), so callers refresh once more after this.
+   * Transient list-fetch errors never end the wait early.
+   */
+  const awaitReviewSettled = useCallback(async (id: string): Promise<void> => {
+    const deadline = Date.now() + 120_000;
+    for (;;) {
+      let settled = false;
+      try {
+        const list = await api.reviews();
+        const found = list.reviews.find((r) => r.id === id);
+        settled = !found || found.ingestStatus !== "loading";
+      } catch {
+        // Keep waiting through transient failures.
+      }
+      if (settled || Date.now() > deadline) return;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }, []);
+
+  /**
+   * #474: build a guide for a PR row without navigating away. The
+   * create call is exactly the one opening the PR would make (same
+   * ingest path, default Guide persona, automatic pipeline start); the
+   * page stays put and refreshes its lists so the row swaps to its
+   * review tag once the review exists. Per-row keys keep several builds
+   * independent; the job queue's per-provider concurrency still applies.
+   * The start page otherwise never refetches on ingest completion (it
+   * follows job events), so the build waits for the new review to
+   * settle (bounded) and refreshes once more — without this the row
+   * would read Building… forever.
+   */
+  const buildGuide = useCallback(
+    (c: RepoChange, i: number) => {
+      if (!selectedId || c.kind !== "pr" || c.reviewId) return;
+      const key = changeKey(c, i);
+      if (building.has(key)) return;
+      setBuilding((prev) => new Set(prev).add(key));
+      const done = (): void => {
+        setBuilding((prev) => {
+          if (!prev.has(key)) return prev;
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      };
+      void (async () => {
+        try {
+          const snap = await api.createReview({
+            repoId: selectedId,
+            pr: c.prNumber,
+            branch: c.branch,
+            title: c.title,
+            ...(c.author ? { author: c.author } : {}),
+          });
+          const id = snap.review.id;
+          await loadSessions();
+          // Surface the new review id so the row swaps Building… for
+          // its tag (the service marks pressed rows, loading ones too).
+          await loadLists(selectedId);
+          // Wait for the ingest to settle, then land the final state.
+          await awaitReviewSettled(id);
+          await loadSessions();
+          await loadLists(selectedId);
+        } catch (err) {
+          toast(`Couldn't start the guide: ${friendlyError(err)}`);
+        } finally {
+          done();
+        }
+      })();
+    },
+    [selectedId, building, loadSessions, loadLists, awaitReviewSettled],
+  );
+
   // #346: removing a review is the shared inline confirm. The work
   // (the DELETE) runs on ✓; the row disappears in `doneRemove` after
   // the pill's "✓ Confirmed" flash. A rejection stays inline in the
   // pill (retry or cancel), so no toast here. `sessionRemoved` below
   // applies the result after the flash.
   const removeSession = useCallback(async (id: string) => {
-    setDeleting(id);
+    // Issue #484: add only this id — other in-flight removals (and
+    // their pills) are untouched.
+    const withId = new Set(deletingRef.current);
+    withId.add(id);
+    deletingRef.current = withId;
+    setDeleting(withId);
     try {
       await api.deleteReview(id);
       // Issue #450: the review is gone server-side — its kept snapshot
       // must not paint on a reopened URL.
       void clearKeptSnapshot(id);
     } catch (err) {
-      setDeleting(null);
+      // Release only this id, and keep this row's pill open for the
+      // inline error (it may have lost the open-confirm slot to a
+      // second row while the DELETE was in flight; a row still
+      // deleting keeps its pill open through `deleting` regardless).
+      const withoutId = new Set(deletingRef.current);
+      withoutId.delete(id);
+      deletingRef.current = withoutId;
+      setDeleting(withoutId);
+      setConfirmDelete(id);
       throw err;
     }
   }, []);
 
+  // Issue #484: one idle confirm at a time (`open` claims the slot for
+  // this row), but a close only ever clears its own row — a pill
+  // finishing its flash (its timer calls onOpenChange(false)) must not
+  // close another row's open confirm or another in-flight removal.
+  const handleConfirmDeleteChange = useCallback((id: string, open: boolean) => {
+    setConfirmDelete((prev) => (open ? id : prev === id ? null : prev));
+  }, []);
+
   const sessionRemoved = useCallback((id: string) => {
+    // Clear this row's hold before filtering, in the same task: a
+    // refresh landing afterwards applies the fresh (row-less) list
+    // as-is. Other in-flight removals keep their holds, and the open
+    // confirm is cleared only if it is still this row's.
+    const withoutId = new Set(deletingRef.current);
+    withoutId.delete(id);
+    deletingRef.current = withoutId;
+    setDeleting(withoutId);
     setSessions((prev) => (prev ? prev.filter((s) => s.id !== id) : prev));
-    setConfirmDelete(null);
-    setDeleting(null);
+    setConfirmDelete((prev) => (prev === id ? null : prev));
   }, []);
 
   // #352: failed rows offer Retry next to Remove. It re-runs the failed
   // ingest (#92), then reloads the list so the row reads loading. A
   // rejection toasts — the row keeps showing the error line.
+  // #474: the row flips to loading optimistically, so the Reviews row
+  // reads Opening… (and the PR row Building…) for the whole retry —
+  // without this the client only reloads after the retry resolves and
+  // a slow retry never shows its working state.
   const retrySession = useCallback(
     async (id: string) => {
+      setSessions((prev) =>
+        prev ? prev.map((s) => (s.id === id ? { ...s, ingestStatus: "loading", ingestStep: "fetching" } : s)) : prev,
+      );
       try {
         await api.retryReview(id);
-        await loadSessions();
+        await awaitReviewSettled(id);
       } catch (err) {
         toast(`Couldn't retry the review: ${friendlyError(err)}`);
+      } finally {
+        await loadSessions();
       }
     },
-    [loadSessions],
+    [loadSessions, awaitReviewSettled],
   );
 
   const recheck = useCallback(async () => {
@@ -1518,6 +1696,12 @@ export function StartPage(): React.JSX.Element {
   const detected = repos.filter((r) => r.detected && r.id !== "demo");
   const realRepos = repos.filter((r) => r.id !== "demo");
   const selected = realRepos.find((r) => r.id === selectedId) ?? null;
+  // Issue #475: the real confirm-screen entry. The caret renders only
+  // when the flag is on AND a handler is present (with the flag off
+  // the slot is not reserved). Rows belong to the selected repo, whose
+  // id the rows themselves do not carry — close over it here.
+  const onBuildBrief =
+    onBuildDesignBrief && selected ? (c: RepoChange) => onBuildDesignBrief(selected.id, c) : undefined;
   const problems = (readiness ?? []).filter((c) => c.status !== "ok");
   const ghProblem = problems.find((c) => c.id === "gh");
   const mainProblem = problems.find((c) => c.id === "agent:main");
@@ -1709,15 +1893,17 @@ export function StartPage(): React.JSX.Element {
                   key={s.id}
                   s={s}
                   opening={opening}
-                  deleting={deleting}
+                  deleting={deleting.has(s.id)}
                   confirmDelete={confirmDelete}
-                  setConfirmDelete={setConfirmDelete}
+                  onConfirmDeleteChange={handleConfirmDeleteChange}
                   removeSession={removeSession}
                   sessionRemoved={sessionRemoved}
                   retrySession={retrySession}
                   onOpen={() => navigate(`/review/${s.id}`)}
                   stackInfo={s.prNumber !== undefined ? stacks[s.prNumber] : undefined}
                   onOpenStackPr={openStackPr}
+                  personas={personas}
+                  showRepoPrefix={false}
                 />
               ))}
               {demoSessions.map((s) => (
@@ -1725,13 +1911,14 @@ export function StartPage(): React.JSX.Element {
                   key={s.id}
                   s={s}
                   opening={opening}
-                  deleting={deleting}
+                  deleting={deleting.has(s.id)}
                   confirmDelete={confirmDelete}
-                  setConfirmDelete={setConfirmDelete}
+                  onConfirmDeleteChange={handleConfirmDeleteChange}
                   removeSession={removeSession}
                   sessionRemoved={sessionRemoved}
                   retrySession={retrySession}
                   onOpen={() => navigate(`/review/${s.id}`)}
+                  personas={personas}
                 />
               ))}
               {visibleSessions.length === 0 && demoSessions.length === 0 && orphanSessions.length === 0 ? (
@@ -1781,13 +1968,14 @@ export function StartPage(): React.JSX.Element {
                       key={s.id}
                       s={s}
                       opening={opening}
-                      deleting={deleting}
+                      deleting={deleting.has(s.id)}
                       confirmDelete={confirmDelete}
-                      setConfirmDelete={setConfirmDelete}
+                      onConfirmDeleteChange={handleConfirmDeleteChange}
                       removeSession={removeSession}
                       sessionRemoved={sessionRemoved}
                       retrySession={retrySession}
                       onOpen={() => navigate(`/review/${s.id}`)}
+                      personas={personas}
                     />
                   ))}
                 </div>
@@ -1916,6 +2104,11 @@ export function StartPage(): React.JSX.Element {
                     error={listErrors.authoring}
                     errorTestId="changes-error-authoring"
                     opening={opening}
+                    building={building}
+                    sessions={sessions}
+                    designBriefOn={designBriefOn}
+                    onBuildBrief={onBuildBrief}
+                    onBuild={buildGuide}
                     emptyTestId="authoring-empty"
                     filteredNote={
                       authoring.length > 0 && visibleAuthoring.length === 0 ? windowEmptyNote : null
@@ -1989,6 +2182,11 @@ export function StartPage(): React.JSX.Element {
                         c={c}
                         i={i}
                         opening={opening}
+                        building={building.has(changeKey(c, i))}
+                        session={c.reviewId ? sessions?.find((s) => s.id === c.reviewId) : undefined}
+                        designBriefOn={designBriefOn}
+                        onBuildBrief={onBuildBrief}
+                        onBuild={buildGuide}
                         owner={selected?.owner ?? null}
                         name={selected?.name ?? null}
                         stackInfo={c.prNumber !== undefined ? stacks[c.prNumber] : undefined}
@@ -2027,6 +2225,11 @@ export function StartPage(): React.JSX.Element {
                         c={c}
                         i={i}
                         opening={opening}
+                        building={building.has(changeKey(c, i))}
+                        session={c.reviewId ? sessions?.find((s) => s.id === c.reviewId) : undefined}
+                        designBriefOn={designBriefOn}
+                        onBuildBrief={onBuildBrief}
+                        onBuild={buildGuide}
                         owner={selected?.owner ?? null}
                         name={selected?.name ?? null}
                         stackInfo={c.prNumber !== undefined ? stacks[c.prNumber] : undefined}
@@ -2070,6 +2273,11 @@ export function StartPage(): React.JSX.Element {
                             c={c}
                             i={i}
                             opening={opening}
+                            building={building.has(changeKey(c, i))}
+                            session={c.reviewId ? sessions?.find((s) => s.id === c.reviewId) : undefined}
+                            designBriefOn={designBriefOn}
+                            onBuildBrief={onBuildBrief}
+                            onBuild={buildGuide}
                             owner={selected?.owner ?? null}
                             name={selected?.name ?? null}
                             stackInfo={c.prNumber !== undefined ? stacks[c.prNumber] : undefined}
@@ -2138,6 +2346,11 @@ export function StartPage(): React.JSX.Element {
                     error={listErrors.branches}
                     errorTestId="changes-error-branches"
                     opening={opening}
+                    building={building}
+                    sessions={sessions}
+                    designBriefOn={designBriefOn}
+                    onBuildBrief={onBuildBrief}
+                    onBuild={buildGuide}
                     emptyTestId="branches-empty"
                     filteredNote={branches.length > 0 && visibleBranches.length === 0 ? branchesEmptyNote : null}
                     onShowAll={() => selectRecency("all")}
@@ -2166,19 +2379,25 @@ export function SessionRow({
   opening,
   deleting,
   confirmDelete,
-  setConfirmDelete,
+  onConfirmDeleteChange,
   removeSession,
   sessionRemoved,
   retrySession,
   onOpen,
   stackInfo,
   onOpenStackPr,
+  personas,
+  showRepoPrefix,
 }: {
   s: ReviewSummary;
   opening: string | null;
-  deleting: string | null;
+  /** Issue #484: THIS row's removal is in flight (its DELETE/flash).
+      Other rows' removals never disable this row. */
+  deleting: boolean;
   confirmDelete: string | null;
-  setConfirmDelete: (id: string | null) => void;
+  /** Claims/releases the single idle-confirm slot for this row; a
+      release clears the slot only if this row still holds it. */
+  onConfirmDeleteChange: (id: string, open: boolean) => void;
   /** The DELETE itself; rejects on failure (stays inline in the pill). */
   removeSession: (id: string) => Promise<void>;
   /** Applies the result after the pill's "✓ Confirmed" flash. */
@@ -2189,6 +2408,16 @@ export function SessionRow({
   onOpen: () => void;
   stackInfo?: PrStackInfo;
   onOpenStackPr?: (prNumber: number, title: string, branch: string) => void;
+  /**
+   * Issue #468: personas for the alternate-review emoji (looked up by
+   * the row's guide persona id). Absent while loading (or when the
+   * caller has none): alternate rows show no mark until it arrives.
+   */
+  personas?: Persona[] | null;
+  /** #475: scoped lists (visibleSessions) omit the `owner/name · `
+      prefix — the list is already scoped to that repo; orphan rows
+      keep it so their repo stays visible. Default true. */
+  showRepoPrefix?: boolean;
 }): React.JSX.Element {
   // #94: where the review names a GitHub PR, the number links to the PR
   // page (new tab). Branch-only reviews and the demo get no link. The
@@ -2197,16 +2426,117 @@ export function SessionRow({
     s.prNumber !== undefined && s.repoId !== "demo"
       ? githubPrUrl(s.repoOwner, s.repoName, s.prNumber)
       : null;
-  const canOpen = opening === null && deleting === null;
+  // Issue #484: only this row's own in-flight removal blocks opening
+  // it; another row removing never does.
+  const canOpen = opening === null && !deleting;
+  // This row's remove pill is open (awaiting ✓/✕, deleting, or its
+  // "✓ Confirmed" flash). The pill expands left over the Retry slot,
+  // so Retry hides (visibility, layout kept — the same treatment as
+  // the idle Remove button inside InlineConfirm) while it is open:
+  // otherwise Retry shows through the pill's fade-in animation and
+  // peeks around its edges.
+  const confirmOpen = confirmDelete === s.id || deleting;
   const faded = s.prState === "merged" || s.prState === "closed";
+  // Issue #468: an alternate review shows only its persona's emoji in
+  // the row (full name in the hover title and accessible name); the
+  // default review shows nothing. A stored persona absent from loaded
+  // settings was deleted after its review was written: the row stays,
+  // marked with the 👻 ghost. Null personas (still loading, or the
+  // fetch failed) show no mark at all.
+  const altPersona =
+    s.guidePersonaId !== GUIDE_PERSONA_ID
+      ? (personas ?? []).find((p) => p.id === s.guidePersonaId) ?? null
+      : null;
+  const ghost =
+    s.guidePersonaId !== GUIDE_PERSONA_ID && personas !== null && altPersona === null;
+  const altMark = altPersona
+    ? { emoji: altPersona.emoji, label: `by ${altPersona.name}` }
+    : ghost
+      ? { emoji: "\u{1F47B}", label: "by a deleted persona" }
+      : null;
   // #352: failed rows offer Retry next to Remove (same hover/focus
   // reveal); it re-runs the failed ingest, then the row reads loading.
   const [retrying, setRetrying] = useState(false);
+  // Issue #475: a brief row shows the brief tag and the title only — no
+  // meta line, no covers line, no hunks progress (briefs pin heads and
+  // never refresh). Loading/failed briefs still name their phase.
+  if (s.kind === "brief") {
+    return (
+      <div key={s.id} className="ci" data-testid={`session-${s.id}`}>
+        <div className="cj" onClick={canOpen ? onOpen : undefined}>
+          <button
+            className="cj-open"
+            type="button"
+            disabled={!canOpen}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen();
+            }}
+            title={`${s.title} (brief)`}
+          >
+            <span className="cx2">{s.title}</span>
+          </button>
+          {s.ingestStatus !== "ready" ? (
+            <span className="hint" role="status" data-testid="row-progress">
+              {s.ingestStatus === "loading" ? (
+                <>
+                  Opening · {ingestStepLabel(s.ingestStep)} <ProcessingDots />
+                </>
+              ) : (
+                <>{s.ingestError ? `Couldn't build this brief: ${s.ingestError}` : "Couldn't build this brief"}</>
+              )}
+            </span>
+          ) : null}
+        </div>
+        <div className="frow" style={{ gap: 4, alignItems: "center" }}>
+          <span className="prtag">brief</span>
+          {s.ingestStatus === "failed" && retrySession ? (
+            <span className="uic-idlehold" data-testid="row-retry" style={confirmOpen ? { visibility: "hidden" } : undefined}>
+              <Button
+                variant="secondary"
+                size="sm"
+                type="button"
+                disabled={retrying || deleting}
+                title={`Retry building ${s.title}`}
+                onClick={() => {
+                  setRetrying(true);
+                  void retrySession(s.id).finally(() => setRetrying(false));
+                }}
+              >
+                {retrying ? "Retrying…" : "Retry"}
+              </Button>
+            </span>
+          ) : null}
+          <InlineConfirm
+            action="Remove"
+            confirmAction="remove review"
+            runningLabel="Removing…"
+            danger
+            disabled={deleting}
+            open={confirmOpen}
+            onOpenChange={(v) => onConfirmDeleteChange(s.id, v)}
+            onConfirm={() => removeSession(s.id)}
+            onDone={() => sessionRemoved(s.id)}
+            formatError={friendlyError}
+            idleAriaLabel="Remove this review"
+            title="Remove this brief"
+          />
+        </div>
+      </div>
+    );
+  }
   return (
-    <div key={s.id} className="ci" data-testid={`session-${s.id}`} style={faded ? { opacity: 0.55 } : undefined}>
-      <div className="cj" onClick={canOpen ? onOpen : undefined}>
+    <div key={s.id} className="ci" data-testid={`session-${s.id}`}>
+      {/* Issue #484: the merged/closed fade applies to the content
+          column only — never the right-side actions, whose Remove /
+          Retry buttons and confirm pill stay at full opacity. */}
+      <div className="cj" style={faded ? { opacity: 0.55 } : undefined} onClick={canOpen ? onOpen : undefined}>
         <span className="cw">
-          {s.repoOwner}/{s.repoName} ·{" "}
+          {showRepoPrefix !== false ? (
+            <>
+              {s.repoOwner}/{s.repoName} ·{" "}
+            </>
+          ) : null}
           {prUrl !== null && s.prNumber !== undefined ? (
             <a
               href={prUrl}
@@ -2223,6 +2553,28 @@ export function SessionRow({
             s.branch
           )}
           {s.currentVersion > 1 ? ` · v${s.currentVersion}` : ""}
+          {/* #475: PR badges + stack badge sit inline on the meta line,
+              after the #N segment — the right side below holds only
+              Retry/Remove. */}
+          <span className="rowbadges">
+            <PrBadges prState={s.prState} reviewDecision={s.reviewDecision} />
+            {stackInfo && s.prNumber !== undefined && onOpenStackPr ? (
+              <StackBadge info={stackInfo} currentNumber={s.prNumber} onOpenPr={onOpenStackPr} />
+            ) : null}
+          </span>
+          {altMark ? (
+            <>
+              {" · "}
+              <span
+                role="img"
+                aria-label={altMark.label}
+                title={altMark.label}
+                style={{ fontSize: 13 }}
+              >
+                {altMark.emoji}
+              </span>
+            </>
+          ) : null}
           {" · "}
           {timeAgo(s.lastOpened)}
         </span>
@@ -2254,8 +2606,8 @@ export function SessionRow({
         {/* #352: one place for the row's progress through every phase —
             the line under the title names the phase (opening, ingesting,
             building, failed, done) in the same muted style. The right side
-            keeps only status icons and hover/focus actions, never a phase
-            pill, so the row never reflows between phases. */}
+            keeps only hover/focus actions, never a phase pill, so the row
+            never reflows between phases. */}
         <span className="hint" role="status" data-testid="row-progress">
           {s.ingestStatus === "loading" ? (
             <>
@@ -2301,18 +2653,18 @@ export function SessionRow({
           )}
         </span>
       </div>
+      {/* #475: the right side holds ONLY actions (Retry/Remove); the
+          PR/stack badges moved inline onto the meta line above. The
+          remove confirm pill is right-anchored to the Remove slot and
+          expands left. */}
       <div className="frow" style={{ gap: 4, alignItems: "center" }}>
-        <PrBadges prState={s.prState} reviewDecision={s.reviewDecision} />
-        {stackInfo && s.prNumber !== undefined && onOpenStackPr ? (
-          <StackBadge info={stackInfo} currentNumber={s.prNumber} onOpenPr={onOpenStackPr} />
-        ) : null}
         {s.ingestStatus === "failed" && retrySession ? (
-          <span className="uic-idlehold" data-testid="row-retry">
+          <span className="uic-idlehold" data-testid="row-retry" style={confirmOpen ? { visibility: "hidden" } : undefined}>
             <Button
               variant="secondary"
               size="sm"
               type="button"
-              disabled={retrying || deleting !== null}
+              disabled={retrying || deleting}
               title={`Retry opening ${s.title}`}
               onClick={() => {
                 setRetrying(true);
@@ -2330,9 +2682,9 @@ export function SessionRow({
           confirmAction="remove review"
           runningLabel="Removing…"
           danger
-          disabled={deleting !== null}
-          open={confirmDelete === s.id}
-          onOpenChange={(v) => setConfirmDelete(v ? s.id : null)}
+          disabled={deleting}
+          open={confirmOpen}
+          onOpenChange={(v) => onConfirmDeleteChange(s.id, v)}
           onConfirm={() => removeSession(s.id)}
           onDone={() => sessionRemoved(s.id)}
           formatError={friendlyError}
@@ -2358,131 +2710,17 @@ export function changeHead(c: RepoChange): string {
   return c.branch ?? c.title;
 }
 
-/**
- * One PR/branch list row (#95, #100, #94): the head line carries the PR
- * number and branch, author, relative update time and diff size — each
- * omitted when unknown — above the title that opens the review. Where
- * the row names a GitHub PR, the number is a link to the PR page (new
- * tab); the title button (and the row around it) opens the review, so
- * the link never triggers the row and both stay keyboard-reachable.
- */
-function ChangeRow({
-  c,
-  i,
-  opening,
-  onOpen,
-  owner,
-  name,
-  stackInfo,
-  onOpenStackPr,
-}: {
-  c: RepoChange;
-  i: number;
-  opening: string | null;
-  onOpen: (c: RepoChange, i: number) => void;
-  owner: string | null;
-  name: string | null;
-  stackInfo?: PrStackInfo;
-  onOpenStackPr?: (prNumber: number, title: string, branch: string) => void;
-}): React.JSX.Element {
-  const hasSize = typeof c.additions === "number" || typeof c.deletions === "number";
-  const prLabel = c.kind === "pr" ? (c.prNumber !== undefined ? `#${c.prNumber}` : "PR") : null;
-  const prUrl = prLabel !== null && owner !== null && name !== null ? changePrUrl(c, owner, name) : null;
-  const open = opening === null ? (): void => onOpen(c, i) : undefined;
-  return (
-    <div className="ci">
-      {/* #274: branch rows show the name once (the title); the date sits right. */}
-      <div className={c.kind === "branch" ? "cj cj-branch" : "cj"} onClick={open}>
-        <span className="cw">
-          {c.kind === "branch" ? (
-            // #274: the title below already shows the branch name, so the
-            // meta keeps only author, date and size (the date sits right).
-            <>
-              {c.author ?? ""}
-              {typeof c.updatedAt === "number" ? `${c.author ? " · " : ""}${timeAgo(c.updatedAt)}` : ""}
-              {hasSize ? (
-                <>
-                  {c.author || typeof c.updatedAt === "number" ? " · " : ""}
-                  {/* #224: the shared diff stat; the file count is not shown. */}
-                  <DiffStat added={c.additions} removed={c.deletions} />
-                </>
-              ) : null}
-            </>
-          ) : (
-            <>
-              {prLabel !== null ? (
-                <>
-                  {prUrl !== null ? (
-                    <a
-                      href={prUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      aria-label={`Open PR ${prLabel} on GitHub`}
-                    >
-                      {prLabel}
-                    </a>
-                  ) : (
-                    prLabel
-                  )}
-                  {c.branch ? ` · ${c.branch}` : ""}
-                </>
-              ) : (
-                (c.branch ?? c.title)
-              )}
-              {c.author ? ` · ${c.author}` : ""}
-              {c.kind === "pr" && typeof c.updatedAt === "number" ? ` · ${timeAgo(c.updatedAt)}` : ""}
-              {hasSize ? (
-                <>
-                  {" · "}
-                  {/* #224: the shared diff stat; the file count is not shown. */}
-                  <DiffStat added={c.additions} removed={c.deletions} />
-                </>
-              ) : null}
-            </>
-          )}
-        </span>
-        <button
-          className="cj-open"
-          type="button"
-          disabled={opening !== null}
-          onClick={(e) => {
-            // #464: the button sits inside the row's `.cj` (which also
-            // opens on click) — without stopping the bubble one click
-            // calls onOpen twice and pushes the review entry twice.
-            e.stopPropagation();
-            onOpen(c, i);
-          }}
-        >
-          <span className="cx2">{c.title}</span>
-        </button>
-        {/* #352: the opening state reads under the title like every other
-            phase — never as a right-side pill — so the title never moves. */}
-        {opening === changeKey(c, i) ? (
-          <span className="hint" role="status" data-testid="change-progress">
-            Opening… <ProcessingDots />
-          </span>
-        ) : null}
-      </div>
-      {c.reviewId || c.prState || c.reviewDecision || stackInfo ? (
-        <div className="frow" style={{ gap: 4, alignItems: "center" }}>
-          <PrBadges prState={c.prState} reviewDecision={c.reviewDecision} />
-          {stackInfo && c.prNumber !== undefined && onOpenStackPr ? (
-            <StackBadge info={stackInfo} currentNumber={c.prNumber} onOpenPr={onOpenStackPr} />
-          ) : null}
-          {c.reviewId ? <span className="prtag">review</span> : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function ChangeSection({
   title,
   changes,
   error,
   errorTestId,
   opening,
+  building,
+  sessions,
+  designBriefOn,
+  onBuildBrief,
+  onBuild,
   emptyTestId,
   filteredNote,
   onShowAll,
@@ -2499,6 +2737,16 @@ function ChangeSection({
   error: string | null;
   errorTestId: string;
   opening: string | null;
+  /** #474: per-row guide-build keys currently in flight. */
+  building: ReadonlySet<string>;
+  /** #474: loaded reviews, to spot a row whose review is still opening. */
+  sessions: ReviewSummary[] | null;
+  /** #474/#475: the Design-brief experimental gate. */
+  designBriefOn: boolean;
+  /** Issue #475: open the brief confirm screen for this row's PR. */
+  onBuildBrief?: (c: RepoChange) => void;
+  /** #474: start a guide for a row without navigating away. */
+  onBuild: (c: RepoChange, i: number) => void;
   /** #131: test id for the empty state (authoring and branches need one). */
   emptyTestId?: string;
   /** #131: when the recency window hides every row, this note replaces the
@@ -2536,7 +2784,7 @@ function ChangeSection({
         ) : null
       ) : (
         changes.map((c, i) => (
-          <ChangeRow key={changeKey(c, i)} c={c} i={i} opening={opening} onOpen={onOpen} owner={owner} name={name} stackInfo={c.prNumber !== undefined ? stacks?.[c.prNumber] : undefined} onOpenStackPr={onOpenStackPr} />
+          <ChangeRow key={changeKey(c, i)} c={c} i={i} opening={opening} building={building.has(changeKey(c, i))} session={c.reviewId ? sessions?.find((s) => s.id === c.reviewId) : undefined} designBriefOn={designBriefOn} onBuildBrief={onBuildBrief} onBuild={onBuild} onOpen={onOpen} owner={owner} name={name} stackInfo={c.prNumber !== undefined ? stacks?.[c.prNumber] : undefined} onOpenStackPr={onOpenStackPr} />
         ))
       )}
     </>

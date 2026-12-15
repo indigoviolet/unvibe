@@ -118,7 +118,7 @@ describe("#459 stacked retarget + rebase refresh", () => {
         if (cmd === "gh") return fake.run(cmd, opts);
         if (cmd === "git" && opts.args.includes("fetch")) {
           fetchCmds.push(opts.args.join(" "));
-          if (opts.args.includes("main") && freshMain) {
+          if (opts.args.some((a) => a.includes("main")) && freshMain) {
             await git(dir, "update-ref", "refs/remotes/origin/main", freshMain);
           }
           return { stdout: "", stderr: "", code: 0 };

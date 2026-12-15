@@ -72,11 +72,12 @@ async function fetchPrView(
 }
 
 /** Build the preview for a snapshot (no GitHub calls). */
-export function buildPreview(snapshot: ReviewSnapshot, repo?: SubmitRepoRef): SubmitPreview {
+export function buildPreview(snapshot: ReviewSnapshot, repo?: SubmitRepoRef, bodyOverride?: string): SubmitPreview {
   const pending = locatePendingThreads(snapshot, repo);
   const alreadyPosted = postedThreadIds(snapshot);
   const inline: SubmitPreviewComment[] = [];
-  const generalTexts: string[] = [];
+  const boxText = (bodyOverride ?? snapshot.submitBody ?? "").trim();
+  const generalTexts: string[] = boxText !== "" ? [bodyOverride ?? snapshot.submitBody ?? ""] : [];
   for (const p of pending) {
     const item: SubmitPreviewComment = {
       threadId: p.thread.id,
@@ -133,7 +134,7 @@ export interface SubmitResult {
 export async function runSubmit(
   ctx: SubmitContext,
   reviewId: string,
-  opts: { dryRun?: boolean; expectedCount?: number },
+  opts: { dryRun?: boolean; expectedCount?: number; event?: "COMMENT" | "APPROVE" | "REQUEST_CHANGES"; body?: string },
 ): Promise<SubmitResult> {
   const snapshot = ctx.reviews.getSnapshot(reviewId);
   if (!snapshot) return { status: 404, body: { error: "unknown review" } };
@@ -159,8 +160,15 @@ export async function runSubmit(
   }
   if (!repo) return { status: 404, body: { error: "unknown repo" } };
 
+  const event = opts.event ?? "COMMENT";
+  if (event !== "COMMENT" && event !== "APPROVE" && event !== "REQUEST_CHANGES") {
+    return { status: 400, body: { error: "event must be COMMENT, APPROVE or REQUEST_CHANGES" } };
+  }
+  // Issue #466: the box text is the review body (optional). A submit with
+  // no pending threads but box text still posts one review.
+  const boxText = (opts.body ?? snapshot.submitBody ?? "").trim();
   const pending = locatePendingThreads(snapshot, repoRef);
-  const preview = buildPreview(snapshot, repoRef);
+  const preview = buildPreview(snapshot, repoRef, opts.body);
   const hasPendingDescription = snapshot.description?.pendingMarkdown !== undefined;
   const emptyText = pending.filter((p) => p.text.trim() === "");
   const inflight = readSubmitLease(ctx.db, reviewId);
@@ -188,11 +196,16 @@ export async function runSubmit(
     return {
       status: 400,
       body: {
-        error: `a comment in the Outbox is empty — write its text under Comments → Outbox, then submit`,
+        error: `a pending comment is empty — fill it in before submitting`,
       },
     };
   }
-  if (pending.length === 0 && !hasPendingDescription) {
+  // Issue #486: an APPROVE needs no body text and no inline comments —
+  // GitHub accepts an empty-body approval. COMMENT and REQUEST_CHANGES
+  // still need content (GitHub rejects empty ones), so they fall through
+  // to the nothing-to-post return below when there is none.
+  const wantReview = event === "APPROVE" || pending.length > 0 || boxText !== "";
+  if (!wantReview && !hasPendingDescription) {
     const already = postedThreadIds(snapshot);
     // Nothing left to post: any lease is a leftover (its posted-mark
     // landed). Clear it so it never blocks a future submit.
@@ -238,11 +251,13 @@ export async function runSubmit(
   let reviewUrl: string | undefined;
   let postedCount = 0;
 
-  // Post the single review when any thread is pending.
-  if (pending.length > 0) {
+  // Post the single review when there is anything review-shaped to post
+  // (threads, box text, or an empty APPROVE — issue #486). Submit always
+  // posts ONE review — never a top-level conversation comment (issue #466).
+  if (wantReview) {
     const inline = pending.filter((p) => p.location.kind === "inline");
     const general = pending.filter((p) => p.location.kind !== "inline");
-    const reviewBody = general.map((p) => p.text).filter((t) => t.trim() !== "").join("\n\n---\n\n");
+    const reviewBody = [boxText, ...general.map((p) => p.text)].filter((t) => t.trim() !== "").join("\n\n---\n\n");
     // Crash safety: a lease means a previous attempt may have posted
     // without marking. Reconcile against GitHub before posting again —
     // never silently double-post.
@@ -258,6 +273,11 @@ export async function runSubmit(
         const at = Date.now();
         const recovered = await markLeasePosted(ctx.reviews, reviewId, prior, found.url, at);
         clearSubmitLease(ctx.db, reviewId);
+        // Clear the box draft only when it still holds the leased text:
+        // an edit made after the crash stays pending so it posts next.
+        await ctx.reviews.mutate(reviewId, (draft) => {
+          if (prior.box !== undefined && (draft.submitBody ?? "") === prior.box) delete draft.submitBody;
+        });
         return {
           status: 200,
           body: {
@@ -295,10 +315,14 @@ export async function runSubmit(
         body: p.text,
       };
     });
+    // Issue #486: an empty APPROVE sends `body: ""` — the same shape an
+    // inline-only APPROVE already posted (GitHub accepts a blank body on
+    // APPROVE; it rejects one on COMMENT/REQUEST_CHANGES, which never get
+    // here empty because `wantReview` keeps them content-gated).
     const payload = {
       commit_id: commitId,
       body: reviewBody,
-      event: "COMMENT",
+      event,
       comments,
     };
     const apiArgs = ["api", `repos/${repo.owner}/${repo.name}/pulls/${prNumber}/reviews`, "-X", "POST", "--input", "-"];
@@ -309,7 +333,9 @@ export async function runSubmit(
       reviewId,
       startedAt: Date.now(),
       commitId,
+      event,
       body: reviewBody,
+      box: opts.body ?? snapshot.submitBody ?? "",
       comments: pending.map((p) => ({
         threadId: p.thread.id,
         ...(p.location.kind === "inline" ? { path: p.location.path, line: p.location.line } : {}),
@@ -354,6 +380,11 @@ export async function runSubmit(
     });
     // The POST is now durably recorded: the lease has served its purpose.
     clearSubmitLease(ctx.db, reviewId);
+    // The posted body must not post again: clear the box draft now that
+    // it reached GitHub, so a second submit posts nothing new.
+    await ctx.reviews.mutate(reviewId, (draft) => {
+      delete draft.submitBody;
+    });
   }
 
   // Description update (when a pending edit exists).

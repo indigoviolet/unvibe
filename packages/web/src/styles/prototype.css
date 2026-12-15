@@ -340,6 +340,9 @@ code { font-family: var(--mono); font-size: .86em; }
 .rbar .rid .docid { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; max-width: 100%; height: var(--control-sm); box-sizing: border-box; color: inherit; }
 .rbar .rid .docid .ic { flex: none; }
 .rbar .rid .docid .docname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* Issue #475: brief identity — title, brief pill and N PRs · M repos. */
+.rbar .rid .briefid { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; max-width: 100%; height: var(--control-sm); box-sizing: border-box; color: inherit; }
+.rbar .rid .briefid .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .rbar .rid .ib { flex: none; }
 /* Review bar (#245): every control is one height, the theme's small control
    height (the same as the PR link, Comments and Submit buttons): icon
@@ -389,6 +392,18 @@ code { font-family: var(--mono); font-size: .86em; }
    banner when present (issue #341) — three rows; the empty banner row
    collapses to zero on non-demo reviews. */
 .app.with-reviewbar { grid-template-rows: auto auto minmax(0, 1fr); }
+/* Issue #466: the panes and the divider fill the viewport height on
+   every tab, even with short content. Viewport units (not %) because
+   #root has no height of its own; scoped to the review shell so the
+   start page keeps page scrolling. Overlay columns are fixed-position
+   and unaffected. */
+.app.with-reviewbar { min-height: 100vh; }
+/* The grid template reserves a row for the demo banner, but the
+   banner only renders on demo reviews — without it `.cols` would land
+   in an `auto` row and the empty `1fr` row would collapse (short
+   columns). Pin `.cols` to the fill row in both cases. */
+.app.with-reviewbar > .cols { grid-row: 2 / span 2; }
+.app.with-reviewbar:has(> .demo-banner) > .cols { grid-row: 3; }
 .demo-banner { min-height: 0; }
 /* The narrow-window overlay floats below the review bar (and the demo
    banner when one is showing). */
@@ -468,6 +483,10 @@ textarea { min-width: 120px; max-width: 100%; min-height: 40px; max-height: 320p
 /* Issue #353: the trailing fold/unfold pair wraps as a group, never split. */
 .dtool .foldpair { display: inline-flex; gap: 6px; flex: none; }
 .files { border-bottom: var(--border-width) solid var(--line); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+/* #470: local-vs-GitHub diff mismatch note — warning icon in the note
+   tone on the note-soft wash, directly above the files toolbar. */
+.diff-note { display: flex; gap: 8px; align-items: flex-start; background: var(--note-soft); border-bottom: var(--border-width) solid var(--line); padding: 8px 12px; font-size: 13.5px; line-height: 1.45; color: var(--ink); }
+.diff-note > svg { flex: none; margin-top: 1px; color: var(--note); }
 .frow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .files input[type="search"] { flex: 1 1 160px; min-width: 0; border: var(--border-width) solid var(--field-border); border-radius: var(--radius-6); padding: 3px 8px; font: 12.5px var(--sans); background: var(--field-surface); color: var(--ink); }
 /* Reviewed progress (issue #184): the pinned toolbar's bottom border is
@@ -505,13 +524,6 @@ textarea { min-width: 120px; max-width: 100%; min-height: 40px; max-height: 320p
 .fr .rv { font: 11px var(--mono); color: var(--muted); flex: none; text-align: right; }
 .fr .rv.done { color: var(--ok); }
 .gtag { font-size: 9.5px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; flex: none; }
-.cmenu { position: absolute; right: 12px; top: calc(100% - 4px); width: min(380px, calc(100% - 24px)); max-height: 60vh; overflow: auto; background: var(--popover-surface); border: var(--border-width) solid var(--popover-border); border-radius: var(--popover-radius); box-shadow: var(--popover-shadow); padding: var(--space-2); z-index: 6; display: flex; flex-direction: column; gap: var(--space-2); }
-/* Comments menu (issue #56): the panel lives in a narrow relative wrapper
-   around the "Comments N" button, so the generic width above (100% of the
-   button) collapses it to the button's width and the tabs/paths wrap.
-   Anchor to the button's right edge with a fixed sensible width capped by
-   the viewport, so the tabs fit on one line and paths/previews show. */
-.rbar .cmenu { right: 0; top: calc(100% + 4px); min-width: min(360px, calc(100vw - 24px)); width: min(420px, calc(100vw - 24px)); }
 /* Diff file-filter dropdown (issue #57): one button next to the name
    filter; options are checkable rows with counts. Right-anchored so the
    menu stays inside the pane. Follows the second-opinion menu behaviour
@@ -532,6 +544,11 @@ textarea { min-width: 120px; max-width: 100%; min-height: 40px; max-height: 320p
 /* Filter menu group headings (plotline/score radio rows): quiet labels
    between the checkbox rows and the radio rows. */
 .fmenu .fgroup { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 6px 8px 0; }
+/* Menu hint line under disabled items (#486: why Comment/Request changes
+   are greyed in the empty Submit menu). Sentence-case muted helper text
+   (the `.hint`/`.inlinenote` tokens), set off by a hairline so it reads
+   as a note tied to the items above, not a section heading. */
+.fmenu .fhint { font-size: var(--text-hint); color: var(--muted); border-top: var(--border-width) solid var(--line); margin-top: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-1); }
 /* Disabled menu rows (#421: the head commit in the Explain menu is
    shown but not pickable — explaining from it is an empty range). The
    quiet count doubles as the "latest" hint (no extra label). */
@@ -586,8 +603,15 @@ textarea { min-width: 120px; max-width: 100%; min-height: 40px; max-height: 320p
    control cell spans the full width while the confirm is open. */
 .ci > .frow:has(.uic[data-placement="stack"]:not([data-phase="idle"])){grid-column:1 / -1}
 .cj { border: 0; background: none; text-align: left; padding: 0; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.cj .cw { font: 12.5px var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cj .cw { font: 12.5px/1.5 var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cj .cw .mono{font-family:var(--mono)}
+/* #475: PR state/decision icons + stack badge inline on the meta
+   line, vertically centred with a small gap; empty collapses. The
+   fixed 16px height + unit line-height keep the meta line box at the
+   text leading on badged and badgeless rows alike (rows never
+   reflow between phases, #352). */
+.rowbadges { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; vertical-align: middle; height: 16px; line-height: 1; }
+.rowbadges:empty { display: none; }
 /* Start page (#94): the PR label links out but keeps its quiet meta look. */
 .cw a { color: inherit; text-decoration: none; }
 .cw a:hover, .cw a:focus-visible { text-decoration: underline; }
@@ -600,11 +624,20 @@ textarea { min-width: 120px; max-width: 100%; min-height: 40px; max-height: 320p
 .cj .cx2 { font-size: var(--text-md); color: var(--text-primary); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ci textarea { min-width: 120px; max-width: 100%; max-height: 240px; grid-column: 1 / -1; border: var(--border-width) solid var(--field-border); border-radius: var(--radius-4); font: 12.5px/1.4 var(--sans); padding: 5px; resize: vertical; min-height: 56px; background: var(--field-surface); color: var(--ink); }
 .prtag { font-size: 10.5px; color: var(--note); border: 1px solid var(--note); border-radius: var(--radius-pill); padding: 0 6px; white-space: nowrap; }
+/* Issue #475 (polish): the brief source pane is a plain PRs header
+   over the shared ChangeRows (grouped by repo) — no tab switcher, no
+   Files list. var(--space-4) under the header and on both row edges:
+   the pane itself has no side padding, so text and action both sit
+   var(--space-4) inside the pane borders, aligned with the header.
+   Repo headings keep their real case (owner/name is an identifier). */
+.brief-pane-head { padding: var(--space-3) var(--space-4); font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--ink); }
+.brief-pane { display: flex; flex-direction: column; padding: var(--space-4) 0 40px; min-width: 0; }
+.brief-pane .ci { padding-left: var(--space-4); padding-right: var(--space-4); }
+.brief-pane-group + .brief-pane-group { margin-top: var(--space-4); }
+.brief-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin: 0 0 var(--space-1); padding: 0 var(--space-4); font-size: var(--text-xs); font-weight: var(--weight-semibold); letter-spacing: .04em; color: var(--muted); overflow-wrap: anywhere; }
 /* Issue #368: every hunk-header chip sits off the diff stat (and each
    other) with the same gap — one rule for all header chips. */
 .hh .hl2 > .prtag, .hh .hl2 > .ptag { margin-left: 6px; }
-.cmenu .obbox { border-top: var(--border-width) solid var(--line); padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
-.cmenu .obmd { margin: 0; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 11.5px/1.5 var(--mono); background: var(--sunk); border-radius: var(--radius-4); padding: 8px; color: var(--ink); }
 /* Suggested open questions (issue #181): quiet tag telling them apart
    from finding suggestions. */
 .qtag { font-size: 10.5px; color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-pill); padding: 0 6px; white-space: nowrap; }
@@ -963,6 +996,42 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
 .ci[data-testid^="session-"] .uic-idlehold { opacity: 0; transition: opacity .15s; }
 .ci[data-testid^="session-"]:hover .uic-idlehold, .ci[data-testid^="session-"]:focus-within .uic-idlehold { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .ci[data-testid^="session-"] .uic-idlehold { transition: none; } }
+/* #474 PR-row action cell: [main action][caret slot] ONLY, so tags,
+   buttons and carets line up vertically across rows (#475: the stack
+   badge and PR badges moved inline onto the meta line — `.rowbadges`
+   above — leaving no blank gap left of the hidden action at rest).
+   The main action is ONE tight bordered
+   split button (`.splitbtn`: Build guide half + 24px chevron half,
+   flush with a 1px divider, rounded OUTER corners only, sm-control
+   height) when the Design brief flag is on, and the same bordered
+   secondary sm button alone when it is off — same height, border,
+   surface and font size. On reviewed (and Building…) rows the
+   chevron is its own compact bordered button in a 24px slot reserved
+   whenever the flag is on (plus 2px here, for ~6px total after the
+   review tag), so the tag never jumps on hover and the chevron's
+   right edge is flush with the split button's right edge on
+   unreviewed rows; every row's rightmost control shares that one
+   right edge. The tag and Building… are always visible; only the
+   Build guide button (plain or split) and the standalone chevron
+   hide until hover or focus (always visible on touch). Split-half
+   focus rings draw INSIDE the outer border (the wrapper clips
+   overflow). The caret menu item matches the button font size
+   (`.caret-menu`). The 24px chevron segment/slot is measured for the
+   16px `down` icon: changing the icon must re-measure. */
+.action-cell .slot-main { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; flex: none; }
+.action-cell .splitbtn { display: inline-flex; align-items: stretch; height: var(--control-sm); box-sizing: border-box; border: var(--border-width) solid var(--line); border-radius: var(--radius-control); overflow: hidden; background: var(--surface); flex: none; }
+.action-cell .splitbtn .ui-btn { height: 100%; border: 0; border-radius: 0; background: transparent; }
+.action-cell .splitbtn .ui-btn:hover { background: var(--sunk); }
+.action-cell .splitbtn .splitbtn-caret { width: 24px; padding: 0; border-left: var(--border-width) solid var(--line); }
+.action-cell .splitbtn .splitbtn-caret[aria-expanded="true"] { background: var(--sunk); }
+.action-cell .slot-caret { width: 24px; display: inline-flex; justify-content: flex-end; position: relative; margin-left: 2px; flex: none; }
+.action-cell .caretbtn { width: 24px; padding: 0; }
+.action-cell .splitbtn .ui-btn:focus-visible, .action-cell .slot-caret .ui-btn:focus-visible { outline-offset: calc(-1 * var(--focus-offset, 2px)); }
+.caret-menu button { font-size: var(--text-xs); }
+.ci[data-testid^="change-"] .uic-idlehold { opacity: 0; transition: opacity .15s; }
+.ci[data-testid^="change-"]:hover .uic-idlehold, .ci[data-testid^="change-"]:focus-within .uic-idlehold { opacity: 1; }
+@media (hover: none) { .ci[data-testid^="change-"] .uic-idlehold { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ci[data-testid^="change-"] .uic-idlehold { transition: none; } }
 /* #352: the Reviews progress line is always exactly one line (long
    failure text truncates with an ellipsis; the review page carries the
    full error), so rows never change height between phases. The 4px top
@@ -1001,7 +1070,11 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
    6px gap (past the 4px focus ring) always holds. The row wraps instead
    of overflowing at narrow widths. */
 .prblock-tools .author-combo { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--space-2); height: var(--control-md); border: var(--border-width) solid var(--field-border); border-radius: var(--radius-control); padding: 0 var(--space-2) 0 var(--space-3); background: var(--field-surface); color: var(--ink); font: var(--text-sm) var(--sans); cursor: text; }
-.prblock-tools .author-combo > input { flex: 1 1 auto; min-width: 0; width: 100%; border: 0; background: none; padding: 0; font: inherit; color: inherit; outline: none; }
+/* The combobox is the select's editable twin: its text field must not
+   draw a second field box inside the combo's own border. The generic
+   `input:not(...)` field rule above wins on specificity through its
+   three :nots, so this selector names the element and role outright. */
+div.prblock-tools .author-combo > input[role="combobox"] { flex: 1 1 auto; min-width: 0; width: 100%; border: 0; background: none; padding: 0; font: inherit; color: inherit; outline: none; }
 .prblock-tools .author-combo > input::placeholder { color: var(--field-placeholder); }
 .prblock-tools .author-combo:focus-within { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
 .prblock-tools .author-combo > button { display: inline-flex; flex: none; align-items: center; justify-content: center; background: none; border: 0; padding: 0; margin: 0; color: var(--text-muted); cursor: pointer; }
@@ -1016,7 +1089,7 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 #page .ui-card { margin: 14px 0; position: relative; padding: var(--pad-card); }
 #page .ui-card.child { padding: 8px 14px; }
-.chead { display: flex; align-items: center; gap: 4px; margin-left: -10px; }
+.chead { display: flex; align-items: center; gap: 4px; margin-left: -10px; position: relative; }
 .chead h2.ct { font-family: var(--serif); font-size: var(--text-card-title); font-weight: 600; margin: 0; text-wrap: balance; flex: 1; min-width: 0; }
 .ui-card.collapsed { padding-block: 8px; }
 .ui-card.collapsed h2.ct { font-size: 18px; }
@@ -1076,7 +1149,26 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
    (never beside the text), so the first line always uses the full
    width. It stays out of flow, so hover reveals it with no layout
    shift, and opacity-only hiding keeps keyboard focus reachable. */
-.chead .ctl { margin: 0; padding: 0; border: 0; opacity: 0; transition: opacity .15s; }
+.chead .ctl { margin: 0; padding: 1px 3px; opacity: 0; pointer-events: none; transition: opacity .15s;
+  /* #479: out of flow, like the #457 reply bar below — the hidden actions
+     reserve no width beside the title, so the heading wraps using the
+     full row width (at a 477px guide the reserved ~100px squeezed short
+     headings like “The problem” onto two lines). Opacity-only hiding
+     keeps keyboard focus reachable; hover/focus-within reveals it.
+     #479 regression fix: the actions must still receive pointer events
+     while hidden (`.chead .ctl .ib` below). The heading box spans the
+     full row under the out-of-flow actions, so with the whole bar inert
+     the heading intercepted its clicks/tooltips: a pointer arriving
+     directly at an action never got the button's mouseover (no tooltip),
+     and a click that hit-tests before moving the mouse (automation,
+     switch devices) deadlocked on the heading. The gaps between buttons
+     still pass through to the heading. The bar floats above the heading
+     (z-index + transform stacking context) with the #457 chip backing —
+     surface matching the raised card — so heading text running under
+     the revealed actions stays readable instead of showing through. */
+  position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 1;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-8);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.08); }
 .spike-thread .spike-reply > .ctl {
   /* Issue #457: the bar floats ABOVE the first line, in the gap between
      messages (overlapping the gap or the question's bottom margin) —
@@ -1104,8 +1196,9 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.08);
   z-index: 1;
 }
-/* Only card toolbars keep the 32px buttons. */
-.chead .ctl .ib { width: 32px; height: 32px; }
+/* Only card toolbars keep the 32px buttons. They keep pointer events
+   while the bar is hidden — see `.chead .ctl` above (#479 regression). */
+.chead .ctl .ib { width: 32px; height: 32px; pointer-events: auto; }
 .ui-card:hover .chead .ctl, .ui-card:focus-within .chead .ctl,
 /* Issue #457: a tap on the reply pins its bar (`.pin-bar`, toggled in
    ThreadView); `:active` covers the press itself. While a control holds
@@ -1291,30 +1384,6 @@ mark.anc.on { outline: 2px solid var(--note); }
    small mono heading. Markdown still renders inside the clamp; long
    words and code wrap or clip there, never widening the menu. The
    background is the row hover (`.ci:hover`), like the other menu rows. */
-.cmenu .ghgroup { display: block; font: 11px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 6px 0; }
-/* The section heading is a button: hidden shows them again; while shown
-   its chevron folds the section. Same size as the menu's hint text. */
-.cmenu .ghhead { display: flex; align-items: center; gap: 4px; width: 100%; border: 0; background: none; padding: 2px 6px; margin: 6px 0 2px; text-align: left; font-size: 12px; color: var(--muted); cursor: pointer; border-radius: var(--radius-6); }
-.cmenu .ghhead:hover { background: var(--sunk); }
-/* Issue #226 hierarchy: section heading (strong) → group heading such as
-   a file (secondary) → entry meta (tertiary, small, via .ui-row-meta) →
-   entry text (body size, clamped to two lines, via .ui-row-primary). */
-.cmenu section[data-cmsec] { display: flex; flex-direction: column; gap: 2px; }
-.cmenu section[data-cmsec] + section[data-cmsec] { border-top: 2px solid var(--line); padding-top: 4px; }
-.cmenu .cmsec-head { display: flex; align-items: center; gap: 6px; padding: 2px 6px; font-size: var(--text-lg); color: var(--text-primary); }
-.cmenu .cmsec-head strong { font-weight: var(--weight-bold); }
-.cmenu button.cmsec-head { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; border-radius: var(--radius-6); }
-.cmenu button.cmsec-head:hover { background: var(--sunk); }
-.cmenu .cmgroup { display: block; font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 6px 0; }
-.cmenu .ui-row[data-cjump], .cmenu .ui-row[data-ghjump] { cursor: pointer; }
-.cmenu .ui-row-primary { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: var(--text-md); color: var(--text-primary); font-weight: var(--weight-normal); overflow: hidden; }
-.cmenu .ui-row-primary .ghmenu { overflow-wrap: anywhere; }
-.cmenu .ui-row-primary .ghmenu p { margin: 0; }
-.cmenu .ui-row-primary .ghmenu pre, .cmenu .ui-row-primary .ghmenu code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.cmenu .ui-row-primary .ghmenu img, .cmenu .ui-row-primary .ghmenu table { max-width: 100%; }
-.cmenu .ui-row-primary .ghmenu * { max-width: 100%; box-sizing: border-box; }
-.cmenu .cm-entry { display: flex; flex-direction: column; gap: 4px; border-top: var(--border-width) solid var(--line); padding: 4px 0; }
-.cmenu .cm-entry textarea { min-width: 120px; max-width: 100%; max-height: 240px; border: var(--border-width) solid var(--field-border); border-radius: var(--radius-4); font: 12.5px/1.4 var(--sans); padding: 5px; resize: vertical; min-height: 56px; background: var(--field-surface); color: var(--ink); }
 .cj .cx2.ghmenu { overflow-wrap: anywhere; }
 .cj .cx2.ghmenu p { margin: 0; }
 .cj .cx2.ghmenu pre, .cj .cx2.ghmenu code { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1607,11 +1676,28 @@ pre.code .a { color: var(--add-ink); } pre.code .d { color: var(--del-ink); }
 .pv .q { color: var(--note); font-style: italic; font-size: 11.5px; }
 #pop ul { margin: 0; padding-left: 16px; }
 #tip { position: fixed; z-index: 40; background: var(--bg-selbar); color: var(--text-selbar); font-size: var(--text-xs); padding: var(--space-1) var(--space-2); border-radius: var(--radius-5); pointer-events: none; white-space: nowrap; }
-#submitSlot { position: relative; }
-.submit { position: absolute; right: 0; top: calc(100% + 6px); width: min(420px, calc(100vw - 24px)); background: var(--popover-surface); border: var(--border-width) solid var(--popover-border); border-radius: var(--popover-radius); box-shadow: var(--popover-shadow); padding: var(--space-4); z-index: 30; display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-md); }
-.submit ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow: auto; }
-.submit .cw { font: 11px var(--mono); color: var(--accent); }
-.submit .submit-entry { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); margin-top: 2px; }
+/* Submit tab (issue #466): one comment box (the review body) over the
+   compact pending-inline list, then the dropdown action. No nested
+   section title — the tab *is* the section. */
+.submitbox { background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius-8); padding: 14px 16px; margin: 14px 16px; }
+.submitbox textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; background: var(--field-surface); color: var(--ink); border: 1px solid var(--field-border); border-radius: var(--radius-6); padding: 8px 10px; min-height: 88px; resize: vertical; }
+.submitbox .banner { border-radius: var(--radius-6); padding: 10px 12px; font-size: 13.5px; display: flex; gap: 8px; align-items: flex-start; margin: 0 0 14px; }
+.submitbox .banner.ok { background: var(--add); color: var(--add-ink); }
+.submitbox .banner.err { background: var(--del); color: var(--del-ink); }
+.submitbox .banner .ic, .submitbox .banner .spin { flex: none; margin-top: 1px; }
+.submitbox .ob-item { display: flex; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: var(--radius-6); padding: 8px 10px; background: var(--surface); margin-top: 8px; cursor: pointer; }
+.submitbox .ob-item .file { font: 11.5px var(--mono); color: var(--accent); white-space: nowrap; background: var(--accent-soft); border-radius: var(--radius-4); padding: 2px 6px; flex: none; }
+.submitbox .ob-item .txt { font-size: 13.5px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.submitbox .ob-item .ib { flex: none; }
+.submitbox .dropwrap { position: relative; display: inline-block; }
+.submitbox .inlinenote { margin: 6px 0 0; font-size: var(--text-hint); color: var(--muted); }
+.submitbox .banner a.extlink { color: var(--accent); text-decoration: none; white-space: nowrap; }
+.submitbox .banner a.extlink:hover { text-decoration: underline; }
+/* Review bar Submit link (issue #466): icon + pending count, fixed width
+   so Guide|Source never shifts when the count appears or disappears. */
+.rbar .racount { width: 56px; height: var(--control-sm); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 1px solid transparent; background: none; border-radius: var(--radius-6); color: var(--accent); padding: 0; font-size: var(--text-sm); }
+.rbar .racount:hover { background: var(--sunk); }
+.rbar .racount .mono { font-family: var(--mono); font-size: 12px; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--bg-selbar); color: var(--text-selbar); padding: 7px 14px; border-radius: var(--radius-8); font-size: 13px; z-index: 40; max-width: calc(100vw - 32px); }
 /* Explain terms (#418): picked-term marks and the in-card tray. Marks
    read as a soft accent wash (anchors keep the note tone). The tray is

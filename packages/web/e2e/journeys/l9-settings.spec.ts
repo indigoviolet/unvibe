@@ -1,4 +1,4 @@
-// covers: settings and system — limits, tabs and deep links, prompts, doctor, appearance, repos, release notes, update rollback; start-page rows and PR badges
+// covers: settings and system — limits, tabs and deep links, prompts, doctor, appearance, repos, release notes, update rollback, version-channel icon and switch toasts (#472); start-page rows and PR badges
 /**
  * L9 — Settings and system (#363 package D).
  *
@@ -47,7 +47,9 @@
  * reviews refused inline; Cancel-first reset); #196 (theme persists
  * server-side, applied before first paint, light/dark separate);
  * #330 (per-channel notes, plain-text issue text); #36 (failed-switch
- * rollback UI copy — mock-only by design); #238 (Documents next to
+ * rollback, now an error toast — mock-only by design); #472
+ * (data-reset icon in the row, switch wait and errors as toasts, no
+ * debug pill); #238 (Documents next to
  * Unvibe in the top bar); #249/#230 (summary API carries stored gh
  * state).
  *
@@ -215,7 +217,7 @@ test.describe("L9 settings CRUD", () => {
     // packages/shared/src/prompts.ts. #349 removed the two
     // second-opinion templates and added persona_card (16 + 1 = 17);
     // concept_stub was removed with the stub job (#216); update_pass
-    // became explain_pass in #413.
+    // became explain_pass in #413; #475 adds brief.
     const expectedTemplates = [
       "instructions",
       "reader",
@@ -233,6 +235,7 @@ test.describe("L9 settings CRUD", () => {
       "explain_pass",
       "consolidate",
       "persona_card",
+      "brief",
     ];
     await expect(page.locator('[data-testid^="prompt-"]')).toHaveCount(expectedTemplates.length);
     for (const name of expectedTemplates) {
@@ -879,6 +882,88 @@ test.describe("L9 release notes", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Version channels (#472): data-reset icon, switch toasts, no debug pill.
+// The staged channels carry a debug row and a format-changing preview, so
+// the icon, the one-line rows and the absent pill assert against the real
+// service. The real service 409s every switch from a source checkout by
+// design (L7 asserts the refusal); that refusal doubles as the error-toast
+// path. Fake channels only, no network.
+// ---------------------------------------------------------------------------
+
+test.describe("L9 version channels (#472)", () => {
+  let dataDir = "";
+  let svc: RunningService | null = null;
+
+  test.beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(os.tmpdir(), "unvibe-l9v-data-"));
+    // Stamp the data format: a seeded dir without it reads as pre-format
+    // data and the service shows the reset notice instead.
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(path.join(dataDir, "unvibe.db"));
+    db.exec("PRAGMA user_version = 14");
+    db.close();
+    mkdirSync(path.join(dataDir, "update"), { recursive: true });
+    writeFileSync(
+      path.join(dataDir, "update", "fake-channels.json"),
+      JSON.stringify([
+        { ref: "release", kind: "release", version: "0.0.1", commit: "b535a30ccccccc", sourceBranch: null, builtAt: "2026-10-28T00:00:00.000Z", dataFormat: 14 },
+        { ref: "release-debug", kind: "release", version: "0.0.1-debug", commit: "b535a30ccccccc", sourceBranch: null, builtAt: "2026-10-27T00:00:00.000Z", dataFormat: 14 },
+        { ref: "preview/feat-x", kind: "preview", version: "0.0.1-preview.feat-x.abc1234", commit: "abc1234def5678", sourceBranch: "feat/x", builtAt: "2026-10-31T00:00:00.000Z", dataFormat: 13 },
+      ]),
+    );
+    writeFileSync(path.join(dataDir, "update", "current-ref"), "release\n");
+    svc = await startService(dataDir, { agent: "none", extraEnv: { UNVIBE_UPDATER_BACKEND: "fake" }, label: "l9channels" });
+  });
+
+  test.afterAll(async () => {
+    await svc?.stop().catch(() => {});
+    svc = null;
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  async function openVersion(page: import("@playwright/test").Page): Promise<void> {
+    if (!svc) throw new Error("no service");
+    await page.goto(`${svc.origin}/settings?token=${svc.token}`);
+    await expect(page.getByRole("tablist", { name: "Settings sections" })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("tab", { name: "Version" }).click();
+    await expect(page.getByRole("tabpanel", { name: "Version" })).toBeVisible({ timeout: 15_000 });
+    const toggle = page.getByTestId("version-picker-toggle");
+    if (!(await toggle.isChecked())) await toggle.click();
+    await expect(page.locator('[data-testid="update-channel"]')).not.toHaveCount(0, { timeout: 30_000 });
+  }
+
+  test("data-reset icon in the row, no warn line, no debug pill, rows stay one line", async ({ page }) => {
+    await openVersion(page);
+    // The icon carries the full reset text; the old warn line and the
+    // debug pill are gone.
+    const icon = page.getByTestId("update-data-reset-icon");
+    await expect(icon).toHaveAttribute("aria-label", "Needs a data reset (format 14 → 13)", { timeout: 15_000 });
+    await expect(icon).toHaveAttribute("title", "Needs a data reset (format 14 → 13)");
+    await expect(icon).toHaveAttribute("data-ref", "preview/feat-x");
+    await expect(page.getByTestId("update-data-reset-warning")).toHaveCount(0);
+    await expect(page.getByTestId("update-debug")).toHaveCount(0);
+    // The icon lives inside the format-changing row, and every channel
+    // row keeps the same height (no second line anywhere).
+    const feat = page.locator('[data-testid="update-channel"][data-ref="preview/feat-x"]');
+    await expect(feat.getByTestId("update-data-reset-icon")).toBeVisible();
+    await equalHeights(page.locator('[data-testid="update-channel"]'));
+  });
+
+  test("refused switch toasts the error, with no inline status line", async ({ page }) => {
+    await openVersion(page);
+    // The real service refuses switches from a source checkout (409);
+    // the refusal surfaces as an error toast, never as an inline line.
+    const feat = page.locator('[data-testid="update-channel"][data-ref="preview/feat-x"]');
+    await feat.getByRole("button", { name: "Switch to preview/feat-x" }).click();
+    await page.getByRole("button", { name: "Confirm switch" }).click();
+    const toast = page.locator("#toast");
+    await expect(toast).toContainText("switching only works when Unvibe was installed with npm", { timeout: 30_000 });
+    await expect(page.getByTestId("update-switching")).toHaveCount(0);
+    await expect(page.getByTestId("update-switch-error")).toHaveCount(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Mock-mode: failed-switch rollback (update-picker) + reload-everything.
 // The real service refuses every switch from a source checkout with 409
 // by design (L7 asserts the refusal), so the switching/rollback UI is
@@ -895,7 +980,7 @@ test.describe("L9 mock-only update rollback (update-picker)", () => {
     await expect(page.getByRole("tabpanel", { name: "Version" })).toBeVisible();
   });
 
-  test("failed switch rolls back with a reason and stays on release", async ({ page }) => {
+  test("failed switch toasts the wait, then the rollback reason, and stays on release", async ({ page }) => {
     await page.getByTestId("version-picker-toggle").click();
     await expect(page.getByTestId("version-picker-toggle")).toBeChecked();
     await expect(page.locator('[data-testid="update-channel"]')).not.toHaveCount(0);
@@ -905,7 +990,13 @@ test.describe("L9 mock-only update rollback (update-picker)", () => {
     const feat = page.locator('[data-testid="update-channel"][data-ref="preview/feat-x"]');
     await feat.getByRole("button", { name: "Switch to preview/feat-x" }).click();
     await page.getByRole("button", { name: "Confirm switch" }).click();
-    await expect(page.getByTestId("update-switching")).toBeVisible();
+    // #472: the wait is a sticky toast, not an inline status line; the
+    // rollback reason replaces it with an error toast.
+    const toast = page.locator("#toast");
+    await expect(toast).toContainText("Switching to preview/feat-x… The service is restarting.", { timeout: 30_000 });
+    await expect(page.getByTestId("update-switching")).toHaveCount(0);
+    await expect(page.getByTestId("update-switch-error")).toHaveCount(0);
+    await expect(toast).toContainText("restored the pre-switch backup", { timeout: 30_000 });
     await expect(page.getByTestId("update-outcome")).toContainText("Rolled back to release", { timeout: 30_000 });
     await expect(page.locator('[data-testid="update-channel"][data-ref="release"]').getByTestId("update-current")).toBeVisible();
     await expect(page.getByTestId("preview-badge")).toHaveCount(0);

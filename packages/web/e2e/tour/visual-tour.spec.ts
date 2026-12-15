@@ -43,7 +43,7 @@ import { cpuThrottleFromEnv } from "../cpu-throttle.js";
 import { SERVICE_ENTRY, startService, type RunningService } from "../service-harness.js";
 import { checkLayout } from "../layout-check.js";
 import { fullMatrix, tourCombos } from "../tour-matrix.js";
-import {createScratchReview as createJourneyReview, createSeededDemoReview, git as journeyGit, makeEofFile, makeGapRepo, makeScratchRepo, realGitPath, stampDataFormat, writeFakeGh, writeFakeGhTour, writeFakeGitOffline, writeFakeShell, fakeServicePath} from "../journeys/journey-helpers.js";
+import {createScratchReview as createJourneyReview, createSeededDemoReview, git as journeyGit, makeEofFile, makeGapRepo, makeScratchRepo, readSeedVersionFiles, realGitPath, seedTourSecondVersion, stampDataFormat, writeFakeGh, writeFakeGhTour, writeFakeGitOffline, writeFakeShell, fakeServicePath} from "../journeys/journey-helpers.js";
 
 const exec = promisify(execFile);
 const SHOTS = fileURLToPath(new URL("../../visual-tour", import.meta.url));
@@ -115,7 +115,7 @@ test.beforeAll(async () => {
   });
   // Issue #422: the documents tour scenes need the Markdown-docs gate on.
   await apiJson(svc.origin, svc.token, "PUT", "/api/settings", {
-    experimental: { explainTerms: false, markdownDocs: true },
+    experimental: { explainTerms: false, markdownDocs: true, designBrief: false },
   });
   reviewId = await createTourReview();
 });
@@ -1317,21 +1317,23 @@ test.describe("visual tour passes", () => {
     await stepChecks(page, "file-tree");
     await shot(page, "file-tree", suffix, "connection.py");
 
-    // Comments menu, Comments tab: This review and On GitHub (#226, #236).
-    await page.getByRole("button", { name: /Comments/ }).first().click();
-    await expect(page.locator('.cmenu [data-cmtab="comments"]')).toBeVisible();
-    await expect(page.locator('.cmenu [data-cmsec="review"]')).toContainText("This review");
-    await expect(page.locator('.cmenu [data-cmsec="github"]')).toContainText("On GitHub");
-    await expect(page.locator('.cmenu [data-cmsec="outbox"]')).toHaveCount(0);
-    await stepChecks(page, "menu-comments");
-    await shot(page, "menu-comments", suffix, "On GitHub");
-    await page.keyboard.press("Escape");
+    // Submit tab (#466, replacing the old Comments menu + Outbox):
+    // box, then the compact pending-inline list.
+    await page.getByRole("button", { name: "Open the Submit tab" }).click();
+    await expect(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.locator("#submit textarea")).toBeVisible({ timeout: 15_000 });
+    await stepChecks(page, "submit-tab");
+    await shot(page, "submit-tab", suffix, "Submit review");
 
-    // Outbox section with the Markdown export box (#223): write a fresh
-    // comment on a visible diff line (deterministic: earlier steps close
-    // every thread they open, and seeded threads may sit in folded
-    // hunks), mark it, then open the menu — This review, Outbox (with
-    // drafts + Copy box) and On GitHub all populated.
+    // Pending inline thread: write a fresh comment on a visible diff
+    // line (deterministic: earlier steps close every thread they open,
+    // and seeded threads may sit in folded hunks). Fresh comments start
+    // in the Outbox, so the Submit tab lists it with a count.
+    // Back on the Diff tab: the Submit tab unmounts the diff.
+    await page.locator('#right [role="tab"]').getByText("Diff").click();
     const connLine = page.locator('[id="F-src-urllib3-connection.py"] td.n.new').first();
     await expect(connLine).toBeVisible({ timeout: 15_000 });
     await connLine.click();
@@ -1343,15 +1345,12 @@ test.describe("visual tour passes", () => {
     await expect(outboxThread).toBeVisible({ timeout: 30_000 });
     const inOutbox = outboxThread.getByRole("button", { name: "Remove from the Outbox" });
     await expect(inOutbox, "fresh comment threads start in the Outbox").toBeVisible({ timeout: 15_000 });
-    await page.getByRole("button", { name: /Comments/ }).first().click();
-    await page.locator('.cmenu [data-cmtab="outbox"]').click();
-    await expect(page.locator(".cmenu [data-outbox-md]")).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator('.cmenu [data-cmsec="outbox"]')).not.toContainText("Nothing in the Outbox yet.");
-    await expect(page.locator('.cmenu [data-cmsec="review"]')).toHaveCount(0);
-    await expect(page.locator('.cmenu [data-cmsec="github"]')).toHaveCount(0);
-    await stepChecks(page, "menu-outbox");
-    await shot(page, "menu-outbox", suffix, "Copy");
-    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Open the Submit tab" }).click();
+    const submitRow = page.locator("#submit .ob-item", { hasText: "Tour outbox probe." });
+    await expect(submitRow).toBeVisible({ timeout: 10_000 });
+    await expect(submitRow.locator(".file")).toContainText("connection.py:");
+    await stepChecks(page, "submit-list");
+    await shot(page, "submit-list", suffix, "connection.py");
 
     // Debug page (#194): job timings in local time with durations.
     await page.goto(`${svc!.origin}/review/${reviewId}/debug?token=${svc.token}`);
@@ -1952,11 +1951,15 @@ test.describe("visual tour hide-level selector (#325)", () => {
     try {
       const row = db.prepare("SELECT snapshot FROM review_snapshots WHERE review_id = ?").get(review325) as { snapshot: string };
       const snap = JSON.parse(row.snapshot) as {
-        files: { path: string; hunks: { contentHash: string }[] }[];
+        version: { n: number };
         hunkStates: { contentHash: string; score?: string }[];
       };
+      // Issue #469: the stored row carries no files (#454 split — they
+      // live in review_version_files), so the scores below resolve
+      // hunk hashes through the service-owned version-files loader.
+      const files = readSeedVersionFiles(data325, review325, snap.version.n);
       const byHash = new Map(snap.hunkStates.map((s) => [s.contentHash, s]));
-      for (const f of snap.files) {
+      for (const f of files) {
         f.hunks.forEach((h, i) => {
           const entry = byHash.get(h.contentHash) ?? { contentHash: h.contentHash };
           entry.score = scores[`${f.path}:${i}`];
@@ -2753,16 +2756,13 @@ test("visual tour document review (#222)", async ({ page }) => {
     await checkLayout(page, "document-citation");
     await shot(page, "document-citation", "1440-light", "second repo");
 
-    // The document comment on the Outbox tab (#223, #226, #236), with
-    // its export box — and no GitHub side on a document, either tab.
-    await page.getByRole("button", { name: /Comments/ }).first().click();
-    await expect(page.locator('.cmenu [data-cmsec="github"]')).toHaveCount(0);
-    await page.locator('.cmenu [data-cmtab="outbox"]').click();
-    await expect(page.locator('.cmenu [data-cmsec="github"]')).toHaveCount(0);
-    await expect(page.locator("[data-outbox-md]")).toContainText("## Design note › p5", { timeout: 15_000 });
-    await stepChecks(page, "document-outbox");
-    await shot(page, "document-outbox", "1440-light", "Please expand this part.");
-    await page.keyboard.press("Escape");
+    // Document reviews carry no Submit UI (issue #466 removed the old
+    // Comments menu and its Outbox tab with the export box): no Submit
+    // link in the bar, no Submit tab in the pane. The comment stays
+    // visible in place.
+    await expect(page.getByRole("button", { name: "Open the Submit tab" })).toHaveCount(0);
+    await expect(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveCount(0);
+    await expect(page.locator("#C-document .ithread", { hasText: "Please expand this part." }).first()).toBeVisible();
   } finally {
     rmSync(repoDir, { recursive: true, force: true });
     rmSync(repo2Dir, { recursive: true, force: true });
@@ -3179,6 +3179,7 @@ test.describe("visual tour file tab (#81)", () => {
         annotations: unknown[];
         pipeline?: { stages: Record<string, string> };
         ingest?: { status: string };
+        review: { prNumber: number | null };
       };
       // Mark the ingest ready and every stage done: a snapshot still
       // saying "loading" is re-ingested on boot, which would replace
@@ -3242,14 +3243,13 @@ test.describe("visual tour file tab (#81)", () => {
           post: true,
         },
       ];
+      // PR number for the Submit tab (see below).
+      snap.review.prNumber = 7;
       db.prepare("UPDATE review_snapshots SET rev = ?, snapshot = ? WHERE review_id = ?").run(
         row.rev + 1,
         JSON.stringify(snap),
         ftReview,
       );
-      // Give the review a PR number so the Submit preview lists the
-      // comments instead of the no-PR notice (preview is read-only;
-      // nothing posts).
       db.prepare("UPDATE reviews SET pr_number = 7 WHERE id = ?").run(ftReview);
       stampDataFormat(db);
     } finally {
@@ -3303,18 +3303,18 @@ test.describe("visual tour file tab (#81)", () => {
       await stepChecks(page, "file-tabs");
       await shot(page, "file-tabs", suffix, "other.py");
 
-      // Submit preview: the file-tab comment sits in the review body
-      // with its permalink.
-      await page.locator("[data-submit]").click();
-      const panel = page.locator(".submit");
-      await expect(panel).toBeVisible({ timeout: 30_000 });
-      await expect(panel).toContainText("goes in the review body", { timeout: 30_000 });
-      await expect(panel).toContainText("github.com/local/", { timeout: 30_000 });
-      await expect(panel).toContainText("beta = 2", { timeout: 30_000 });
-      await expect(panel).toContainText("Is beta still the right default?", { timeout: 30_000 });
-      await expect(panel).toContainText("Submit as author", { timeout: 30_000 });
+      // Submit tab (#466): the file-tab comment is general, so it
+      // posts in the review body unseen — the inline list stays empty,
+      // but the pending thread still enables Submit.
+      await page.getByRole("button", { name: "Open the Submit tab" }).click();
+      await expect(page.locator('#right [role="tab"]', { hasText: /^Submit/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(page.locator("#submit .ob-item")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Submit review" })).toBeEnabled();
       await stepChecks(page, "file-submit");
-      await shot(page, "file-submit", suffix, "review body");
+      await shot(page, "file-submit", suffix, "Submit review");
     });
   }
 });
@@ -3754,7 +3754,7 @@ test.describe("data reset notice tour (#311)", () => {
       await expect(page.getByTestId("data-format-notice")).toBeVisible({ timeout: 30_000 });
       await page.evaluate(() => document.fonts.ready).catch(() => {});
       await checkLayout(page, "data-reset-notice");
-      await shot(page, "data-reset-notice", combo.name, "This version can't read your existing reviews");
+      await shot(page, "data-reset-notice", combo.name, "Reset needed");
     });
   }
 });
@@ -3886,16 +3886,18 @@ test.describe("visual tour version + access confirms (#346)", () => {
       // Idle: releases only, no warn line yet.
       await checkLayout(page, "version-row-idle");
       await shot(page, "version-row-idle", suffix, "release");
-      // Previews on: the format-changing row gets its one short warn line.
+      // Previews on: the format-changing row gets the reset icon in its
+      // row (one line, full text in title/aria-label).
       const toggle = page.getByTestId("version-picker-toggle");
       if (!(await toggle.isChecked())) {
         await toggle.click();
         await expect(toggle).toBeChecked({ timeout: 15_000 });
       }
-      const warn = page.locator('[data-testid="update-data-reset-warning"][data-ref="preview/feat-x"]');
-      await expect(warn).toContainText("Needs a data reset (format 1 → 2)", { timeout: 15_000 });
-      await checkLayout(page, "version-row-reset-warn");
-      await shot(page, "version-row-reset-warn", suffix, "Needs a data reset");
+      const resetIcon = page.locator('[data-testid="update-data-reset-icon"][data-ref="preview/feat-x"]');
+      await expect(resetIcon).toHaveAttribute("aria-label", "Needs a data reset (format 1 → 2)", { timeout: 15_000 });
+      await expect(page.getByTestId("update-data-reset-warning")).toHaveCount(0);
+      await checkLayout(page, "version-row-reset-icon");
+      await shot(page, "version-row-reset-icon", suffix, "preview/feat-x");
       // Confirming: the pill, settled (mid-fade reads see-through).
       const feat = page.locator('[data-testid="update-channel"][data-ref="preview/feat-x"]');
       await feat.getByRole("button", { name: "Switch to preview/feat-x" }).click();
@@ -3943,7 +3945,6 @@ test.describe("since-B tour (#351)", () => {
         | undefined;
       if (!row?.snapshot) throw new Error("seeded tour-351 review has no snapshot");
       const snap = JSON.parse(row.snapshot) as {
-        files: { path: string; fileKey: string; hunks: { contentHash: string }[] }[];
         pages: { id: string; cards: { id: string; addenda?: unknown[] }[] }[];
         hunkStates: { contentHash: string; plotline?: string }[];
         plotlines?: unknown;
@@ -3951,8 +3952,11 @@ test.describe("since-B tour (#351)", () => {
         version: { n: number; headSha: string; mergeBaseSha: string; baseRef: string; fetchedAt: number };
         [key: string]: unknown;
       };
+      // Issue #469: hunk hashes come from the version files (#454
+      // split) — the stored row's `files` is always empty.
+      const seedFiles = readSeedVersionFiles(data351, review351, snap.version.n);
       const hid = (filePath: string, index: number): string => {
-        const f = snap.files.find((x) => x.path === filePath);
+        const f = seedFiles.find((x) => x.path === filePath);
         if (!f || !f.hunks[index]) throw new Error(`no hunk ${index} in ${filePath}`);
         return `h:${f.fileKey}:${f.hunks[index].contentHash}`;
       };
@@ -3974,6 +3978,9 @@ test.describe("since-B tour (#351)", () => {
       snap.review.versions = [v1, v2];
       snap.review.currentVersion = 2;
       snap.version = v2;
+      // Issue #469: mirror the synthetic v1/v2 rows into the split
+      // tables (#454) — versions rows, v2's files, empty v1 files.
+      seedTourSecondVersion({ dataDir: data351, reviewId: review351, v1, v2, v2Files: seedFiles });
       snap.sinceBaseline = { kind: "version", version: 1 };
       snap.sinceHunks = { added: [addedId], changed: [changedId] };
       const para = (id: string, text: string, citations: string[]): unknown => ({
@@ -4166,7 +4173,6 @@ test.describe("since-commit tour (#351 step 2)", () => {
         | undefined;
       if (!row?.snapshot) throw new Error("seeded tour-352 review has no snapshot");
       const snap = JSON.parse(row.snapshot) as {
-        files: { path: string; fileKey: string; hunks: { contentHash: string }[] }[];
         pages: { id: string; cards: { id: string; addenda?: unknown[] }[] }[];
         hunkStates: { contentHash: string; plotline?: string }[];
         plotlines?: unknown;
@@ -4174,8 +4180,11 @@ test.describe("since-commit tour (#351 step 2)", () => {
         version: { n: number; headSha: string; mergeBaseSha: string; baseRef: string; fetchedAt: number };
         [key: string]: unknown;
       };
+      // Issue #469: hunk hashes come from the version files (#454
+      // split) — the stored row's `files` is always empty.
+      const seedFiles = readSeedVersionFiles(data352, review352, snap.version.n);
       const hid = (filePath: string, index: number): string => {
-        const f = snap.files.find((x) => x.path === filePath);
+        const f = seedFiles.find((x) => x.path === filePath);
         if (!f || !f.hunks[index]) throw new Error(`no hunk ${index} in ${filePath}`);
         return `h:${f.fileKey}:${f.hunks[index].contentHash}`;
       };
@@ -4194,6 +4203,9 @@ test.describe("since-commit tour (#351 step 2)", () => {
       snap.review.versions = [v1, v2];
       snap.review.currentVersion = 2;
       snap.version = v2;
+      // Issue #469: mirror the synthetic v1/v2 rows into the split
+      // tables (#454) — versions rows, v2's files, empty v1 files.
+      seedTourSecondVersion({ dataDir: data352, reviewId: review352, v1, v2, v2Files: seedFiles });
       snap.commits = [{ sha: commit352, subject: "Rework beta and add gamma", body: "", committedAt: now - 3600_000, files: [], hunks: [] }];
       snap.sinceBaseline = { kind: "commit", sha: commit352 };
       snap.sinceHunks = { added: [addedId], changed: [changedId] };
@@ -4465,13 +4477,18 @@ echo "fake gh: unexpected call: $*" >&2; exit 1
           | undefined;
         if (!row?.snapshot) throw new Error("tour offer review has no snapshot");
         const snap = JSON.parse(row.snapshot) as {
-          files: { fileKey: string; hunks: { contentHash: string }[] }[];
+          version: { n: number };
           sinceBaseline?: unknown;
           sinceHunks?: unknown;
           sinceSection?: unknown;
           pages?: unknown;
         };
-        const hid = `h:${snap.files[0].fileKey}:${snap.files[0].hunks[0].contentHash}`;
+        // Issue #469: the stored row carries no files (#454 split);
+        // the hunk id cites the current version's version files.
+        const offerFiles = readSeedVersionFiles(dataO, revGone, snap.version.n);
+        const first = offerFiles[0];
+        if (!first?.hunks[0]) throw new Error("tour offer review has no hunks to cite");
+        const hid = `h:${first.fileKey}:${first.hunks[0].contentHash}`;
         // A minimal root page + card (tour-only, citing a real hunk id):
         // agent:none never runs the guide, and the section — hence the
         // picker — only renders on a root page.

@@ -68,6 +68,7 @@ const REVIEW = {
   repoName: "app",
   title: "Fix it",
   branch: "fix-it",
+  guidePersonaId: "guide",
   createdAt: 1,
   lastOpened: 2,
   versionCount: 1,

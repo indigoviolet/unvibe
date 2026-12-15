@@ -27,13 +27,15 @@ describe("snapshot build", () => {
     // second-opinion) + slower 16 (3 central presses, 2 expansion,
     // 1 g-pattern, 1 persona-central, 9 terms presses — the 3
     // live-only finding cards f-critic-2/3/4 have no fixture card
-    // and are skipped by curation). The depth recordings are gone
+    // and are skipped by curation). The #475 brief recording is
+    // validated and counted here too (shape + zero citations).
+    // The depth recordings are gone
     // (issue #387: slower rewrites run on demand, which the builder
     // does not consume). Journey-only manifest entries (the #413
     // explain-pass reply, the keyed #417/#430 reader replies) are not
     // demo content and are skipped by the builder. Keyed hunk replies
     // (the #417 scratch hunks, the #443 related-PRs hunk) are counted.
-    expect(counts).toHaveLength(61);
+    expect(counts).toHaveLength(62);
     expect(snapshot.files.map((f) => [f.fileKey, f.hunks.length])).toEqual([
       ["src-urllib3-connection.py", 2],
       ["test-test_connection.py", 3],
@@ -114,8 +116,8 @@ describe("snapshot build", () => {
         templates: { name: string }[];
         expanded: { name: string; expanded: string }[];
       };
-      expect(body.templates).toHaveLength(16);
-      expect(body.expanded).toHaveLength(16);
+      expect(body.templates).toHaveLength(17);
+      expect(body.expanded).toHaveLength(17);
       const card = body.expanded.find((e) => e.name === "persona_card")!;
       expect(card.expanded).toContain("The problem");
       expect(card.expanded).toContain("[[card:problem]]");

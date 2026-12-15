@@ -32,6 +32,8 @@ import type {
 } from "@unvibe/shared";
 import { GUIDE_PERSONA_ID, isSinceBaseline, JOB_PRIORITY } from "@unvibe/shared";
 import { withGuideStyleForReview } from "../prompts/personas.js";
+import { expandIncludes } from "../prompts/loader.js";
+import { loadIncludesSync } from "../prompts/index.js";
 import {
   buildSinceSectionCards,
   formatSinceContext,
@@ -179,7 +181,11 @@ export function renderExplainPrompt(
     forkFile !== null && fs.existsSync(forkFile) ? forkFile : path.join(promptsDir, "explain_pass.md"),
     "utf8",
   );
-  const body = raw.replace(/^---\n[\s\S]*?\n---\n/, "");
+  const stripped = raw.replace(/^---\n[\s\S]*?\n---\n/, "");
+  // Issue #476: every prompt load path expands {{include:<name>}} through
+  // the one shared expander (includes live in the shared prompts dir,
+  // even when the template file itself is a persona fork).
+  const body = expandIncludes("explain_pass", stripped, loadIncludesSync(promptsDir));
   return body.replace("{{x_hunks}}", vars.x_hunks).replace("{{x_context}}", vars.x_context);
 }
 

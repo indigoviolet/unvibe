@@ -66,6 +66,10 @@ export const MIGRATIONS: Migration[] = [
         has_cards INTEGER NOT NULL DEFAULT 0,
         pr_state TEXT,
         pr_review_decision TEXT,
+        -- Issue #468: which Guide persona wrote the review ('guide'
+        -- for the default review). The start page shows an alternate
+        -- review's emoji and nothing for the default review.
+        guide_persona_id TEXT NOT NULL DEFAULT 'guide',
         web_page_key TEXT,
         web_host TEXT,
         web_questions INTEGER NOT NULL DEFAULT 0

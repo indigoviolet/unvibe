@@ -33,12 +33,43 @@ export interface Repo {
 
 /**
  * Issue #222: what a review reviews. Never stored: the kind is derived
- * from the snapshot's shape (`isDocumentReview` in `api.ts`) — a review
- * whose snapshot carries the pasted document is a document review, and
- * every other review is a change review. There is no stored `kind`
- * field and no fallback read.
+ * from the snapshot's shape (`isDocumentReview`, `isWebReview`,
+ * `isBriefReview` in `api.ts`) — a review whose snapshot carries the
+ * pasted document is a document review, a panel capture is a web
+ * review, a brief is a brief review, and every other review is a
+ * change review. There is no stored `kind` field and no fallback read.
  */
-export type ReviewKind = "change" | "document" | "web";
+export type ReviewKind = "change" | "document" | "web" | "brief";
+
+/** Issue #475: one PR pinned into a design brief, at its current head when built. */
+export interface BriefPr {
+  repoId: string;
+  owner: string;
+  name: string;
+  prNumber: number;
+  title: string;
+  /** Head branch name, when known. */
+  branch?: string;
+  /** PR author login at build time, for the confirm rows and pinned list. */
+  author?: string;
+  /** Pinned head SHA at build time. Never refreshed. */
+  headSha: string;
+  baseRef?: string;
+  /** gh PR state at build time (open/closed/merged), for the confirm rows. */
+  state?: string;
+  /** PR description body (Markdown), the brief's source material. */
+  description?: string;
+  /** Commit messages, oldest first, the brief's source material. */
+  commits?: string[];
+  /** Unified diff text, the brief's source material. Never displayed. */
+  diff?: string;
+}
+
+/** Issue #475: a design brief — one retrospective guide across several PRs. */
+export interface BriefContent {
+  title: string;
+  prs: BriefPr[];
+}
 
 /** Issue #222: where a document review's context repo is read from. */
 export type ContextRepoSource = "worktree" | "origin-main" | "local";
@@ -119,6 +150,28 @@ export interface Version {
    * (anchors remapped by content match, PRD §8).
    */
   idMapping: Record<string, string>;
+  /**
+   * #470: the built diff disagreed with GitHub's counts even after a
+   * base re-fetch + retry. The UI notes this on the review instead of
+   * silently showing the wrong diff. Absent when the check agreed (or
+   * predates it — pre-#470 snapshots never ran the check, so no note).
+   */
+  diffMismatch?: DiffMismatch;
+}
+
+/**
+ * #470: local diff counts vs `gh pr view` counts, kept when they
+ * disagree after a base re-fetch and one retry. Both sides count every
+ * file entry in the diff (binary included, renames as one); line churn
+ * sums hunk added/removed lines.
+ */
+export interface DiffMismatch {
+  localFiles: number;
+  ghFiles: number;
+  localAdditions: number;
+  localDeletions: number;
+  ghAdditions: number;
+  ghDeletions: number;
 }
 
 export type FileCategory = "source" | "tests" | "docs" | "config" | "generated";
@@ -1071,6 +1124,7 @@ export const DEFAULT_REVIEW_VIEW_PREFS: ReviewViewPrefs = {
 
 export type JobKind =
   | "reader"
+  | "brief"
   | "critic"
   | "hunk-pass"
   | "concept"

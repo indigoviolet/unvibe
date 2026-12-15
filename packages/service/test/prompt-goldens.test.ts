@@ -102,7 +102,9 @@ describe("template goldens", () => {
   values["instructions"] = { access_policy: accessPolicyText(lib, "lockdown") };
   const update = process.env.UPDATE_GOLDENS === "1";
 
-  for (const name of PROMPT_TEMPLATE_NAMES) {
+  // Issue #475: the brief template carries no golden file — its prose is
+  // intentionally free, so only the section contract is pinned (below).
+  for (const name of PROMPT_TEMPLATE_NAMES.filter((n) => n !== "brief")) {
     it(`${name} renders the golden bytes`, () => {
       const t = lib.get(name);
       if (!t) throw new Error(`missing template ${name}`);
@@ -117,4 +119,19 @@ describe("template goldens", () => {
       );
     });
   }
+
+  it("brief defines the five section headings", () => {
+    const lib = loadTemplatesDirSync(REPO_PROMPTS);
+    const t = lib.get("brief");
+    if (!t) throw new Error("missing template brief");
+    for (const heading of [
+      "The problem",
+      "The proposed solution",
+      "Decisions made along the way",
+      "User-facing consequences",
+      "The arc of the PRs",
+    ]) {
+      expect(t.body).toContain(`## ${heading}`);
+    }
+  });
 });

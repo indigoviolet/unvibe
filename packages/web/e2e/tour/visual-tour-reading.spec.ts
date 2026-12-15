@@ -35,7 +35,7 @@ test.beforeAll(async () => {
   svc = await startService(dataDir, { agent: "replay" });
   // Issue #422: the Help-me-understand tour scenes need the Explain-terms gate on.
   const gate = await apiJson(svc, "PUT", "/api/settings", {
-    experimental: { explainTerms: true, markdownDocs: false },
+    experimental: { explainTerms: true, markdownDocs: false, designBrief: false },
   });
   expect(gate.status).toBe(200);
   const created = await apiJson(svc, "POST", "/api/reviews", { repoId: "demo" });
