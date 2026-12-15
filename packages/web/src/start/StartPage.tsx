@@ -35,6 +35,12 @@
  *   A managed clone that could not be refreshed reports the service's
  *   `fetchError` note once above the lists. Managed clones read
  *   "owner/name (cloned)" in the selector.
+ * - The Reviews heading carries a quiet bulk-remove action (#485),
+ *   flush right in the "PRs and branches" heading-row pattern, shown
+ *   only when this repo has a merged/closed review: "Remove merged
+ *   (N)" / "Remove closed (N)" / "Remove merged & closed (N)" through
+ *   the shared InlineConfirm, removing every match through the
+ *   per-row async removal path.
  * - Sessions whose repo is in neither the remembered nor the detected
  *   list (a checkout that went away, or repos failing to load) are not
  *   dropped: they render in a labelled group at the end of Reviews with
@@ -98,6 +104,7 @@ import {
   setKeptViewer,
 } from "./keptChanges.js";
 import { StackBadge } from "./StackBadge.js";
+import { bulkRemovePlan, isSettledPr } from "./bulkRemove.js";
 import { ChangeRow, changeKey, timeAgo } from "./ChangeRow.js";
 
 // #475: ChangeRow (and its helpers) live in ./ChangeRow.js so the brief
@@ -744,6 +751,10 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
   // removing one review must not block removing or opening others.
   // A new Set on every change (immutable, like `building`).
   const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
+  // #485: the Reviews heading's bulk-remove confirm gate and its one
+  // inline error line (a failed delete among the matches).
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkRemoveError, setBulkRemoveError] = useState<string | null>(null);
   // Issue #478: ref mirror of `deleting` for `loadSessions` (a stable
   // callback that must see the in-flight removals at response time).
   // Kept in sync by `removeSession`/`sessionRemoved` below.
@@ -1719,6 +1730,51 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
   // requested-review groups below read the author filter.
   const changeSessions = (sessions ?? []).filter((s) => s.kind !== "document" && s.kind !== "web");
   const visibleSessions = changeSessions.filter((s) => s.repoId === selectedId);
+  // #485: the heading action's matches — only this repo's visible
+  // reviews count (demo, orphan and other-repo reviews never match).
+  const bulkPlan = bulkRemovePlan(visibleSessions);
+
+  /**
+   * #485: remove every merged/closed review of the selected repo
+   * through the per-row async removal path (`removeSession` +
+   * `sessionRemoved`, the same treatment a single Remove gets),
+   * concurrently (#484's per-row id set: removing these rows never
+   * blocks other rows or opening a review). A failed delete keeps
+   * its row and reports one inline error on the heading action; the
+   * others still go. `removeSession`'s failure path reopens the
+   * failed row's own confirm to show its error inline — in bulk that
+   * would pop a stray pill on one row (and its stage never ran), so
+   * each failed id's open-confirm is conditionally cleared here and
+   * the heading error line carries the message instead.
+   */
+  const removeSettledReviews = useCallback(async () => {
+    const ids = bulkPlan.reviews.map((s) => s.id);
+    if (ids.length === 0) return;
+    setBulkRemoveError(null);
+    // Each row is removed the moment its own delete settles (the
+    // per-row treatment), while the rest are still in flight.
+    const outcomes = await Promise.all(
+      ids.map((id) =>
+        removeSession(id)
+          .then(() => {
+            sessionRemoved(id);
+            return null as { error: unknown } | null;
+          })
+          .catch((err: unknown) => {
+            handleConfirmDeleteChange(id, false);
+            return { error: err };
+          }),
+      ),
+    );
+    const failures = outcomes.filter((o) => o !== null).map((o) => o.error);
+    if (failures.length > 0) {
+      setBulkRemoveError(
+        failures.length === ids.length
+          ? `Couldn't remove any of the ${ids.length} reviews: ${friendlyError(failures[0])}`
+          : `Couldn't remove ${failures.length} of ${ids.length} reviews: ${friendlyError(failures[0])}`,
+      );
+    }
+  }, [bulkPlan, removeSession, sessionRemoved, handleConfirmDeleteChange]);
   const demoSessions = (sessions ?? []).filter((s) => s.repoId === "demo");
   const showDemoEntry = demoSessions.length === 0 && demo.length > 0;
   const knownIds = new Set(repos.map((r) => r.id));
@@ -1864,8 +1920,41 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
             </div>
           ) : null}
 
-          {/* Reviews for the selected repo, then the demo row. */}
-          <h1 className="divider">Reviews</h1>
+          {/* Reviews for the selected repo, then the demo row. #485:
+              the heading takes the "PRs and branches" heading-row
+              pattern (prblock-head/title/tools) with the bulk-remove
+              action flush right; hidden until a merged/closed review
+              of this repo matches. */}
+          <div className="prblock-head reviews-head">
+            <h1 className="prblock-title" data-testid="reviews-heading">
+              Reviews
+            </h1>
+            {bulkPlan.label ? (
+              <div className="prblock-tools">
+                <InlineConfirm
+                  action={bulkPlan.label}
+                  confirmAction={`remove ${bulkPlan.reviews.length} ${bulkPlan.reviews.length === 1 ? "review" : "reviews"}`}
+                  runningLabel="Removing…"
+                  danger
+                  variant="quiet"
+                  disabled={deleting.size > 0}
+                  open={bulkConfirmOpen}
+                  onOpenChange={setBulkConfirmOpen}
+                  onConfirm={removeSettledReviews}
+                  onDone={() => setBulkConfirmOpen(false)}
+                  formatError={friendlyError}
+                  idleAriaLabel={bulkPlan.label}
+                  title={bulkPlan.label}
+                  testId="bulk-remove-settled"
+                />
+              </div>
+            ) : null}
+          </div>
+          {bulkRemoveError ? (
+            <p className="hint" role="alert" data-testid="bulk-remove-error">
+              {bulkRemoveError}
+            </p>
+          ) : null}
           {mainProblem ? (
             <p className="hint" data-testid="newreview-agent-hint">
               The main model isn&apos;t ready ({mainProblem.summary}), so the guide may not be written. You can
@@ -2436,7 +2525,17 @@ export function SessionRow({
   // otherwise Retry shows through the pill's fade-in animation and
   // peeks around its edges.
   const confirmOpen = confirmDelete === s.id || deleting;
-  const faded = s.prState === "merged" || s.prState === "closed";
+  // #485: the pill's gate is only this row's open-confirm slot, NOT
+  // `deleting`: a bulk-remove delete never pressed this pill's ✓, so
+  // its stage is still "confirming" and including `deleting` would
+  // pop a stray "Confirm remove review" pill on every bulk row
+  // mid-run. A delete started from this pill is past confirming
+  // (running/confirmed/error), which InlineConfirm renders regardless
+  // of the gate (#484), so own-pill deletes are unaffected.
+  const pillGateOpen = confirmDelete === s.id;
+  // #485: the one shared helper — the same condition the heading
+  // bulk-remove counts and removes by.
+  const faded = isSettledPr(s.prState);
   // Issue #468: an alternate review shows only its persona's emoji in
   // the row (full name in the hover title and accessible name); the
   // default review shows nothing. A stored persona absent from loaded
@@ -2513,7 +2612,7 @@ export function SessionRow({
             runningLabel="Removing…"
             danger
             disabled={deleting}
-            open={confirmOpen}
+            open={pillGateOpen}
             onOpenChange={(v) => onConfirmDeleteChange(s.id, v)}
             onConfirm={() => removeSession(s.id)}
             onDone={() => sessionRemoved(s.id)}
@@ -2683,7 +2782,7 @@ export function SessionRow({
           runningLabel="Removing…"
           danger
           disabled={deleting}
-          open={confirmOpen}
+          open={pillGateOpen}
           onOpenChange={(v) => onConfirmDeleteChange(s.id, v)}
           onConfirm={() => removeSession(s.id)}
           onDone={() => sessionRemoved(s.id)}

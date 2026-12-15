@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-ui-theme="default">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>Issue #485 mockup — Reviews heading: remove merged &amp; closed</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  /* Mockup-only scaffolding. Product surfaces reuse the built app CSS
+     (assets/app.css, copied from the #475 mockup) and its real classes;
+     only the top strip, notes and the hover-reveal forcing below are local. */
+  body { margin: 0; }
+  .optbar { display: flex; gap: 8px; align-items: center; padding: 10px 16px;
+    background: var(--note-soft); border-bottom: 1px solid var(--line); font-size: 13px; }
+  .notes { max-width: 860px; margin: 0 auto; padding: 26px 28px 90px; font-size: 14px; line-height: 1.6; }
+  .notes h2 { font-size: 16px; margin: 22px 0 6px; }
+  .notes ul { margin: 4px 0 12px; }
+  /* Illustrating only: session-row Remove is hover/focus-revealed in
+     production (#346); screenshotting shows it held open. */
+  .ci[data-testid^="session-"] .uic-idlehold { opacity: 1; }
+  .rowbadges { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; vertical-align: middle; height: 16px; line-height: 1; }
+  .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; flex: none; }
+</style>
+</head>
+<body>
+<div class="optbar" id="optbar"></div>
+<div class="mapp" id="app"></div>
+<section class="notes" id="notes"></section>
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const q = new URLSearchParams(location.search);
+const frame = q.get("frame") || "rest";
+
+const IC = (paths) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="tabler-icon ic" aria-hidden="true">${paths}</svg>`;
+const P = {
+  prmerged: '<path d="M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M15 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M7 8l0 8"></path><path d="M7 8a4 4 0 0 0 4 4h4"></path>',
+  prclosed: '<path d="M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M15 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path><path d="M7 8l0 8"></path><path d="M7 8a4 4 0 0 0 4 4h4"></path><path d="M3 3l18 18"></path>',
+};
+const badge = (state) =>
+  state === "merged" ? `<span class="rowbadges"><span role="img" aria-label="Merged" title="Merged" style="color: var(--note); display: inline-flex; flex: none;">${IC(P.prmerged)}</span></span>`
+  : state === "closed" ? `<span class="rowbadges"><span role="img" aria-label="Closed" title="Closed" style="color: var(--warn); display: inline-flex; flex: none;">${IC(P.prclosed)}</span></span>`
+  : "";
+
+/* Session row: the production SessionRow markup, trimmed to the meta
+   line, title, progress line and the Remove slot. Merged/closed rows
+   carry the production faded opacity. */
+function row(r) {
+  return `<div class="ci" data-testid="session-${r.id}"${r.state === "merged" || r.state === "closed" ? ' style="opacity: 0.55"' : ""}>
+    <div class="cj">
+      <span class="cw"><a href="#" aria-label="Open PR #${r.n} on GitHub">#${r.n}</a>${badge(r.state)} · ${r.ago}</span>
+      <button class="cj-open" type="button" title="${esc(r.title)}"><span class="cx2">${esc(r.title)}</span></button>
+      <span class="hint" role="status" data-testid="row-progress"><span class="pw">${r.hunks}<span class="bar" aria-hidden="true"><i style="width: ${r.pct}%;"></i></span></span></span>
+    </div>
+    <div class="frow" style="gap: 4px; align-items: center;">
+      <span class="uic" data-phase="idle" data-size="sm" data-danger="true" data-placement="overlay"><span class="uic-slot"><span class="uic-idlehold"><button type="button" data-variant="secondary" data-size="sm" aria-label="Remove this review" class="ui-btn">Remove</button></span></span></span>
+    </div>
+  </div>`;
+}
+
+const OPEN = { id: "open1", n: 5020, state: "open", title: "Unfold obsolete folded response headers", ago: "10m ago", hunks: "1/8 hunks reviewed", pct: 13 };
+const MERGED1 = { id: "m1", n: 5011, state: "merged", title: "Fix retry backoff on 429s", ago: "1d ago", hunks: "8/8 hunks reviewed", pct: 100 };
+const MERGED2 = { id: "m2", n: 5017, state: "merged", title: "Pool: reuse connections across redirects", ago: "2d ago", hunks: "12/12 hunks reviewed", pct: 100 };
+const CLOSED1 = { id: "c1", n: 4990, state: "closed", title: "Changelog: backfill old entries", ago: "5d ago", hunks: "3/9 hunks reviewed", pct: 33 };
+const OPEN2 = { id: "open2", n: 5021, state: "open", title: "Replace bare CR/LF and NUL in response header values with SP", ago: "2h ago", hunks: "0/6 hunks reviewed", pct: 0 };
+
+/* The heading action: the shared InlineConfirm (#346) in its quiet
+   small form, held in the prblock-tools slot on the right of the
+   Reviews heading row (the "PRs and branches" heading pattern).
+   At rest it is the plain quiet button; open, the pill replaces it
+   in place (overlay, right-anchored, expanding left) reading
+   "Confirm remove N reviews" with the danger ✓/✕ segments. */
+function headingAction(label, n, open) {
+  if (!label) return "";
+  const idle = `<button type="button" data-variant="quiet" data-size="sm" class="ui-btn" aria-expanded="${open}" aria-label="${esc(label)}">${esc(label)}</button>`;
+  const pill = open
+    ? `<span class="uic-pill" role="group" aria-label="Confirm remove ${n} reviews: confirm or cancel" aria-live="polite"><span class="uic-label">Confirm remove ${n} reviews</span><button class="uic-yes" type="button" aria-label="Confirm remove ${n} reviews"><span aria-hidden="true">✓</span></button><button class="uic-no" type="button" aria-label="Cancel"><span aria-hidden="true">✕</span></button></span>`
+    : "";
+  return `<div class="prblock-tools"><span class="uic" data-phase="${open ? "confirming" : "idle"}" data-size="sm" data-danger="true" data-placement="overlay" data-testid="bulk-remove"><span class="uic-slot"><span class="uic-idlehold"${open ? ' style="visibility: hidden"' : ""}>${idle}</span>${pill}</span></span></div>`;
+}
+
+function page(repo, label, n, rows, open) {
+  return `<div class="app start">
+    <main class="col" style="padding: 24px;">
+      <div class="doc" style="max-width: 760px;">
+        <div style="display: flex; justify-content: flex-start; margin-bottom: 4px;">
+          <span style="max-width: 100%;">
+            <button type="button" role="combobox" aria-expanded="false" aria-label="Repo" title="~/${esc(repo)}" class="repo-title-select">${esc(repo)}<span class="ui-select-icon" aria-hidden="true"><svg width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg></span></button>
+          </span>
+        </div>
+        <div class="prblock-head reviews-head" style="margin: 30px 0 4px;">
+          <h1 class="prblock-title" data-testid="reviews-heading">Reviews</h1>
+          ${headingAction(label, n, open)}
+        </div>
+        <div aria-label="Reviews" style="display: flex; flex-direction: column; gap: 2px;">
+          ${rows.map(row).join("")}
+        </div>
+      </div>
+    </main>
+  </div>`;
+}
+
+const FRAMES = {
+  rest: {
+    title: "A · Rest — merged and closed both present",
+    html: () => page("urllib3/urllib3", "Remove merged & closed (3)", 3, [OPEN, MERGED1, CLOSED1, MERGED2]),
+  },
+  confirm: {
+    title: "B · Confirm open — the pill replaces the button in place",
+    html: () => page("urllib3/urllib3", "Remove merged & closed (3)", 3, [OPEN, MERGED1, CLOSED1, MERGED2], true),
+  },
+  "merged-only": {
+    title: "C · Only merged match — “Remove merged (N)”",
+    html: () => page("urllib3/urllib3", "Remove merged (2)", 2, [OPEN, MERGED1, MERGED2]),
+  },
+  "closed-only": {
+    title: "D · Only closed match — “Remove closed (N)”",
+    html: () => page("urllib3/urllib3", "Remove closed (1)", 1, [OPEN2, CLOSED1]),
+  },
+  hidden: {
+    title: "E · Nothing merged or closed — no button, never “(0)”",
+    html: () => page("urllib3/urllib3", null, 0, [OPEN, OPEN2]),
+  },
+  long: {
+    title: "F · Long repo name and long review title",
+    html: () => page("example-org/a-fairly-long-repository-name-for-a-demo-checkout", "Remove merged & closed (3)", 3, [
+      { id: "long1", n: 5020, state: "open", title: "Handle multi-line Set-Cookie continuation lines and folded trailer headers when the server still folds headers the obsolete way instead of sending single lines", ago: "10m ago", hunks: "1/8 hunks reviewed", pct: 13 },
+      MERGED1, CLOSED1, MERGED2,
+    ], true),
+  },
+};
+
+const f = FRAMES[frame] || FRAMES.rest;
+$("#optbar").innerHTML = `<b>#485 mockup</b><span>${esc(f.title)} — frame <b>${esc(frame)}</b> (1440/960 rendered by render.mjs)</span>`;
+$("#app").innerHTML = f.html();
+$("#notes").innerHTML = `
+<h2>The spec (#485)</h2>
+<ul>
+  <li><b>Placement:</b> flush right on the <b>Reviews</b> heading row, in a <code>.prblock-tools</code> slot beside the heading — the same right-aligned tools pattern as the “PRs and branches” heading (<code>.prblock-head</code> / <code>.prblock-title</code> / <code>.prblock-tools</code>). The button’s vertical centre lines up with the heading text and nothing overlaps at 1440 or 960.</li>
+  <li><b>Visibility:</b> only when the selected repo’s visible reviews include at least one merged or closed PR (the same condition that fades those rows, through one shared helper). Never at 0; never counts other repos, orphans, or demo/document reviews (frames A–F).</li>
+  <li><b>Label:</b> <code>Remove merged (N)</code> / <code>Remove closed (N)</code> / <code>Remove merged &amp; closed (N)</code> by which kinds match; quiet small button.</li>
+  <li><b>Confirm:</b> the shared InlineConfirm (#346), danger styling like the per-row Remove; the pill reads “Confirm remove N reviews” (frame B and the long-title frame F, open).</li>
+  <li><b>Execution:</b> ✓ removes every matching review concurrently through the per-row async removal path (#484); other rows and opening stay usable; a failed delete shows one inline error on the heading action while the others still go.</li>
+</ul>
+<p>Data is the bundled demo’s public set (urllib3/urllib3, example-org) — the same rows the #475 mockup used.</p>`;
+</script>
+</body>
+</html>
