@@ -1054,6 +1054,9 @@ h1.title { font-family: var(--serif); font-weight: 600; font-size: var(--text-pa
 .ui-card.prblock { padding: 2px 14px 12px; }
 .prblock .divider { margin-top: 14px; }
 .prblock-head { display: flex; align-items: center; gap: 8px; min-height: 30px; margin-top: 6px; }
+/* #485: the Reviews heading takes the prblock-head row (title left,
+   tools flush right) at the old .divider page-section spacing. */
+.reviews-head { margin: 30px 0 4px; }
 .prblock-title { font-size: 16px; letter-spacing: 0; text-transform: none; color: var(--ink); font-weight: 600; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* #274 Waiting on your review is a group head (14px), not a page section. */
 .prblock-title-group { font-size: 14px; }

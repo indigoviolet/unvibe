@@ -35,6 +35,12 @@
  *   A managed clone that could not be refreshed reports the service's
  *   `fetchError` note once above the lists. Managed clones read
  *   "owner/name (cloned)" in the selector.
+ * - The Reviews heading carries a quiet bulk-remove action (#485),
+ *   flush right in the "PRs and branches" heading-row pattern, shown
+ *   only when this repo has a merged/closed review: "Remove merged
+ *   (N)" / "Remove closed (N)" / "Remove merged & closed (N)" through
+ *   the shared InlineConfirm, removing every match through the
+ *   per-row async removal path.
  * - Sessions whose repo is in neither the remembered nor the detected
  *   list (a checkout that went away, or repos failing to load) are not
  *   dropped: they render in a labelled group at the end of Reviews with
@@ -98,6 +104,7 @@ import {
   setKeptViewer,
 } from "./keptChanges.js";
 import { StackBadge } from "./StackBadge.js";
+import { bulkRemovePlan, isSettledPr } from "./bulkRemove.js";
 import { ChangeRow, changeKey, timeAgo } from "./ChangeRow.js";
 
 // #475: ChangeRow (and its helpers) live in ./ChangeRow.js so the brief
@@ -725,6 +732,10 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  // #485: the Reviews heading's bulk-remove confirm gate and its one
+  // inline error line (a failed delete among the matches).
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkRemoveError, setBulkRemoveError] = useState<string | null>(null);
   // Issue #478: ref mirror of `deleting` for `loadSessions` (a stable
   // callback that must see the in-flight removal at response time).
   // Kept in sync by `removeSession`/`sessionRemoved` below.
@@ -1677,6 +1688,35 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
   // requested-review groups below read the author filter.
   const changeSessions = (sessions ?? []).filter((s) => s.kind !== "document" && s.kind !== "web");
   const visibleSessions = changeSessions.filter((s) => s.repoId === selectedId);
+  // #485: the heading action's matches — only this repo's visible
+  // reviews count (demo, orphan and other-repo reviews never match).
+  const bulkPlan = bulkRemovePlan(visibleSessions);
+
+  /**
+   * #485: remove every merged/closed review of the selected repo
+   * through the per-row async removal path (`removeSession` +
+   * `sessionRemoved`, the same treatment a single Remove gets),
+   * concurrently. A failed delete keeps its row and reports one
+   * inline error on the heading action; the others still go.
+   */
+  const removeSettledReviews = useCallback(async () => {
+    const ids = bulkPlan.reviews.map((s) => s.id);
+    if (ids.length === 0) return;
+    setBulkRemoveError(null);
+    const results = await Promise.allSettled(ids.map((id) => removeSession(id)));
+    const failures: unknown[] = [];
+    results.forEach((r, i) => {
+      if (r.status === "fulfilled") sessionRemoved(ids[i]!);
+      else failures.push(r.reason);
+    });
+    if (failures.length > 0) {
+      setBulkRemoveError(
+        failures.length === ids.length
+          ? `Couldn't remove any of the ${ids.length} reviews: ${friendlyError(failures[0])}`
+          : `Couldn't remove ${failures.length} of ${ids.length} reviews: ${friendlyError(failures[0])}`,
+      );
+    }
+  }, [bulkPlan, removeSession, sessionRemoved]);
   const demoSessions = (sessions ?? []).filter((s) => s.repoId === "demo");
   const showDemoEntry = demoSessions.length === 0 && demo.length > 0;
   const knownIds = new Set(repos.map((r) => r.id));
@@ -1822,8 +1862,41 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
             </div>
           ) : null}
 
-          {/* Reviews for the selected repo, then the demo row. */}
-          <h1 className="divider">Reviews</h1>
+          {/* Reviews for the selected repo, then the demo row. #485:
+              the heading takes the "PRs and branches" heading-row
+              pattern (prblock-head/title/tools) with the bulk-remove
+              action flush right; hidden until a merged/closed review
+              of this repo matches. */}
+          <div className="prblock-head reviews-head">
+            <h1 className="prblock-title" data-testid="reviews-heading">
+              Reviews
+            </h1>
+            {bulkPlan.label ? (
+              <div className="prblock-tools">
+                <InlineConfirm
+                  action={bulkPlan.label}
+                  confirmAction={`remove ${bulkPlan.reviews.length} reviews`}
+                  runningLabel="Removing…"
+                  danger
+                  variant="quiet"
+                  disabled={deleting !== null}
+                  open={bulkConfirmOpen}
+                  onOpenChange={setBulkConfirmOpen}
+                  onConfirm={removeSettledReviews}
+                  onDone={() => setBulkConfirmOpen(false)}
+                  formatError={friendlyError}
+                  idleAriaLabel={bulkPlan.label}
+                  title={bulkPlan.label}
+                  testId="bulk-remove-settled"
+                />
+              </div>
+            ) : null}
+          </div>
+          {bulkRemoveError ? (
+            <p className="hint" role="alert" data-testid="bulk-remove-error">
+              {bulkRemoveError}
+            </p>
+          ) : null}
           {mainProblem ? (
             <p className="hint" data-testid="newreview-agent-hint">
               The main model isn&apos;t ready ({mainProblem.summary}), so the guide may not be written. You can
@@ -2381,7 +2454,9 @@ export function SessionRow({
       ? githubPrUrl(s.repoOwner, s.repoName, s.prNumber)
       : null;
   const canOpen = opening === null && deleting === null;
-  const faded = s.prState === "merged" || s.prState === "closed";
+  // #485: the one shared helper — the same condition the heading
+  // bulk-remove counts and removes by.
+  const faded = isSettledPr(s.prState);
   // Issue #468: an alternate review shows only its persona's emoji in
   // the row (full name in the hover title and accessible name); the
   // default review shows nothing. A stored persona absent from loaded
