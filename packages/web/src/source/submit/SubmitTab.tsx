@@ -12,8 +12,11 @@
  * - "Submit review ▾" opens Comment / Approve / Request changes;
  *   picking one posts ONE review (body + every pending inline comment,
  *   never a top-level comment) through the existing Submit path with
- *   its crash-safe lease. Disabled when the box is empty and nothing
- *   is pending, with the reason in its tooltip.
+ *   its crash-safe lease. The button stays enabled even with an empty
+ *   box and nothing pending (issue #486): Approve needs no text, while
+ *   Comment and Request changes are disabled until there is text or a
+ *   pending comment, with the reason as their tooltip and a hint line
+ *   in the menu (a disabled button's tooltip alone shows unreliably).
  * - Submitting locks the inputs and the button names the kind
  *   ("Approving…"). Submitted shows the banner + View on GitHub.
  *   Failed shows the plain banner with Retry as the same dropdown.
@@ -125,7 +128,11 @@ export function SubmitTab({
     pending.map((t) => (
       <InlineRow key={t.id} reviewId={reviewId} thread={t} disabled={disabled} navigate={navigate} />
     ));
-  const canPost = value.trim() !== "" || allPending > 0;
+  // Issue #486: content gates Comment/Request changes only — an empty
+  // APPROVE is a valid submit, so the menu button itself is never gated
+  // on content (only on busy; demo/loading/failed/no-PR return above).
+  const hasContent = value.trim() !== "" || allPending > 0;
+  const emptyHint = "Write a note or add an inline comment first";
   const ingestStatus = snapshot?.ingest.status ?? "ready";
 
   useEffect(() => {
@@ -338,12 +345,8 @@ export function SubmitTab({
               data-submitgo=""
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              disabled={disabled || !canPost}
-              title={
-                !canPost
-                  ? "Nothing to post yet — write a comment or add an inline comment"
-                  : "Submit as a review"
-              }
+              disabled={disabled}
+              title="Submit as a review"
               onClick={() => (failed ? doSubmitMenu() : menuOpen ? setMenuOpen(false) : openMenu())}
             >
               {busy ? BUSY_LABEL[busy] : failed ? "Retry" : "Submit review"} <Icon name="down" />
@@ -363,11 +366,28 @@ export function SubmitTab({
                     : { position: "fixed", top: 0, left: 0, visibility: "hidden" }
                 }
               >
-                {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
-                  <button key={k} type="button" role="menuitem" data-kind={k} onClick={() => doSubmit(k)}>
-                    <span className="lbl">{KIND_LABEL[k]}</span>
-                  </button>
-                ))}
+                {(Object.keys(KIND_LABEL) as Kind[]).map((k) => {
+                  const needsContent = k !== "APPROVE" && !hasContent;
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      role="menuitem"
+                      data-kind={k}
+                      disabled={needsContent}
+                      aria-disabled={needsContent || undefined}
+                      title={needsContent ? emptyHint : undefined}
+                      onClick={needsContent ? undefined : () => doSubmit(k)}
+                    >
+                      <span className="lbl">{KIND_LABEL[k]}</span>
+                    </button>
+                  );
+                })}
+                {!hasContent ? (
+                  <div className="fhint" role="presentation">
+                    {emptyHint}
+                  </div>
+                ) : null}
               </div>,
               document.body,
             )
@@ -387,7 +407,7 @@ export function SubmitTab({
   function openMenu(): void {
     const r = btnRef.current?.getBoundingClientRect();
     const width = 240;
-    const estH = 140;
+    const estH = hasContent ? 140 : 168;
     const below = (r?.bottom ?? 0) + 4;
     const top = below + estH > window.innerHeight - 8 ? Math.max(8, (r?.top ?? 0) - 4 - estH) : below;
     const left = r ? Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8)) : 8;

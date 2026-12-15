@@ -631,17 +631,29 @@ function AuthorCombobox({
  * (`sessionRemoved`). Hold the shown row at its old index until
  * `sessionRemoved` clears the deleting id; the fresh list is otherwise
  * applied (and kept) as-is.
+ *
+ * Issue #484: several removals can be in flight at once, so the held
+ * rows are every deleting id the fresh list dropped, re-inserted in
+ * shown order at their old indices — the row order stays stable (and
+ * identical to the shown order for the held rows) however many are
+ * held. A deleting row the fresh list still carries is not duplicated;
+ * with nothing held the fresh list is returned as-is (same reference).
  */
 export function withDeletingRowHeld(
   fresh: ReviewSummary[],
   shown: ReviewSummary[] | null,
-  deletingId: string | null,
+  deletingIds: ReadonlySet<string>,
 ): ReviewSummary[] {
-  if (!deletingId || !shown || fresh.some((s) => s.id === deletingId)) return fresh;
-  const index = shown.findIndex((s) => s.id === deletingId);
-  if (index < 0) return fresh;
+  if (!shown || deletingIds.size === 0) return fresh;
+  const held: { index: number; row: ReviewSummary }[] = [];
+  shown.forEach((s, index) => {
+    if (deletingIds.has(s.id) && !fresh.some((f) => f.id === s.id)) held.push({ index, row: s });
+  });
+  if (held.length === 0) return fresh;
   const next = [...fresh];
-  next.splice(Math.min(index, next.length), 0, shown[index]!);
+  for (const { index, row } of held) {
+    next.splice(Math.min(index, next.length), 0, row);
+  }
   return next;
 }
 
@@ -730,16 +742,23 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
   // shows on first paint; the background refresh replaces it when it lands.
   const [sessions, setSessions] = useState<ReviewSummary[] | null>(() => getKeptReviews()?.reviews ?? null);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
+  // Issue #484: the id whose remove confirm is open awaiting ✓/✕.
+  // Only one idle confirm is open at a time; a row whose DELETE/flash
+  // is in flight stays open through `deleting` below (see SessionRow),
+  // so opening another row's confirm never cuts it short.
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  // Issue #484: removals in flight, one entry per row being removed —
+  // removing one review must not block removing or opening others.
+  // A new Set on every change (immutable, like `building`).
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
   // #485: the Reviews heading's bulk-remove confirm gate and its one
   // inline error line (a failed delete among the matches).
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
   const [bulkRemoveError, setBulkRemoveError] = useState<string | null>(null);
   // Issue #478: ref mirror of `deleting` for `loadSessions` (a stable
-  // callback that must see the in-flight removal at response time).
+  // callback that must see the in-flight removals at response time).
   // Kept in sync by `removeSession`/`sessionRemoved` below.
-  const deletingRef = useRef<string | null>(null);
+  const deletingRef = useRef<ReadonlySet<string>>(new Set());
 
   // PR by URL / number.
   const [prInput, setPrInput] = useState("");
@@ -1475,27 +1494,50 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
   // pill (retry or cancel), so no toast here. `sessionRemoved` below
   // applies the result after the flash.
   const removeSession = useCallback(async (id: string) => {
-    deletingRef.current = id;
-    setDeleting(id);
+    // Issue #484: add only this id — other in-flight removals (and
+    // their pills) are untouched.
+    const withId = new Set(deletingRef.current);
+    withId.add(id);
+    deletingRef.current = withId;
+    setDeleting(withId);
     try {
       await api.deleteReview(id);
       // Issue #450: the review is gone server-side — its kept snapshot
       // must not paint on a reopened URL.
       void clearKeptSnapshot(id);
     } catch (err) {
-      deletingRef.current = null;
-      setDeleting(null);
+      // Release only this id, and keep this row's pill open for the
+      // inline error (it may have lost the open-confirm slot to a
+      // second row while the DELETE was in flight; a row still
+      // deleting keeps its pill open through `deleting` regardless).
+      const withoutId = new Set(deletingRef.current);
+      withoutId.delete(id);
+      deletingRef.current = withoutId;
+      setDeleting(withoutId);
+      setConfirmDelete(id);
       throw err;
     }
   }, []);
 
+  // Issue #484: one idle confirm at a time (`open` claims the slot for
+  // this row), but a close only ever clears its own row — a pill
+  // finishing its flash (its timer calls onOpenChange(false)) must not
+  // close another row's open confirm or another in-flight removal.
+  const handleConfirmDeleteChange = useCallback((id: string, open: boolean) => {
+    setConfirmDelete((prev) => (open ? id : prev === id ? null : prev));
+  }, []);
+
   const sessionRemoved = useCallback((id: string) => {
-    // Clear the hold before filtering, in the same task: a refresh
-    // landing afterwards applies the fresh (row-less) list as-is.
-    deletingRef.current = null;
+    // Clear this row's hold before filtering, in the same task: a
+    // refresh landing afterwards applies the fresh (row-less) list
+    // as-is. Other in-flight removals keep their holds, and the open
+    // confirm is cleared only if it is still this row's.
+    const withoutId = new Set(deletingRef.current);
+    withoutId.delete(id);
+    deletingRef.current = withoutId;
+    setDeleting(withoutId);
     setSessions((prev) => (prev ? prev.filter((s) => s.id !== id) : prev));
-    setConfirmDelete(null);
-    setDeleting(null);
+    setConfirmDelete((prev) => (prev === id ? null : prev));
   }, []);
 
   // #352: failed rows offer Retry next to Remove. It re-runs the failed
@@ -1696,8 +1738,14 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
    * #485: remove every merged/closed review of the selected repo
    * through the per-row async removal path (`removeSession` +
    * `sessionRemoved`, the same treatment a single Remove gets),
-   * concurrently. A failed delete keeps its row and reports one
-   * inline error on the heading action; the others still go.
+   * concurrently (#484's per-row id set: removing these rows never
+   * blocks other rows or opening a review). A failed delete keeps
+   * its row and reports one inline error on the heading action; the
+   * others still go. `removeSession`'s failure path reopens the
+   * failed row's own confirm to show its error inline — in bulk that
+   * would pop a stray pill on one row (and its stage never ran), so
+   * each failed id's open-confirm is conditionally cleared here and
+   * the heading error line carries the message instead.
    */
   const removeSettledReviews = useCallback(async () => {
     const ids = bulkPlan.reviews.map((s) => s.id);
@@ -1707,7 +1755,10 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
     const failures: unknown[] = [];
     results.forEach((r, i) => {
       if (r.status === "fulfilled") sessionRemoved(ids[i]!);
-      else failures.push(r.reason);
+      else {
+        failures.push(r.reason);
+        handleConfirmDeleteChange(ids[i]!, false);
+      }
     });
     if (failures.length > 0) {
       setBulkRemoveError(
@@ -1716,7 +1767,7 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
           : `Couldn't remove ${failures.length} of ${ids.length} reviews: ${friendlyError(failures[0])}`,
       );
     }
-  }, [bulkPlan, removeSession, sessionRemoved]);
+  }, [bulkPlan, removeSession, sessionRemoved, handleConfirmDeleteChange]);
   const demoSessions = (sessions ?? []).filter((s) => s.repoId === "demo");
   const showDemoEntry = demoSessions.length === 0 && demo.length > 0;
   const knownIds = new Set(repos.map((r) => r.id));
@@ -1879,7 +1930,7 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
                   runningLabel="Removing…"
                   danger
                   variant="quiet"
-                  disabled={deleting !== null}
+                  disabled={deleting.size > 0}
                   open={bulkConfirmOpen}
                   onOpenChange={setBulkConfirmOpen}
                   onConfirm={removeSettledReviews}
@@ -1924,9 +1975,9 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
                   key={s.id}
                   s={s}
                   opening={opening}
-                  deleting={deleting}
+                  deleting={deleting.has(s.id)}
                   confirmDelete={confirmDelete}
-                  setConfirmDelete={setConfirmDelete}
+                  onConfirmDeleteChange={handleConfirmDeleteChange}
                   removeSession={removeSession}
                   sessionRemoved={sessionRemoved}
                   retrySession={retrySession}
@@ -1942,9 +1993,9 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
                   key={s.id}
                   s={s}
                   opening={opening}
-                  deleting={deleting}
+                  deleting={deleting.has(s.id)}
                   confirmDelete={confirmDelete}
-                  setConfirmDelete={setConfirmDelete}
+                  onConfirmDeleteChange={handleConfirmDeleteChange}
                   removeSession={removeSession}
                   sessionRemoved={sessionRemoved}
                   retrySession={retrySession}
@@ -1999,9 +2050,9 @@ export function StartPage({ onBuildDesignBrief }: { onBuildDesignBrief?: (repoId
                       key={s.id}
                       s={s}
                       opening={opening}
-                      deleting={deleting}
+                      deleting={deleting.has(s.id)}
                       confirmDelete={confirmDelete}
-                      setConfirmDelete={setConfirmDelete}
+                      onConfirmDeleteChange={handleConfirmDeleteChange}
                       removeSession={removeSession}
                       sessionRemoved={sessionRemoved}
                       retrySession={retrySession}
@@ -2410,7 +2461,7 @@ export function SessionRow({
   opening,
   deleting,
   confirmDelete,
-  setConfirmDelete,
+  onConfirmDeleteChange,
   removeSession,
   sessionRemoved,
   retrySession,
@@ -2422,9 +2473,13 @@ export function SessionRow({
 }: {
   s: ReviewSummary;
   opening: string | null;
-  deleting: string | null;
+  /** Issue #484: THIS row's removal is in flight (its DELETE/flash).
+      Other rows' removals never disable this row. */
+  deleting: boolean;
   confirmDelete: string | null;
-  setConfirmDelete: (id: string | null) => void;
+  /** Claims/releases the single idle-confirm slot for this row; a
+      release clears the slot only if this row still holds it. */
+  onConfirmDeleteChange: (id: string, open: boolean) => void;
   /** The DELETE itself; rejects on failure (stays inline in the pill). */
   removeSession: (id: string) => Promise<void>;
   /** Applies the result after the pill's "✓ Confirmed" flash. */
@@ -2453,7 +2508,16 @@ export function SessionRow({
     s.prNumber !== undefined && s.repoId !== "demo"
       ? githubPrUrl(s.repoOwner, s.repoName, s.prNumber)
       : null;
-  const canOpen = opening === null && deleting === null;
+  // Issue #484: only this row's own in-flight removal blocks opening
+  // it; another row removing never does.
+  const canOpen = opening === null && !deleting;
+  // This row's remove pill is open (awaiting ✓/✕, deleting, or its
+  // "✓ Confirmed" flash). The pill expands left over the Retry slot,
+  // so Retry hides (visibility, layout kept — the same treatment as
+  // the idle Remove button inside InlineConfirm) while it is open:
+  // otherwise Retry shows through the pill's fade-in animation and
+  // peeks around its edges.
+  const confirmOpen = confirmDelete === s.id || deleting;
   // #485: the one shared helper — the same condition the heading
   // bulk-remove counts and removes by.
   const faded = isSettledPr(s.prState);
@@ -2511,12 +2575,12 @@ export function SessionRow({
         <div className="frow" style={{ gap: 4, alignItems: "center" }}>
           <span className="prtag">brief</span>
           {s.ingestStatus === "failed" && retrySession ? (
-            <span className="uic-idlehold" data-testid="row-retry">
+            <span className="uic-idlehold" data-testid="row-retry" style={confirmOpen ? { visibility: "hidden" } : undefined}>
               <Button
                 variant="secondary"
                 size="sm"
                 type="button"
-                disabled={retrying || deleting !== null}
+                disabled={retrying || deleting}
                 title={`Retry building ${s.title}`}
                 onClick={() => {
                   setRetrying(true);
@@ -2532,9 +2596,9 @@ export function SessionRow({
             confirmAction="remove review"
             runningLabel="Removing…"
             danger
-            disabled={deleting !== null}
-            open={confirmDelete === s.id}
-            onOpenChange={(v) => setConfirmDelete(v ? s.id : null)}
+            disabled={deleting}
+            open={confirmOpen}
+            onOpenChange={(v) => onConfirmDeleteChange(s.id, v)}
             onConfirm={() => removeSession(s.id)}
             onDone={() => sessionRemoved(s.id)}
             formatError={friendlyError}
@@ -2546,8 +2610,11 @@ export function SessionRow({
     );
   }
   return (
-    <div key={s.id} className="ci" data-testid={`session-${s.id}`} style={faded ? { opacity: 0.55 } : undefined}>
-      <div className="cj" onClick={canOpen ? onOpen : undefined}>
+    <div key={s.id} className="ci" data-testid={`session-${s.id}`}>
+      {/* Issue #484: the merged/closed fade applies to the content
+          column only — never the right-side actions, whose Remove /
+          Retry buttons and confirm pill stay at full opacity. */}
+      <div className="cj" style={faded ? { opacity: 0.55 } : undefined} onClick={canOpen ? onOpen : undefined}>
         <span className="cw">
           {showRepoPrefix !== false ? (
             <>
@@ -2676,12 +2743,12 @@ export function SessionRow({
           expands left. */}
       <div className="frow" style={{ gap: 4, alignItems: "center" }}>
         {s.ingestStatus === "failed" && retrySession ? (
-          <span className="uic-idlehold" data-testid="row-retry">
+          <span className="uic-idlehold" data-testid="row-retry" style={confirmOpen ? { visibility: "hidden" } : undefined}>
             <Button
               variant="secondary"
               size="sm"
               type="button"
-              disabled={retrying || deleting !== null}
+              disabled={retrying || deleting}
               title={`Retry opening ${s.title}`}
               onClick={() => {
                 setRetrying(true);
@@ -2699,9 +2766,9 @@ export function SessionRow({
           confirmAction="remove review"
           runningLabel="Removing…"
           danger
-          disabled={deleting !== null}
-          open={confirmDelete === s.id}
-          onOpenChange={(v) => setConfirmDelete(v ? s.id : null)}
+          disabled={deleting}
+          open={confirmOpen}
+          onOpenChange={(v) => onConfirmDeleteChange(s.id, v)}
           onConfirm={() => removeSession(s.id)}
           onDone={() => sessionRemoved(s.id)}
           formatError={friendlyError}

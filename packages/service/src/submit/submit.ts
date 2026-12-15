@@ -200,7 +200,11 @@ export async function runSubmit(
       },
     };
   }
-  const wantReview = pending.length > 0 || boxText !== "";
+  // Issue #486: an APPROVE needs no body text and no inline comments —
+  // GitHub accepts an empty-body approval. COMMENT and REQUEST_CHANGES
+  // still need content (GitHub rejects empty ones), so they fall through
+  // to the nothing-to-post return below when there is none.
+  const wantReview = event === "APPROVE" || pending.length > 0 || boxText !== "";
   if (!wantReview && !hasPendingDescription) {
     const already = postedThreadIds(snapshot);
     // Nothing left to post: any lease is a leftover (its posted-mark
@@ -248,8 +252,8 @@ export async function runSubmit(
   let postedCount = 0;
 
   // Post the single review when there is anything review-shaped to post
-  // (threads or box text). Submit always posts ONE review — never a
-  // top-level conversation comment (issue #466).
+  // (threads, box text, or an empty APPROVE — issue #486). Submit always
+  // posts ONE review — never a top-level conversation comment (issue #466).
   if (wantReview) {
     const inline = pending.filter((p) => p.location.kind === "inline");
     const general = pending.filter((p) => p.location.kind !== "inline");
@@ -311,6 +315,10 @@ export async function runSubmit(
         body: p.text,
       };
     });
+    // Issue #486: an empty APPROVE sends `body: ""` — the same shape an
+    // inline-only APPROVE already posted (GitHub accepts a blank body on
+    // APPROVE; it rejects one on COMMENT/REQUEST_CHANGES, which never get
+    // here empty because `wantReview` keeps them content-gated).
     const payload = {
       commit_id: commitId,
       body: reviewBody,

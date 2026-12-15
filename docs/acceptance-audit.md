@@ -5903,3 +5903,111 @@ on the right, unlike the start-page rows (#475 rules).
 - **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
   run; the one final `test:affected` runs after this commit (see
   the report).
+
+> #486 empty Approve (branch `feat/486-empty-approve`, unmerged): the
+> Submit dropdown is enabled with an empty box and zero pending
+> comments; **Approve** is always enabled and posts one empty-body
+> APPROVE review, while **Comment** and **Request changes** stay
+> disabled until there is box text or a pending comment, with the
+> "Write a note or add an inline comment first" hint as their tooltip
+> and a hint line in the menu. Service: `wantReview` now also fires
+> for `event === "APPROVE"`; COMMENT/REQUEST_CHANGES with no content
+> still return the nothing-to-post response with no `gh` call. The
+> payload sends `body: ""` for an empty Approve — the same shape an
+> inline-only Approve already posted. The in-flight lease reconciles
+> a crashed empty Approve (same commit + blank body + APPROVED state,
+> no inline comments to match) instead of double-posting. Route
+> validation and the shared `SubmitReviewRequest` type already accept
+> an empty body, so neither changed.
+>
+> - **Tests:** service units in `submit-m6.test.ts` (empty APPROVE
+>   posts with `body: ""`, `commentCount: 0`, lease cleared; empty
+>   COMMENT/REQUEST_CHANGES refused with zero `gh` calls; crashed
+>   empty APPROVE recovered from its lease), 11/11 on the targeted
+>   run. Journeys: `l17-submit-tab.spec.ts` extended (empty state,
+>   second-submit step, new empty-Approve describe) 6/6 and
+>   `l5-submit.spec.ts` second-submit step updated, 13/13, both
+>   targeted runs against the real service with the fake `gh`.
+> - **Frame:** `/home/venky/dev/unvibe/test-results/486-build/empty-approve-menu-1440.png`
+>   (1440px, open menu in the empty state taken by the new L17 test
+>   under `UNVIBE_486_FRAMES`): Submit review enabled, Approve solid,
+>   Comment/Request changes greyed, hint line under them, no overlap.
+>   No mockup — a small state change in an existing menu.
+> - **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
+>   run; the one final `test:affected` runs after this commit (see
+>   the report).
+
+## Addendum: #484 — removing one review must not block other removals or opening reviews (branch `feat/484-async-remove`)
+
+Owner request: after Remove → ✓ on one start-page row, nothing else
+could be removed or opened until that DELETE and its "✓ Confirmed"
+flash finished.
+
+- **Concurrent removals:** `deleting`/`deletingRef` are now a
+  `Set<string>` of in-flight review ids (new Set per change);
+  `removeSession` adds only its id (its failure path releases only
+  that id and re-claims the open-confirm slot for the inline error),
+  and `sessionRemoved` removes only its id. Rows disable
+  Remove/Retry/opening only for their own id (`deleting.has(s.id)`
+  passed down as a per-row boolean). `withDeletingRowHeld` now takes
+  the id set and holds every deleting row the fresh list dropped at
+  its shown index, in shown order (#478 reasoning kept); the
+  Documents page, which shares `SessionRow`, got the same set shape.
+- **Confirm slot:** `confirmDelete` still names the one idle confirm
+  awaiting ✓/✕, but a row whose DELETE/flash is in flight stays open
+  through its deleting membership, and every clear is conditional
+  (`prev === id ? null : prev`, via `onConfirmDeleteChange`): one
+  row finishing cannot close another row's confirm, and opening a
+  second confirm mid-delete cannot cut the first row's pill short.
+  `InlineConfirm` itself now treats running/confirmed/error as past
+  the gate: the parent closing the gate mid-run no longer unmounts
+  the flash or discards an error (the confirmed timer resets the
+  stage for the next open).
+- **Faded rows:** the merged/closed 0.55 fade now sits on the
+  content column (`.cj`) only — never on the right-side actions —
+  so Remove/Retry and the confirm pill keep full opacity on faded
+  rows. (`ChangeRow`, the PR row, carries no fade and no Remove;
+  checked, nothing to fix there.)
+- **Tests:** unit — `StartPage.remove-refresh.test.ts` extended for
+  several held rows (indices/order, one releasing while the other
+  stays held, fresh-list rows not duplicated) and
+  `InlineConfirm.test.tsx` gains gate-closes-mid-run and
+  error-survives-gate-close tests. Journey —
+  `j484-async-remove.spec.ts` (real service): A's DELETE held with
+  `page.route`, B's confirm opens and runs beside it, A flashes
+  without closing B, both rows gone with their own flashes, C opens
+  while D's delete is held, A's own Remove/open disabled while
+  others stay enabled; the faded row asserts by ancestor-multiplied
+  computed opacity (pill/✓/Retry/Remove 1, content column 0.55).
+  Targeted evidence before this audit: the four unit files pass
+  (35 tests) and `j484-async-remove.spec.ts` passes (1 test, 10.5 s).
+- **Frames:** `/home/venky/dev/unvibe/test-results/484-build/`
+  (`484-a-removing-b-confirm-open.png`,
+  `484-a-flashing-b-confirm-open.png` — A flashing "✓ Confirmed"
+  beside B's open confirm — and `484-faded-confirm-open.png`), all
+  real-service 1440 captures, eyeballed.
+- **Large-demo hands-on:** attempted (`mise run demo:large:open`
+  browse, port 4539); the cached demo DB is data format 13 while
+  this build reads 14, so the start page shows the reset notice
+  and the pass could not exercise removals. Cache rebuild needed
+  (separate spend/decision); the journey above covers the same
+  flows on seeded reviews.
+- **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not
+  yet run; the one final `test:affected` runs after this commit
+  (see the report).
+- **Fix round (supervisor frame review):** on failed rows the open
+  pill showed the Retry button through its middle. Diagnosis:
+  stacking was already correct (pill z-30, opaque;
+  `elementFromPoint` at the pill centre/label resolved inside the
+  pill) — Retry showed through the pill's .16s fade-in animation
+  (`uic-in` opacity 0→1). Fix, matching how the pill already covers
+  the idle Remove button: `SessionRow` now hides the Retry slot
+  (`visibility: hidden`, layout kept) in both row branches while
+  this row's pill is open. The journey gains a failed non-faded row
+  (G) and geometry asserts (`elementFromPoint` at pill centre and
+  label midpoint inside the pill, never Retry) on both failed
+  rows, plus recaptured frames
+  (`484-faded-confirm-open.png`, `484-failed-confirm-open.png`)
+  zoom-checked clean. Fix-round runs: j484 + l10-recovery +
+  l11-documents (8 tests) and the SessionRow unit files (19 tests)
+  pass; InlineConfirm untouched this round.

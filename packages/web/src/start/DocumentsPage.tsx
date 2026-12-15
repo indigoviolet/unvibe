@@ -21,7 +21,9 @@ export function DocumentsPage(): React.JSX.Element {
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [docOpen, setDocOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  // Issue #484: per-row in-flight removals, mirroring the start page —
+  // one row's DELETE never blocks another row here either.
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
   // Issue #422: Markdown docs is experimental. While off, the document
   // form and the Documents list show the notice instead; the Web pages
   // group (#322 panel threads) stays. Read on mount — a remount (any
@@ -71,22 +73,35 @@ export function DocumentsPage(): React.JSX.Element {
   // disappears after the "✓ Confirmed" flash; a rejection stays
   // inline in the pill (retry or cancel), so no toast here.
   const removeSession = useCallback(async (id: string) => {
-    setDeleting(id);
+    setDeleting((prev) => new Set(prev).add(id));
     try {
       await api.deleteReview(id);
       // Issue #450: the review is gone server-side — its kept snapshot
       // must not paint on a reopened URL.
       void clearKeptSnapshot(id);
     } catch (err) {
-      setDeleting(null);
+      setDeleting((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      setConfirmDelete(id);
       throw err;
     }
   }, []);
 
+  const handleConfirmDeleteChange = useCallback((id: string, open: boolean) => {
+    setConfirmDelete((prev) => (open ? id : prev === id ? null : prev));
+  }, []);
+
   const sessionRemoved = useCallback((id: string) => {
+    setDeleting((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
     setSessions((prev) => (prev ? prev.filter((s) => s.id !== id) : prev));
-    setConfirmDelete(null);
-    setDeleting(null);
+    setConfirmDelete((prev) => (prev === id ? null : prev));
   }, []);
 
   const docs = (sessions ?? []).filter((s) => s.kind === "document");
@@ -126,9 +141,9 @@ export function DocumentsPage(): React.JSX.Element {
                       key={s.id}
                       s={s}
                       opening={null}
-                      deleting={deleting}
+                      deleting={deleting.has(s.id)}
                       confirmDelete={confirmDelete}
-                      setConfirmDelete={setConfirmDelete}
+                      onConfirmDeleteChange={handleConfirmDeleteChange}
                       removeSession={removeSession}
                       sessionRemoved={sessionRemoved}
                       onOpen={() => navigate(`/review/${s.id}`)}
