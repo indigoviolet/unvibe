@@ -156,12 +156,12 @@ later cards rely on them and do not re-explain them.
 Every card leads with its motivation (see "Lead with motivation, not
 a code inventory" in the shared writing guidance) and then descends
 in layers (see "How to teach" in the instructions): purpose in plain
-words, then the parts by their role, then the cited code as evidence
-for the points above. Never open a card by inventorying the files,
-modules or functions the change adds. Every card is also built to
-scan (see "Make it scan"): short paragraphs, `###` sub-headings in
-longer cards, bullets for parallel parts and steps, prose for
-reasoning.
+words, then how the pieces fit together, then the cited code as
+evidence for the points above. Never open a card by inventorying
+the files, modules or functions the change adds. Every card is also
+built to scan (see "Make it scan"): short paragraphs, `###`
+sub-headings in longer cards, bullets for parallel items and steps,
+prose for reasoning.
 
 1. **The problem.** Open with the building blocks: in plain words, how
    the relevant part of the system works, one part at a time, so the
@@ -198,8 +198,8 @@ reasoning.
    one card per plotline, titled with the plotline's name, each stating
    that thread's idea on its own in more detail. The central-idea card
    stays at the top layer: that motivation and what the change does
-   about it, described by the roles of the parts involved, with few
-   or no code names. Each per-plotline card opens the same way for
+   about it, in plain terms and with few or no code names. Each
+   per-plotline card opens the same way for
    its own thread: why that step was needed now — product or
    user-facing impact, an implementation choice or trade-off,
    correctness, performance or a failure mode, the constraint that

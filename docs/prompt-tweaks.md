@@ -4,6 +4,47 @@ Prompt wording changes land as single, revertible commits so output
 quality can be compared before/after and a bad trial rolled back
 cleanly. Each entry names the problem it targets.
 
+## 2026-12-15 — natural engineering English, no formulaic phrasing (#487)
+
+**Problem:** generated guides and briefs opened with counted,
+formulaic lead-ins ("Four parts of the existing X… All four are
+Y:") and read in a stiff textbook voice. Three prompt habits pushed
+that output: repeated "the parts by their role" phrasing, rigid
+sentence-mechanics rules (an actor and a verb for every sentence,
+no contractions), and an aphoristic prompt voice that models
+mirror.
+
+**Content-tweak commit:** `#487: prompt tweak — natural engineering
+English in the shared writing guidance` (this entry's commit; revert
+by the commit subject).
+
+**Roll back:** `git revert <that commit>` — it is self-contained
+(the shared writing guidance, the teaching and reader layering
+lines, and the goldens they change), so reverting it restores the
+previous wording without touching the loader or the brief plumbing.
+
+**What changed, and why:**
+
+- **One voice rule:** the sentence-mechanics rules are replaced by
+  a single rule — write in direct, natural engineering English,
+  like a senior engineer's design doc or architecture note; skip
+  throat-clearing and lead-ins that only count or announce items;
+  no stilted textbook voice.
+- **The writing guidance itself is rewritten** in the same plain
+  style: short direct instructions, no aphorisms. Every substantive
+  rule is kept with its thresholds and formats — lead with
+  motivation, the five reviewer angles (including blast radius and
+  tricky assumptions), no call-graph narration, the list trigger at
+  three or more items with `**Short label:**` bullets, numbered
+  lists for sequences, the two-paragraph prose cap, `::: background`
+  / `::: example` blocks and tables, precise technical terms,
+  introducing names and concepts before use, grounding, and reply
+  hygiene.
+- **Parts-by-role phrasing dropped:** the writing guidance's
+  "prose, then the parts" and "the parts by their role" rules are
+  gone, as are the matching lines in *How to teach* (layer 2 now
+  describes how the pieces fit together) and the reader prompt.
+
 ## 2026-12-11 — lead with motivation, not code inventories (#477)
 
 **Content-tweak commit:** `#477: prompt tweak — lead with
