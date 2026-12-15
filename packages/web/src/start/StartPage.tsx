@@ -2429,6 +2429,13 @@ export function SessionRow({
   // Issue #484: only this row's own in-flight removal blocks opening
   // it; another row removing never does.
   const canOpen = opening === null && !deleting;
+  // This row's remove pill is open (awaiting ✓/✕, deleting, or its
+  // "✓ Confirmed" flash). The pill expands left over the Retry slot,
+  // so Retry hides (visibility, layout kept — the same treatment as
+  // the idle Remove button inside InlineConfirm) while it is open:
+  // otherwise Retry shows through the pill's fade-in animation and
+  // peeks around its edges.
+  const confirmOpen = confirmDelete === s.id || deleting;
   const faded = s.prState === "merged" || s.prState === "closed";
   // Issue #468: an alternate review shows only its persona's emoji in
   // the row (full name in the hover title and accessible name); the
@@ -2484,7 +2491,7 @@ export function SessionRow({
         <div className="frow" style={{ gap: 4, alignItems: "center" }}>
           <span className="prtag">brief</span>
           {s.ingestStatus === "failed" && retrySession ? (
-            <span className="uic-idlehold" data-testid="row-retry">
+            <span className="uic-idlehold" data-testid="row-retry" style={confirmOpen ? { visibility: "hidden" } : undefined}>
               <Button
                 variant="secondary"
                 size="sm"
@@ -2506,7 +2513,7 @@ export function SessionRow({
             runningLabel="Removing…"
             danger
             disabled={deleting}
-            open={confirmDelete === s.id || deleting}
+            open={confirmOpen}
             onOpenChange={(v) => onConfirmDeleteChange(s.id, v)}
             onConfirm={() => removeSession(s.id)}
             onDone={() => sessionRemoved(s.id)}
@@ -2652,7 +2659,7 @@ export function SessionRow({
           expands left. */}
       <div className="frow" style={{ gap: 4, alignItems: "center" }}>
         {s.ingestStatus === "failed" && retrySession ? (
-          <span className="uic-idlehold" data-testid="row-retry">
+          <span className="uic-idlehold" data-testid="row-retry" style={confirmOpen ? { visibility: "hidden" } : undefined}>
             <Button
               variant="secondary"
               size="sm"
@@ -2676,7 +2683,7 @@ export function SessionRow({
           runningLabel="Removing…"
           danger
           disabled={deleting}
-          open={confirmDelete === s.id || deleting}
+          open={confirmOpen}
           onOpenChange={(v) => onConfirmDeleteChange(s.id, v)}
           onConfirm={() => removeSession(s.id)}
           onDone={() => sessionRemoved(s.id)}

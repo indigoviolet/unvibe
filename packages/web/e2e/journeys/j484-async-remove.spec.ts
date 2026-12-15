@@ -16,7 +16,10 @@
  * Also the owner-spotted fade defect: on a merged (faded) row the
  * 0.55 fade sits on the content column only — the open confirm pill,
  * its ✓ and the Retry button keep effective opacity 1 (walked up
- * through every ancestor, so an ancestor fade cannot hide).
+ * through every ancestor, so an ancestor fade cannot hide). And on
+ * failed rows (rows F and G) the open pill fully covers Retry:
+ * Retry hides while the pill is open, and hit-testing at the pill's
+ * centre/label resolves inside the pill, never to Retry.
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -40,8 +43,29 @@ const ID_B = "rv484-b";
 const ID_C = "rv484-c";
 const ID_D = "rv484-d";
 const ID_F = "rv484-f";
-const ALL_IDS = [ID_A, ID_B, ID_C, ID_D, ID_F];
+const ID_G = "rv484-g";
+const ALL_IDS = [ID_A, ID_B, ID_C, ID_D, ID_F, ID_G];
 const FRAMES_DIR = fileURLToPath(new URL("../../../../test-results/484-build/", import.meta.url));
+
+/**
+ * Geometry guard for the open pill: `elementFromPoint` at the pill's
+ * centre and at its label's midpoint must resolve inside the pill —
+ * never to the row's Retry button, which sits under the pill's
+ * leftward expansion on failed rows.
+ */
+async function hitInsidePill(row: Locator): Promise<{ centre: boolean; label: boolean }> {
+  return row.evaluate((r) => {
+    const pill = r.querySelector(".uic-pill");
+    const label = pill?.querySelector(".uic-label");
+    const inside = (el: Element | null | undefined): boolean => {
+      if (!el || !pill) return false;
+      const b = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return hit !== null && (hit === pill || pill.contains(hit));
+    };
+    return { centre: inside(pill), label: inside(label) };
+  });
+}
 
 /** Open a row's remove confirm through the real hover/click path. */
 async function openConfirm(row: Locator): Promise<Locator> {
@@ -102,6 +126,12 @@ test.describe("J484 concurrent removals on the start page", () => {
         "484 seeded ingest failure",
         ID_F,
       );
+      // Row G: failed-ingest but NOT faded — the same Retry-under-pill
+      // geometry on an ordinary row.
+      db.prepare("UPDATE reviews SET ingest_status = 'failed', ingest_error = ? WHERE id = ?").run(
+        "484 seeded ingest failure",
+        ID_G,
+      );
     } finally {
       db.close();
     }
@@ -142,74 +172,101 @@ test.describe("J484 concurrent removals on the start page", () => {
     const list = (summaries.json as { reviews: { id: string; prState?: string }[] }).reviews;
     expect.soft(list.find((r) => r.id === ID_F)?.prState).toBe("merged");
 
+    // Effective opacity = the product of every ancestor's computed
+    // opacity, so an ancestor fade cannot hide. The row's
+    // hover-reveal transition (.15s) is still settling right after
+    // hover/open, so reads are polled until the reveal lands — a
+    // poll on rendered state, never a sleep. The idle Remove
+    // button is read BEFORE opening: while its pill is open it is
+    // disabled (and visibility-hidden), which sets its own opacity
+    // by design and says nothing about the fade.
+    const readOpacities = (rowEl: Locator): Promise<{
+      pillPresent: boolean;
+      pill: number;
+      yes: number;
+      retry: number;
+      remove: number;
+      content: number;
+    }> =>
+      rowEl.evaluate((row) => {
+        const effective = (el: Element | null | undefined): number => {
+          let product = 1;
+          let cur: Element | null | undefined = el;
+          while (cur) {
+            product *= Number.parseFloat(getComputedStyle(cur).opacity);
+            cur = cur.parentElement;
+          }
+          return product;
+        };
+        const pill = row.querySelector(".uic-pill");
+        const yes = pill?.querySelector(".uic-yes");
+        const retry = row.querySelector('[data-testid="row-retry"] button');
+        const removeIdle = row.querySelector('button[aria-label="Remove this review"]');
+        const content = row.querySelector(".cj");
+        return {
+          pillPresent: pill !== null,
+          pill: effective(pill),
+          yes: effective(yes),
+          retry: effective(retry),
+          remove: effective(removeIdle),
+          content: content ? Number.parseFloat(getComputedStyle(content).opacity) : -1,
+        };
+      });
+    const pollUntil = async (rowEl: Locator, want: Record<string, number | boolean>): Promise<void> => {
+      await expect.poll(() => readOpacities(rowEl), { timeout: 10_000 }).toMatchObject(want);
+    };
+
     await test.step("faded merged row: content column fades, pill/✓/Retry/Remove keep effective opacity 1", async () => {
       const rowF = rowOf(ID_F);
-      // Effective opacity = the product of every ancestor's computed
-      // opacity, so an ancestor fade cannot hide. The row's
-      // hover-reveal transition (.15s) is still settling right after
-      // hover/open, so reads are polled until the reveal lands — a
-      // poll on rendered state, never a sleep. The idle Remove
-      // button is read BEFORE opening: while its pill is open it is
-      // disabled (and visibility-hidden), which sets its own opacity
-      // by design and says nothing about the fade.
-      const readOpacities = (): Promise<{
-        pillPresent: boolean;
-        pill: number;
-        yes: number;
-        retry: number;
-        remove: number;
-        content: number;
-      }> =>
-        rowF.evaluate((row) => {
-          const effective = (el: Element | null | undefined): number => {
-            let product = 1;
-            let cur: Element | null | undefined = el;
-            while (cur) {
-              product *= Number.parseFloat(getComputedStyle(cur).opacity);
-              cur = cur.parentElement;
-            }
-            return product;
-          };
-          const pill = row.querySelector(".uic-pill");
-          const yes = pill?.querySelector(".uic-yes");
-          const retry = row.querySelector('[data-testid="row-retry"] button');
-          const removeIdle = row.querySelector('button[aria-label="Remove this review"]');
-          const content = row.querySelector(".cj");
-          return {
-            pillPresent: pill !== null,
-            pill: effective(pill),
-            yes: effective(yes),
-            retry: effective(retry),
-            remove: effective(removeIdle),
-            content: content ? Number.parseFloat(getComputedStyle(content).opacity) : -1,
-          };
-        });
-      const pollUntil = async (want: Record<string, number | boolean>): Promise<void> => {
-        await expect.poll(readOpacities, { timeout: 10_000 }).toMatchObject(want);
-      };
-
       // Reveal the actions with keyboard focus (:focus-within shows
       // the same hover/focus actions), not a stationary mouse hover:
       // the start page's background refreshes can shift the rows out
       // from under a parked cursor between polls.
       await rowF.locator('button[aria-label="Remove this review"]').focus();
-      await pollUntil({ remove: 1, retry: 1 });
-      const idle = await readOpacities();
+      await pollUntil(rowF, { remove: 1, retry: 1 });
+      const idle = await readOpacities(rowF);
       expect.soft(idle.remove, "Remove button effective opacity (idle, focused)").toBe(1);
       expect.soft(idle.retry, "Retry effective opacity (idle, focused)").toBe(1);
       expect.soft(idle.content, "content column opacity").toBeCloseTo(0.55);
 
       const pillF = await openConfirm(rowF);
-      await reviewsList.screenshot({ path: path.join(FRAMES_DIR, "484-faded-confirm-open.png") });
-      await pollUntil({ pillPresent: true, pill: 1, yes: 1, retry: 1 });
-      const open = await readOpacities();
+      await pollUntil(rowF, { pillPresent: true, pill: 1, yes: 1, retry: 1 });
+      const open = await readOpacities(rowF);
       expect.soft(open.pillPresent, "confirm pill present").toBe(true);
       expect.soft(open.pill, "confirm pill effective opacity").toBe(1);
       expect.soft(open.yes, "confirm ✓ effective opacity").toBe(1);
       expect.soft(open.retry, "Retry effective opacity (pill open)").toBe(1);
       expect.soft(open.content, "content column opacity (pill open)").toBeCloseTo(0.55);
+      // The pill expands left over Retry's slot: Retry hides while
+      // the pill is open, and hit-testing at the pill centre/label
+      // resolves inside the pill — never to Retry.
+      const retryVisibility = await rowF.evaluate((row) => {
+        const span = row.querySelector('[data-testid="row-retry"]');
+        return span ? getComputedStyle(span).visibility : "missing";
+      });
+      expect(retryVisibility, "Retry hidden while the confirm pill is open").toBe("hidden");
+      const hits = await hitInsidePill(rowF);
+      expect(hits.centre, "elementFromPoint at pill centre is inside the pill").toBe(true);
+      expect(hits.label, "elementFromPoint at pill label midpoint is inside the pill").toBe(true);
+      await reviewsList.screenshot({ path: path.join(FRAMES_DIR, "484-faded-confirm-open.png") });
       await pillF.getByRole("button", { name: "Cancel" }).click();
       await expect.soft(rowF.locator(".uic-pill")).toHaveCount(0);
+    });
+
+    await test.step("failed non-faded row: open pill fully covers Retry too", async () => {
+      const rowG = rowOf(ID_G);
+      await rowG.locator('button[aria-label="Remove this review"]').focus();
+      await expect
+        .poll(() => readOpacities(rowG), { timeout: 10_000 })
+        .toMatchObject({ remove: 1, retry: 1, content: 1 });
+      const pillG = await openConfirm(rowG);
+      await pollUntil(rowG, { pillPresent: true, pill: 1, yes: 1, retry: 1 });
+      const hits = await hitInsidePill(rowG);
+      expect(hits.centre, "elementFromPoint at pill centre is inside the pill (failed row)").toBe(true);
+      expect(hits.label, "elementFromPoint at pill label midpoint is inside the pill (failed row)").toBe(true);
+      await reviewsList.screenshot({ path: path.join(FRAMES_DIR, "484-failed-confirm-open.png") });
+      await pillG.getByRole("button", { name: "Cancel" }).click();
+      await expect.soft(rowG.locator(".uic-pill")).toHaveCount(0);
     });
 
     await test.step("A held in flight: B's confirm opens beside it; releasing A flashes A without closing B", async () => {
@@ -277,7 +334,7 @@ test.describe("J484 concurrent removals on the start page", () => {
       const after = await apiJson(running, "GET", "/api/reviews");
       const remaining = ((after.json as { reviews: { id: string }[] }).reviews ?? []).map((r) => r.id);
       for (const gone of [ID_A, ID_B, ID_D]) expect.soft(remaining, `${gone} deleted server-side`).not.toContain(gone);
-      for (const kept of [ID_C, ID_F]) expect.soft(remaining, `${kept} still listed`).toContain(kept);
+      for (const kept of [ID_C, ID_F, ID_G]) expect.soft(remaining, `${kept} still listed`).toContain(kept);
     });
   });
 });

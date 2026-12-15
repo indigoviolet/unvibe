@@ -5962,3 +5962,19 @@ flash finished.
 - **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not
   yet run; the one final `test:affected` runs after this commit
   (see the report).
+- **Fix round (supervisor frame review):** on failed rows the open
+  pill showed the Retry button through its middle. Diagnosis:
+  stacking was already correct (pill z-30, opaque;
+  `elementFromPoint` at the pill centre/label resolved inside the
+  pill) — Retry showed through the pill's .16s fade-in animation
+  (`uic-in` opacity 0→1). Fix, matching how the pill already covers
+  the idle Remove button: `SessionRow` now hides the Retry slot
+  (`visibility: hidden`, layout kept) in both row branches while
+  this row's pill is open. The journey gains a failed non-faded row
+  (G) and geometry asserts (`elementFromPoint` at pill centre and
+  label midpoint inside the pill, never Retry) on both failed
+  rows, plus recaptured frames
+  (`484-faded-confirm-open.png`, `484-failed-confirm-open.png`)
+  zoom-checked clean. Fix-round runs: j484 + l10-recovery +
+  l11-documents (8 tests) and the SessionRow unit files (19 tests)
+  pass; InlineConfirm untouched this round.
