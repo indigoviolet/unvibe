@@ -5903,3 +5903,36 @@ on the right, unlike the start-page rows (#475 rules).
 - **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
   run; the one final `test:affected` runs after this commit (see
   the report).
+
+> #486 empty Approve (branch `feat/486-empty-approve`, unmerged): the
+> Submit dropdown is enabled with an empty box and zero pending
+> comments; **Approve** is always enabled and posts one empty-body
+> APPROVE review, while **Comment** and **Request changes** stay
+> disabled until there is box text or a pending comment, with the
+> "Write a note or add an inline comment first" hint as their tooltip
+> and a hint line in the menu. Service: `wantReview` now also fires
+> for `event === "APPROVE"`; COMMENT/REQUEST_CHANGES with no content
+> still return the nothing-to-post response with no `gh` call. The
+> payload sends `body: ""` for an empty Approve — the same shape an
+> inline-only Approve already posted. The in-flight lease reconciles
+> a crashed empty Approve (same commit + blank body + APPROVED state,
+> no inline comments to match) instead of double-posting. Route
+> validation and the shared `SubmitReviewRequest` type already accept
+> an empty body, so neither changed.
+>
+> - **Tests:** service units in `submit-m6.test.ts` (empty APPROVE
+>   posts with `body: ""`, `commentCount: 0`, lease cleared; empty
+>   COMMENT/REQUEST_CHANGES refused with zero `gh` calls; crashed
+>   empty APPROVE recovered from its lease), 11/11 on the targeted
+>   run. Journeys: `l17-submit-tab.spec.ts` extended (empty state,
+>   second-submit step, new empty-Approve describe) 6/6 and
+>   `l5-submit.spec.ts` second-submit step updated, 13/13, both
+>   targeted runs against the real service with the fake `gh`.
+> - **Frame:** `/home/venky/dev/unvibe/test-results/486-build/empty-approve-menu-1440.png`
+>   (1440px, open menu in the empty state taken by the new L17 test
+>   under `UNVIBE_486_FRAMES`): Submit review enabled, Approve solid,
+>   Comment/Request changes greyed, hint line under them, no overlap.
+>   No mockup — a small state change in an existing menu.
+> - **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
+>   run; the one final `test:affected` runs after this commit (see
+>   the report).
