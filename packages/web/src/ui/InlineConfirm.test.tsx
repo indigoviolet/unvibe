@@ -137,6 +137,63 @@ describe("InlineConfirm", () => {
     expect(screen.getByText("Confirm remove review")).toBeInTheDocument();
   });
 
+  test("issue #484: closing the controlled gate mid-run does not cut the flash or onDone", async () => {
+    const onConfirm = vi.fn(async () => {});
+    const onDone = vi.fn();
+    const onOpenChange = vi.fn();
+    const view = (open: boolean) => (
+      <InlineConfirm
+        action="Remove"
+        confirmAction="remove review"
+        runningLabel="Removing…"
+        onConfirm={onConfirm}
+        onDone={onDone}
+        open={open}
+        onOpenChange={onOpenChange}
+      />
+    );
+    const { rerender } = render(view(true));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm remove review" }));
+    expect(screen.getByText("Removing…")).toBeInTheDocument();
+    // The parent hands the open slot to another row while this DELETE
+    // is still in flight: the running pill and its flash survive.
+    rerender(view(false));
+    expect(screen.getByText("Removing…")).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByText("Confirmed")).toBeInTheDocument();
+    expect(onDone).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(900);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(idleButton()).toBeInTheDocument();
+    // Reopening starts clean (confirming, not a stuck flash).
+    rerender(view(true));
+    expect(screen.getByText("Confirm remove review")).toBeInTheDocument();
+  });
+
+  test("issue #484: an error survives the controlled gate closing", async () => {
+    const onConfirm = vi.fn(async () => {
+      throw new Error("delete failed");
+    });
+    const view = (open: boolean) => (
+      <InlineConfirm
+        action="Remove"
+        confirmAction="remove review"
+        onConfirm={onConfirm}
+        formatError={(err) => (err instanceof Error ? err.message : String(err))}
+        open={open}
+        onOpenChange={() => {}}
+      />
+    );
+    const { rerender } = render(view(true));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm remove review" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByRole("alert")).toHaveTextContent("delete failed");
+    rerender(view(false));
+    expect(screen.getByRole("alert")).toHaveTextContent("delete failed");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(idleButton()).toBeInTheDocument();
+  });
+
   test("confirms under StrictMode (dev mounts effects twice)", async () => {
     // The dev double-mount must not disarm the async paths: the
     // confirmed flash and onDone still happen.
