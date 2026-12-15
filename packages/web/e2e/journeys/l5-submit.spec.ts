@@ -320,12 +320,22 @@ test.describe("L5 comments and submit on a scratch PR", () => {
       await page.getByRole("button", { name: "Back to the description" }).click();
       await page.getByRole("button", { name: "Open the Submit tab" }).click();
       // Settle on the tab, not a sleep (#363 B2): posted threads are
-      // marked and the box draft cleared, so the tab lands empty with
-      // the action disabled.
+      // marked and the box draft cleared, so the tab lands empty.
+      // Issue #486: the button stays enabled (empty Approve), but
+      // Comment is disabled with the hint until there is content.
+      await expect.soft(page.locator("#submit .ob-item")).toHaveCount(0, { timeout: 15_000 });
       const go2 = page.getByRole("button", { name: "Submit review" });
-      await expect.soft(go2).toBeDisabled({ timeout: 15_000 });
-      await expect.soft(page.locator("#submit .ob-item")).toHaveCount(0);
-      // Still exactly one POST: the retry posts nothing twice.
+      await expect.soft(go2).toBeEnabled({ timeout: 15_000 });
+      await go2.click();
+      await expect.soft(page.getByRole("menuitem", { name: "Comment" })).toBeDisabled();
+      await expect.soft(page.getByRole("menuitem", { name: "Comment" })).toHaveAttribute(
+        "title",
+        "Write a note or add an inline comment first",
+      );
+      await expect.soft(page.getByRole("menuitem", { name: "Approve" })).toBeEnabled();
+      await page.keyboard.press("Escape");
+      await expect.soft(page.getByRole("menu")).toHaveCount(0);
+      // Still exactly one POST: opening the menu posts nothing twice.
       expect.soft(postCount(logDir, 1)).toBe(1);
     });
   });
