@@ -5936,3 +5936,28 @@ on the right, unlike the start-page rows (#475 rules).
 > - **Stored shapes:** none. DATA_FORMAT unchanged. Full gates not yet
 >   run; the one final `test:affected` runs after this commit (see
 >   the report).
+
+## Addendum: #487 — writing guidance in natural engineering English (branch `feat/487-natural-prose`)
+
+- **Prompt craft (#487):** the shared writing guidance
+  (`prompts/includes/writing.md`, included into the guide, brief and
+  reader prompts) is rewritten in plain, direct engineering English.
+  The actor-and-verb sentence rule, the no-contractions rule and the
+  "parts by their role" rules are dropped (owner-approved) and
+  replaced by one voice rule: write like a senior engineer's design
+  doc, skip throat-clearing and counted lead-ins, no stilted textbook
+  voice. Every substantive rule keeps its thresholds and formats —
+  lead with motivation, the five reviewer angles including blast
+  radius and tricky assumptions, no call-graph narration, the
+  three-or-more-item list trigger with `**Short label:**` bullets,
+  numbered lists for sequences, the two-paragraph prose cap,
+  `::: background` / `::: example` blocks and tables, precise
+  technical terms, introduce-before-use, grounding, reply hygiene.
+  The matching "parts by their role" / "textbook chapter" lines in
+  `prompts/instructions.md` (*How to teach*) and `prompts/reader.md`
+  are trimmed the same way; `prompts/brief.md` needed no change (it
+  only includes the shared guidance). Instructions/reader goldens
+  regenerated and diff read. The trial is logged in
+  `docs/prompt-tweaks.md` with its revert path (`git revert` of the
+  single content commit). No stored-shape change; DATA_FORMAT
+  unchanged.
