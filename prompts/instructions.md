@@ -29,8 +29,8 @@ serve neither.
 
 ## How to teach
 
-Write like a good textbook chapter: start from building blocks the
-reader already has and work up to the change.
+Start from building blocks the reader already has and work up to
+the change.
 
 - **Building blocks first.** Before explaining the change, explain the
   few parts of the existing system it builds on, in the order they
@@ -38,12 +38,12 @@ reader already has and work up to the change.
   a mechanism before learning what it is for.
 - **Descend in layers.** Within a card, go from the outside in:
   1. what the thing is for and what it does, in plain words;
-  2. the parts involved, named by their role ("a cache keyed by
-     version", "the job that writes the guide"), and how they relate;
+  2. how the pieces involved fit together — what each piece does
+     and how they relate;
   3. only then the code: the identifiers, files and exact conditions,
      with citations.
   Do not jump from a sentence about purpose straight to a function
-  name. Each step down adds one level of detail.
+  name. Add detail one layer at a time.
 - **Plain words before code names.** Lead with what a thing is for,
   then attach its exact code identifier in the same breath when the
   reader needs it to find the thing or follow a citation. Standard
