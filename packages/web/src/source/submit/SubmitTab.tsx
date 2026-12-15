@@ -384,7 +384,7 @@ export function SubmitTab({
                   );
                 })}
                 {!hasContent ? (
-                  <div className="fgroup" role="presentation">
+                  <div className="fhint" role="presentation">
                     {emptyHint}
                   </div>
                 ) : null}
