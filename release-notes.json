@@ -1,0 +1,151 @@
+{
+  "channel": "release",
+  "version": "0.0.26",
+  "previousVersion": "0.0.25",
+  "commit": "5c7d87e334a1b19e88b35a7beae31a0c86e21f17",
+  "previousCommit": "v0.0.25",
+  "dataFormat": 14,
+  "previousDataFormat": 13,
+  "dataResetNeeded": true,
+  "generatedAt": "2026-12-21T19:58:43.555Z",
+  "items": [
+    {
+      "number": 485,
+      "title": "Start page: remove all merged + closed reviews from the Reviews heading",
+      "summary": "Start page: remove all merged + closed reviews from the Reviews heading",
+      "url": "https://github.com/indigoviolet/unvibe/issues/485"
+    },
+    {
+      "number": 488,
+      "title": "l4-threads: ask-thread declutter setup assert fails after the pane split change",
+      "summary": "l4-threads: ask-thread declutter setup assert fails after the pane split change",
+      "url": "https://github.com/indigoviolet/unvibe/issues/488"
+    },
+    {
+      "number": 487,
+      "title": "Prompts: remove stilted, formulaic phrasing from the writing rules",
+      "summary": "Prompts: remove stilted, formulaic phrasing from the writing rules",
+      "url": "https://github.com/indigoviolet/unvibe/issues/487"
+    },
+    {
+      "number": 484,
+      "title": "Start page: removing one review must not block other removals or opening reviews",
+      "summary": "Start page: removing one review must not block other removals or opening reviews",
+      "url": "https://github.com/indigoviolet/unvibe/issues/484"
+    },
+    {
+      "number": 486,
+      "title": "Submit: allow an Approve review with no text or inline comments",
+      "summary": "Submit: allow an Approve review with no text or inline comments",
+      "url": "https://github.com/indigoviolet/unvibe/issues/486"
+    },
+    {
+      "number": 483,
+      "title": "Brief confirm rows follow the start page row rules",
+      "summary": "Brief confirm rows follow the start page row rules",
+      "url": "https://github.com/indigoviolet/unvibe/issues/483"
+    },
+    {
+      "number": 479,
+      "title": "Guide and brief pages: default 50/50 split with the source pane",
+      "summary": "Guide and brief pages: default 50/50 split with the source pane",
+      "url": "https://github.com/indigoviolet/unvibe/issues/479"
+    },
+    {
+      "number": 481,
+      "title": "Brief confirm: show the limits counter only when a limit is hit, in red",
+      "summary": "Brief confirm: show the limits counter only when a limit is hit, in red",
+      "url": "https://github.com/indigoviolet/unvibe/issues/481"
+    },
+    {
+      "number": 482,
+      "title": "Design briefs: PR references always link to the PR",
+      "summary": "Design briefs: PR references always link to the PR",
+      "url": "https://github.com/indigoviolet/unvibe/issues/482"
+    },
+    {
+      "number": 478,
+      "title": "Flake: l10-recovery remove-while-building waits for Confirmed under load",
+      "summary": "Flake: l10-recovery remove-while-building waits for Confirmed under load",
+      "url": "https://github.com/indigoviolet/unvibe/issues/478"
+    },
+    {
+      "number": 480,
+      "title": "Design briefs share the guide's d2 diagram repair",
+      "summary": "Design briefs share the guide's d2 diagram repair",
+      "url": "https://github.com/indigoviolet/unvibe/issues/480"
+    },
+    {
+      "number": 475,
+      "title": "Experimental: Design brief, a retrospective guide across a PR stack",
+      "summary": "Experimental: Design brief, a retrospective guide across a PR stack",
+      "url": "https://github.com/indigoviolet/unvibe/issues/475"
+    },
+    {
+      "number": 477,
+      "title": "Writing guidance: lead with motivation, not code inventories",
+      "summary": "Writing guidance: lead with motivation, not code inventories",
+      "url": "https://github.com/indigoviolet/unvibe/issues/477"
+    },
+    {
+      "number": 476,
+      "title": "Briefs share the guide's writing craft; exact citation links",
+      "summary": "Briefs share the guide's writing craft; exact citation links",
+      "url": "https://github.com/indigoviolet/unvibe/issues/476"
+    },
+    {
+      "number": 474,
+      "title": "Start page: Build guide action on PR rows without a review",
+      "summary": "Start page: Build guide action on PR rows without a review",
+      "url": "https://github.com/indigoviolet/unvibe/issues/474"
+    },
+    {
+      "number": 468,
+      "title": "Guide personas: duplicate the Guide persona, separate review per guide persona",
+      "summary": "Guide personas: duplicate the Guide persona, separate review per guide persona",
+      "url": "https://github.com/indigoviolet/unvibe/issues/468"
+    },
+    {
+      "number": 473,
+      "title": "Shorter data-format reset notice",
+      "summary": "Shorter data-format reset notice",
+      "url": "https://github.com/indigoviolet/unvibe/issues/473"
+    },
+    {
+      "number": 472,
+      "title": "Version channels: status as a toast, data-reset as an icon, no debug pill",
+      "summary": "Version channels: status as a toast, data-reset as an icon, no debug pill",
+      "url": "https://github.com/indigoviolet/unvibe/issues/472"
+    },
+    {
+      "number": 471,
+      "title": "Branch reviews (no PR): diff may use a stale local default branch",
+      "summary": "Branch reviews (no PR): diff may use a stale local default branch",
+      "url": "https://github.com/indigoviolet/unvibe/issues/471"
+    },
+    {
+      "number": 469,
+      "title": "On-demand tour frames broken: hide-level (#325) counts and since (#351) hunks",
+      "summary": "On-demand tour frames broken: hide-level (#325) counts and since (#351) hunks",
+      "url": "https://github.com/indigoviolet/unvibe/issues/469"
+    },
+    {
+      "number": 470,
+      "title": "Opening a PR can show a diff far bigger than the PR (stale or missing base ref)",
+      "summary": "Opening a PR can show a diff far bigger than the PR (stale or missing base ref)",
+      "url": "https://github.com/indigoviolet/unvibe/issues/470"
+    },
+    {
+      "number": 466,
+      "title": "PR description tab hosts comments, Outbox and Submit; PR-level comments; submit with or without a review (mockup first)",
+      "summary": "PR description tab hosts comments, Outbox and Submit; PR-level comments; submit with or without a review (mockup first)",
+      "url": "https://github.com/indigoviolet/unvibe/issues/466"
+    },
+    {
+      "number": 467,
+      "title": "test:affected missed start-page journeys when StartPage.tsx and ReviewSummary changed",
+      "summary": "test:affected missed start-page journeys when StartPage.tsx and ReviewSummary changed",
+      "url": "https://github.com/indigoviolet/unvibe/issues/467"
+    }
+  ]
+}

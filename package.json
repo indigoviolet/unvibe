@@ -1,0 +1,32 @@
+{
+  "name": "unvibe",
+  "version": "0.0.26",
+  "description": "Reader for code changes: localhost service + installable web app.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "unvibe": "./packages/service/dist/index.js"
+  },
+  "dependencies": {
+    "fastify": "5.12.7",
+    "@fastify/static": "10.1.7",
+    "@fastify/websocket": "11.3.4",
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "immer": "11.1.21",
+    "ws": "8.22.0"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "unvibe": {
+    "channel": "release",
+    "commit": "5c7d87e334a1b19e88b35a7beae31a0c86e21f17",
+    "builtAt": "2026-12-21T19:58:37.396Z",
+    "sourceBranch": null,
+    "sourceVersion": "0.0.26",
+    "sourceCommit": null,
+    "baseBranch": null,
+    "baseCommit": null,
+    "dataFormat": 14
+  }
+}

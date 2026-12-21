@@ -1,0 +1,15 @@
+The code performs unfolding with `_OBSOLETE_FOLD_RE = re.compile(r"(?:(?<![ \t])[ \t]+)?\r\n[ \t]+")` and `_OBSOLETE_FOLD_RE.sub(" ", value)`, behind a fast path that returns values without `"\r\n"` unchanged [[diff:src-urllib3-connection.py:80-88]]. That means each obs-fold — CRLF plus required trailing spaces/tabs, plus an optional pre-CRLF whitespace run — undergoes unfolding to exactly one space, while ordinary values containing a tab but no CRLF pass through untouched [[diff:test-test_connection.py:214-224]] [[diff:test-with_dummyserver-test_socketlevel.py:104-133]].
+
+One space per obs-fold was chosen over the two obvious alternatives, and the reason is inferred from the standard cited in the description rather than stated in the code. Deleting the break would join two tokens with no separator, while keeping surrounding whitespace verbatim would preserve alignment spaces that were never part of the value. The socket case with `___utmvbtouVBFmB=gZg` followed by CRLF plus four spaces shows why: unfolding yields `gZg XbNOjalT` with one separator, not zero and not five spaces [[diff:test-with_dummyserver-test_socketlevel.py:99-127]]. Adjacent obs-fold sequences likewise undergo unfolding to one space each — `one\r\n \r\n\tthree` becomes `one  three` — rather than collapsing to zero or one [[diff:test-test_connection.py:214-224]].
+
+The harder-to-read part is the `(?<![ \t])` guard on the optional pre-CRLF run, whose purpose is stated in the comment as avoiding quadratic backtracking for long values [[diff:src-urllib3-connection.py:80-88]]. A simpler pattern for obs-fold such as `[ \t]*\r\n[ \t]+` would try that optional run at every position inside a long space/tab run, while `\r\n[ \t]+` alone would miss the pre-CRLF whitespace entirely and leave e.g. `before \r\n after` with two spaces instead of one after unfolding. The shipped form anchors the optional match to the start of a whitespace run, trading readability for linear-time behavior; the cost is that readers must reason about a lookbehind to see that every SP/HTAB combination, mixed runs, and repeated obs-fold sequences still undergo unfolding to one space per obs-fold, which the unit and socket tables lock in [[diff:test-test_connection.py:214-224]] [[diff:test-with_dummyserver-test_socketlevel.py:104-133]].
+
+### Follow-ups
+
+- Benchmark the shipped pattern against `[ \t]*\r\n[ \t]+` on a value with a 10k-space run followed by one obs-fold: at what length does timing diverge and what does that confirm about the guard?
+- Add a unit case with a long non-obs-fold value such as `"a" + " "*5000` plus one obs-fold: does unfolding stay linear and still return one space per obs-fold?
+- Try a pattern that consumes only `\r\n[ \t]+` on `"before \t\r\n\t  after"`: how many spaces survive, and which existing expectation would catch that regression?
+
+```json
+{"title": "Why this fold pattern"}
+```
