@@ -66,17 +66,18 @@ docs/              design notes and decisions (spikes live on spike/* branches)
   - Implemented and waiting on the owner: comment with the worktree branch name, the preview build and its install command, and the status (what was built, what was verified, how to try it). Swap `in-progress` for `waiting-for-user-testing`. This state always has a published preview (see the finishing rule below).
   - Blocked on a question for the owner: ask it in a comment and add `waiting-for-user-response` (`needs-decision` is for a design choice the owner has to make). Remove the label once it is answered.
   - Part done, part left: split the issue into sub-issues, one per piece. Close the ones that are done and on `main`, leave the rest open under the parent.
-  - Close the issue when its work is merged into `main`, never at "implemented on a branch". Close it yourself with a comment naming the merge commit and the branch: `Closes #N` only takes effect on push, and agents do not push. Remove the status labels when it closes.
+  - Close the issue when its work is merged into `main`, never at "implemented on a branch". Close it yourself with a comment naming the merge commit and the branch (even if you also push `main`, so the status labels are removed and the comment records the branch and merge commit). Remove the status labels when it closes.
 - Spikes, evaluations and experiments never go to `main`. They live on a pushed branch named `spike/<topic>` (harness, screenshots and write-up together) and are linked from their issue. Only work that is adopted gets merged.
 - Every spike or evaluation starts with a cheap pilot (one or two cases) that confirms the effect being measured actually occurs in the setup: for example, tool reads happen, or the session to fork exists. If it doesn't, stop and report that the setup can't answer the question, before the full run.
 - Never develop in the main checkout. It stays on `main` with a clean tree. Before the first edit, create a git worktree on a new branch (a Paseo worktree workspace, whose setup in `paseo.json` copies `.env` and installs) and do all edits, installs, builds and commits there. This holds for small changes too.
-- Commit in small logical commits on your branch; do not push, do not touch other worktrees.
-- Finished work never sits on a local branch waiting. Once it is verified, do one of two things:
-  - Merge it into `main` yourself, if you judge it does not need the owner's approval. Close the issue as described above.
+- Agent roles and pushing:
+  - **Subagent (implementer):** scoped to its own worktree and branch. Commit in small logical commits on that branch; never touch other worktrees, never merge into `main`, and never push. Report back to the supervisor when done.
+  - **Supervisor:** owns every subagent it starts until the work is merged and cleaned up (details below). May publish preview refs (`preview/<slug>`), delete preview refs during cleanup, merge verified work into `main`, and push `main` after merging.
+  - **General / standalone agent (working directly with the owner):** develops in a worktree on a new branch, commits locally, and once verified either publishes a preview build (when owner approval is needed) or merges into `main` directly — and may push `main` after merging — then cleans up the worktree and branch.
+  - Source/feature branches stay local (never pushed); only `main` (after merging), `preview/<slug>` refs (`mise run preview:publish -- <branch> --push`, plus `git push origin --delete preview/<slug>` on cleanup), and `spike/<topic>` branches are pushed. See `DEVELOPMENT.md` (preview builds).
+- Finished work never sits on a local branch waiting. Once it is verified, a supervisor or general agent does one of two things:
+  - Merge it into `main` yourself (and optionally push `main`), if you judge it does not need the owner's approval. Close the issue as described above.
   - Otherwise publish a preview build, always, so the owner can try it, and put the install command in the issue comment.
-
-  A subagent working for a supervisor reports back instead; the supervisor does this step.
-- The one push an agent may make is a preview build: `mise run preview:publish -- <branch> --push` force-pushes the orphan ref `preview/<slug>` and nothing else (the script refuses any other ref). Source branches stay local. See `DEVELOPMENT.md` (preview builds). Deleting a preview ref from the remote is also allowed (`git push origin --delete preview/<slug>`), and is part of cleanup.
 - A supervisor asked to "spin off" an issue creates the worktree, starts an Implementer agent in it with a full brief, and labels the issue `in-progress`. An empty worktree is not a spin-off.
 - A supervisor owns every agent it started until that work is merged and cleaned up:
   - Set a recurring check (a Paseo heartbeat, every 5 to 10 minutes) as soon as the first agent starts, without being asked. Unblock or replace agents that are stuck.
