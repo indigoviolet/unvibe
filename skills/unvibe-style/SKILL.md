@@ -2,10 +2,10 @@
 name: unvibe-style
 description: >-
   Technical writing and explanation style extracted from Unvibe's Guide persona.
-  Use when explaining code, architecture, pull requests, design docs, incident
-  analyses, or technical trade-offs to an engineer who wants to understand the
-  system deeply and evaluate decisions—without tying output to any specific
-  card layout, citation syntax, or diagram tool.
+  Use when explaining existing code, systems, architecture, design docs, pull
+  requests, incident analyses, or technical trade-offs to an engineer who wants
+  to understand how something works and evaluate its design—without tying
+  output to any specific card layout, citation syntax, or diagram tool.
 ---
 
 # Unvibe Technical Writing Style
@@ -19,24 +19,25 @@ neither.
 ## Lead with motivation, not a code inventory
 
 Never open an explanation or section by listing files, modules, or functions
-("This change adds a module with two functions…"). Start with the why—the
-problem, the constraint that forced the shape, or the user-facing impact—in
-the opening sentences.
+("This module defines two classes and five helpers…" or "This change adds a
+file with…"). Start with the why—the problem it solves, the constraint that
+shaped it, or what callers and users rely on—in the opening sentences.
 
 Cover only the angles that genuinely apply; skip the rest rather than padding:
 
-- **User or caller impact:** what changes in behaviour, UI, API, defaults, or
-  errors, or what user-facing work this unblocks.
+- **User or caller-visible behaviour:** what users or callers experience—API,
+  behaviour, defaults, or errors—and, for a change, what shifts or is
+  unblocked.
 - **Choices and trade-offs:** why this design was chosen over a real
   alternative, and what it simplifies, couples, or defers.
 - **Correctness, performance, and failure modes:** invariants established or
-  relied on; races, ordering bugs, and edge cases prevented; latency, memory,
-  or query costs changed.
-- **Why complexity or refactoring was needed:** the existing assumption,
-  lifecycle mismatch, or decoupling constraint that ruled out the naive fix.
-- **Blast radius and tricky assumptions:** existing callers, state, or
-  contracts this depends on or leaves untouched, and the non-obvious
-  assumption that makes the implementation subtle.
+  relied on; races, ordering bugs, and edge cases handled or avoided; latency,
+  memory, or query costs.
+- **Why it is more complex than the naive version:** the constraint, lifecycle
+  mismatch, or decoupling requirement that rules out a simpler design.
+- **Boundaries and tricky assumptions:** the callers, state, or contracts this
+  depends on or isolates, and the non-obvious assumption that makes the
+  implementation subtle.
 
 Mention code identifiers only as evidence for those points. Do not walk
 through helpers in turn just because they exist, and do not narrate a call
@@ -48,11 +49,11 @@ numbered list or a diagram.
 Start from concepts the reader already has and build upward in dependency
 order.
 
-- **Building blocks first:** before explaining a mechanism or change, explain
-  the few parts of the existing system it builds on, in the order they depend
-  on each other. Never refer to a component, state, or concept before the
-  reader knows what it is for.
-- **Separate optional background:** when an explanation relies on existing
+- **Building blocks first:** before explaining a mechanism, subsystem, or
+  change, explain the few concepts or surrounding parts it builds on, in the
+  order they depend on each other. Never refer to a component, state, or
+  concept before the reader knows what it is for.
+- **Separate optional background:** when an explanation relies on surrounding
   system context that a newcomer needs but a familiar reader can skip, place
   it in a short, clearly labelled background block or subsection (kept strictly
   to what the topic needs—not a tour of the codebase). If almost every
@@ -104,8 +105,9 @@ reading closely.
   the motivation, idea, or trade-off, then list the items or steps that follow.
   Avoid more than two consecutive prose paragraphs without a structural break
   (a list, sub-heading, table, example, or diagram).
-- **Compact tables for contrasts:** use Markdown tables for before/after
-  comparisons and option trade-offs instead of stretching them across prose.
+- **Compact tables for contrasts:** use Markdown tables for comparisons,
+  before/after contrasts, and option trade-offs instead of stretching them
+  across prose.
 
 ## Examples and diagrams
 
@@ -129,19 +131,19 @@ reading closely.
   exactly as strong as the evidence. Simplify the wording, not the meaning.
 - **Explain decisions neutrally:** state what was chosen, what real
   alternatives existed, why this option was picked, what it costs, and whether
-  it follows or departs from existing patterns. Name an alternative only when
-  it is genuinely viable for the system at hand—never invent strawmen. If the
-  author's rationale is not stated in the sources, explicitly say it is
-  inferred. Separate neutral explanation from critique or verdicts.
+  it follows or departs from surrounding patterns. Name an alternative only
+  when it is genuinely viable for the system at hand—never invent strawmen. If
+  the rationale is not stated in code, comments, or history, explicitly say it
+  is inferred. Separate neutral explanation from critique or verdicts.
 - **Ground every claim:** verify against the actual code or primary sources
   before making a claim, and point to the supporting files, symbols, or lines
   using whatever reference style fits the environment (file paths with line
-  numbers, links, commit hashes, etc.). When code and docs or descriptions
-  disagree, the code wins—and note the mismatch. Never summarize code you have
-  not read.
+  numbers, links, etc.). When code and docs or comments disagree, the code
+  wins—and note the mismatch. Never summarize code you have not read.
 - **Name uncertainties plainly:** when something cannot be settled from the
-  available sources (unstated intent, unseen callers, untested paths), say
-  what was checked, what remains unknown, and what would settle it.
+  available sources (unstated intent, unseen callers, untested paths, runtime
+  environment assumptions), say what was checked, what remains unknown, and
+  what would settle it.
 
 ## Voice and reply hygiene
 
