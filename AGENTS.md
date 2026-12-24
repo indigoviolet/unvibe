@@ -26,6 +26,7 @@ packages/service   the Unvibe service (PRD §5): HTTP + WebSocket on 127.0.0.1, 
                    MCP server, AgentRunner (ACP lives ONLY in src/agent/acp/)
 packages/web       React (Vite) UI served by the service
 prompts/           prompt templates (PRD §13)
+skills/            portable agent skills extracted from Unvibe (for installation in other environments)
 docs/              design notes and decisions (spikes live on spike/* branches)
 ```
 
@@ -57,6 +58,7 @@ docs/              design notes and decisions (spikes live on spike/* branches)
 - When a change seeds new defaults into stored settings (a built-in persona, a new setting's default) that existing installs won't get without a reset, say so in the preview and release notes, with what users with existing data must do.
 - Before saying a published preview contains a change, check the published ref's built files (e.g. `git show <preview ref>:packages/web/dist/assets/index-*.js | grep` for a string the change adds or removes) and say that you did.
 - `docs/acceptance-audit.md` is the requirement-by-requirement verdict + open list; update it when behaviour changes.
+- `skills/unvibe-style/SKILL.md` is the portable writing-style skill distilled from the Guide persona's prompts (`prompts/includes/writing.md`, `prompts/instructions.md`, `prompts/slower.md`, `prompts/diagram.md`, `prompts/examples.md`) for use outside Unvibe. When you change general writing, teaching, grounding, example, or diagram guidance in those prompts, update `skills/unvibe-style/SKILL.md` to match—keeping it free of Unvibe-specific card layouts, link-token syntax, container syntax, and D2-only rules.
 - Work is tracked in GitHub issues at `indigoviolet/unvibe` (`gh issue list`). Each piece of work has an issue; name the issue in your report and in the merge commit (`Closes #N`), tick its checklist as items land, and open a new issue for anything you find but do not fix. Labels: `in-progress`, `waiting-for-user-testing`, `waiting-for-user-response`, `needs-decision`, `needs-mac`, `future`.
 - A merge commit names only its own issue (`#N` and `Closes #N`); never mention other issue numbers, because the release-notes generator reads them.
 - Keep the issue current, so its state always says where the work is:

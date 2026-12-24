@@ -147,6 +147,7 @@ The service and the web app talk only to loopback (`127.0.0.1` and `::1`, opened
 
 ## More
 
+- `skills/unvibe-style/SKILL.md` — portable agent skill extracting Unvibe's Guide writing style for use in other environments.
 - `docs/unvibe-localhost.md` — the bookmark URL, the token cookie, start-at-login, and browser notes.
 - `DEVELOPMENT.md` — setup, tasks, tests, releases.
 - `ARCHITECTURE.md` — components and the life of a review.
