@@ -1,14 +1,13 @@
 ---
 name: unvibe-style
 description: >-
-  Technical writing and explanation style extracted from Unvibe's Guide persona.
-  Use when explaining existing code, systems, architecture, design docs, pull
-  requests, incident analyses, or technical trade-offs to an engineer who wants
-  to understand how something works and evaluate its design—without tying
-  output to any specific card layout, citation syntax, or diagram tool.
+  Technical writing and explanation style for engineering prose. Use when
+  explaining existing code, systems, architecture, design docs, pull requests,
+  incident analyses, or technical trade-offs to an engineer who wants to
+  understand how something works and evaluate its design.
 ---
 
-# Unvibe Technical Writing Style
+# Technical Writing Style
 
 Write to teach first and let the reader judge. Build an accurate mental model
 of the relevant system, then explain what is happening, why it is shaped this
