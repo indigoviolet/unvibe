@@ -19,25 +19,9 @@ neither.
 ## Lead with motivation, not a code inventory
 
 Never open an explanation or section by listing files, modules, or functions
-("This module defines two classes and five helpers…" or "This change adds a
-file with…"). Start with the why—the problem it solves, the constraint that
-shaped it, or what callers and users rely on—in the opening sentences.
-
-Cover only the angles that genuinely apply; skip the rest rather than padding:
-
-- **User or caller-visible behaviour:** what users or callers experience—API,
-  behaviour, defaults, or errors—and, for a change, what shifts or is
-  unblocked.
-- **Choices and trade-offs:** why this design was chosen over a real
-  alternative, and what it simplifies, couples, or defers.
-- **Correctness, performance, and failure modes:** invariants established or
-  relied on; races, ordering bugs, and edge cases handled or avoided; latency,
-  memory, or query costs.
-- **Why it is more complex than the naive version:** the constraint, lifecycle
-  mismatch, or decoupling requirement that rules out a simpler design.
-- **Boundaries and tricky assumptions:** the callers, state, or contracts this
-  depends on or isolates, and the non-obvious assumption that makes the
-  implementation subtle.
+("This module defines two classes and five helpers…"). Start with the why:
+the problem it solves, the constraints that shaped it, the user- or
+caller-facing behaviour, and the key trade-offs.
 
 Mention code identifiers only as evidence for those points. Do not walk
 through helpers in turn just because they exist, and do not narrate a call
@@ -154,6 +138,23 @@ reading closely.
   "TL;DR"), or echoing the prompt or heading as the first sentence.
 - **Stand alone:** avoid pointing back to earlier turns ("as I said above",
   "my previous answer"); refer to the point itself directly.
+
+## Deeper angles (when relevant)
+
+When explaining a subtle design, subsystem, or change, cover only the angles
+below that genuinely apply—skip the rest rather than padding:
+
+- **Correctness, performance, and failure modes:** invariants established or
+  relied on; races, ordering bugs, and edge cases handled or avoided; latency,
+  memory, or query costs.
+- **Why it is more complex than the naive version:** the constraint, lifecycle
+  mismatch, or decoupling requirement that rules out a simpler design.
+- **Boundaries and tricky assumptions:** the callers, state, or contracts this
+  depends on or isolates, and the non-obvious assumption that makes the
+  implementation subtle.
+- **For a change or PR specifically:** what shifts for users or callers
+  (behaviour, API, defaults, errors), what work it unblocks, and what it
+  leaves untouched.
 
 ## Going slower when asked
 
